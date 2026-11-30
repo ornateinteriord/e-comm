@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import maplibregl from 'maplibre-gl';
+import type maplibreglTypes from 'maplibre-gl';
 import { Box, Button, Stack, Typography } from '@mui/material';
 import { Navigation as NavigationIcon } from '@mui/icons-material';
 import type { DeliveryGeoPoint, DeliveryStopLocation } from '@ornate/types';
 import { buildGoogleMapsDirectionUrl, geocodeStopAddress } from '../../utils/navigation';
+
+function getMapLibre(): typeof maplibreglTypes | undefined {
+  return (window as unknown as { maplibregl?: typeof maplibreglTypes }).maplibregl;
+}
 
 interface DeliveryRouteMapProps {
   pickupLocation: DeliveryStopLocation;
@@ -53,8 +57,8 @@ export default function DeliveryRouteMap({
   height = 228,
 }: DeliveryRouteMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const riderMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const mapRef = useRef<maplibreglTypes.Map | null>(null);
+  const riderMarkerRef = useRef<maplibreglTypes.Marker | null>(null);
   const [resolvedDropCoords, setResolvedDropCoords] = useState<{ lat: number; lng: number } | null>(
     typeof dropLocation.lat === 'number' && typeof dropLocation.lng === 'number'
       ? { lat: dropLocation.lat, lng: dropLocation.lng }
@@ -109,7 +113,8 @@ export default function DeliveryRouteMap({
   const routeColor = showDrop ? '#059669' : '#EA580C';
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    const maplibregl = getMapLibre();
+    if (!containerRef.current || !maplibregl) return;
 
     const centerLng = riderLocation?.lng ?? activeTarget?.lng ?? pickupLocation.lng ?? 77.5946;
     const centerLat = riderLocation?.lat ?? activeTarget?.lat ?? pickupLocation.lat ?? 12.9716;
@@ -191,7 +196,7 @@ export default function DeliveryRouteMap({
         },
       };
 
-      const existing = map.getSource('delivery-route') as maplibregl.GeoJSONSource | undefined;
+      const existing = map.getSource('delivery-route') as maplibreglTypes.GeoJSONSource | undefined;
       if (existing) {
         existing.setData(geojson);
         if (map.getLayer('delivery-route-line')) {

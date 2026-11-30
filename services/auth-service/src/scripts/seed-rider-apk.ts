@@ -18,8 +18,8 @@ async function main(): Promise<void> {
     {
       $set: {
         key: 'delivery_android',
-        versionName: '1.0.1',
-        versionCode: 101,
+        versionName: '1.0.2',
+        versionCode: 102,
         minSupportedVersionCode: 100,
         apkUrl: DEFAULT_DELIVERY_APK_URL,
         updatedBy: 'seed-rider-apk',

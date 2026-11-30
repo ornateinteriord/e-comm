@@ -17,8 +17,8 @@ function resolveBackendDownloadUrl(release?: DeliveryAppReleaseInfo | null): str
 
 export function useAppReleaseUpdater() {
   const isNative = Capacitor.isNativePlatform();
-  const [installedBuild, setInstalledBuild] = useState<number>(101);
-  const [installedVersion, setInstalledVersion] = useState<string>('1.0.1');
+  const [installedBuild, setInstalledBuild] = useState<number>(102);
+  const [installedVersion, setInstalledVersion] = useState<string>('1.0.2');
 
   const releaseInfo = useDeliveryAppReleaseStore((s) => s.releaseInfo);
   const isLoading = useDeliveryAppReleaseStore((s) => s.isLoading);

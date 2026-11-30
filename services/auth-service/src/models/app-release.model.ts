@@ -16,13 +16,13 @@ export interface IAppRelease extends Document {
 }
 
 export const DEFAULT_DELIVERY_APK_URL =
-  'https://github.com/ornateinteriord/e-comm/releases/download/1.0.1/app-debug.apk';
+  'https://github.com/ornateinteriord/e-comm/releases/download/1.0.2/EShopyRider-1.0.2.apk';
 
 const appReleaseSchema = new Schema<IAppRelease>(
   {
     key: { type: String, required: true, unique: true, default: 'delivery_android' },
-    versionName: { type: String, required: true, default: '1.0.1' },
-    versionCode: { type: Number, required: true, default: 101 },
+    versionName: { type: String, required: true, default: '1.0.2' },
+    versionCode: { type: Number, required: true, default: 102 },
     minSupportedVersionCode: { type: Number, required: true, default: 100 },
     apkUrl: { type: String, default: DEFAULT_DELIVERY_APK_URL, trim: true },
     playStoreUrl: { type: String, default: '', trim: true },
@@ -41,8 +41,8 @@ export async function ensureDefaultDeliveryAppRelease(): Promise<void> {
     {
       $setOnInsert: {
         key: 'delivery_android',
-        versionName: '1.0.1',
-        versionCode: 101,
+        versionName: '1.0.2',
+        versionCode: 102,
         minSupportedVersionCode: 100,
         apkUrl: DEFAULT_DELIVERY_APK_URL,
         playStoreUrl: '',
@@ -63,8 +63,8 @@ export async function getDeliveryAppReleaseInfo(): Promise<DeliveryAppReleaseInf
       {
         $setOnInsert: {
           key: 'delivery_android',
-          versionName: '1.0.1',
-          versionCode: 101,
+          versionName: '1.0.2',
+          versionCode: 102,
           minSupportedVersionCode: 100,
           apkUrl: DEFAULT_DELIVERY_APK_URL,
           playStoreUrl: '',
@@ -78,8 +78,8 @@ export async function getDeliveryAppReleaseInfo(): Promise<DeliveryAppReleaseInf
       .catch(() => null);
   }
 
-  const versionName = doc?.versionName || '1.0.1';
-  const versionCode = Number(doc?.versionCode ?? 101);
+  const versionName = doc?.versionName || '1.0.2';
+  const versionCode = Number(doc?.versionCode ?? 102);
   const minSupportedVersionCode = Number(doc?.minSupportedVersionCode ?? 100);
   const apkUrl = (doc?.apkUrl || DEFAULT_DELIVERY_APK_URL).trim();
   const playStoreUrl = (doc?.playStoreUrl || '').trim();
