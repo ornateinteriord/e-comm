@@ -82,7 +82,7 @@ export default function OrdersPage() {
                 <Grid item xs={6} sm={3}>
                   <Typography variant="caption" color="text.secondary" fontWeight={700}>TOTAL AMOUNT</Typography>
                   <Typography variant="subtitle1" fontWeight={800} color="primary">
-                    ₹{((order.pricing?.grandTotal || 0) / 100).toFixed(0)}
+                    ₹{((order.pricing?.grandTotal || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     {order.items?.length || 1} item(s)

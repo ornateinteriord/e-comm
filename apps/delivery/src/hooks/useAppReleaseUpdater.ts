@@ -2,14 +2,12 @@ import { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
-import { useQuery } from '@tanstack/react-query';
 import type { DeliveryAppReleaseInfo } from '@ornate/types';
-import api from '../api/client';
+import { useDeliveryAppReleaseStore } from '../store/appRelease.store';
 
 function resolveBackendDownloadUrl(release?: DeliveryAppReleaseInfo | null): string {
-  const gatewayBase = (import.meta.env.VITE_API_GATEWAY_URL || '').replace(/\/+$/, '');
   if (release?.apkUrl) {
-    return gatewayBase ? `${gatewayBase}/api/v1/delivery/app-download` : '/api/v1/delivery/app-download';
+    return release.apkUrl;
   }
   if (release?.playStoreUrl) {
     return release.playStoreUrl;
@@ -21,6 +19,15 @@ export function useAppReleaseUpdater() {
   const isNative = Capacitor.isNativePlatform();
   const [installedBuild, setInstalledBuild] = useState<number>(101);
   const [installedVersion, setInstalledVersion] = useState<string>('1.0.1');
+
+  const releaseInfo = useDeliveryAppReleaseStore((s) => s.releaseInfo);
+  const isLoading = useDeliveryAppReleaseStore((s) => s.isLoading);
+  const fetchReleaseOnce = useDeliveryAppReleaseStore((s) => s.fetchReleaseOnce);
+  const refetch = useDeliveryAppReleaseStore((s) => s.refreshRelease);
+
+  useEffect(() => {
+    void fetchReleaseOnce();
+  }, [fetchReleaseOnce]);
 
   useEffect(() => {
     if (!isNative) return;
@@ -34,16 +41,6 @@ export function useAppReleaseUpdater() {
       })
       .catch(() => undefined);
   }, [isNative]);
-
-  const { data: releaseInfo, isLoading, refetch } = useQuery<DeliveryAppReleaseInfo>({
-    queryKey: ['delivery-app-release'],
-    queryFn: async () => {
-      const resp = await api.get('/delivery/app-release');
-      return resp.data.data;
-    },
-    staleTime: 5 * 60_000,
-    retry: 1,
-  });
 
   const resolvedDownloadUrl = resolveBackendDownloadUrl(releaseInfo);
   const hasNativeUpdate = Boolean(

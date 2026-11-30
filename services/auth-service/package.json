@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "setup:admin": "tsx src/scripts/setup-admin.ts",
-    "migrate:sellers": "tsx src/scripts/migrate-stores-to-sellers.ts"
+    "migrate:sellers": "tsx src/scripts/migrate-stores-to-sellers.ts",
+    "seed:rider-apk": "tsx src/scripts/seed-rider-apk.ts"
   },
   "dependencies": {
     "@ornate/db": "workspace:*",

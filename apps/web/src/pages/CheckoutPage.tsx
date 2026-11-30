@@ -46,7 +46,7 @@ import {
 import { load } from '@cashfreepayments/cashfree-js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Address } from '@ornate/types';
-import { useCartStore, calcOrderTotals } from '../store/cart.store';
+import { useCartStore, calcOrderTotals, formatPriceInr } from '../store/cart.store';
 import { useAuthStore } from '../store/auth.store';
 import api from '../api/client';
 import PageBreadcrumbs from '../components/PageBreadcrumbs';
@@ -435,7 +435,7 @@ export default function CheckoutPage() {
           unitApplicablePrice: it.unitApplicablePrice,
           discount: 0,
           taxRate: 18,
-          taxAmount: Math.round((it.lineTotal || it.quantity * it.unitApplicablePrice) * 0.18),
+          taxAmount: Math.round(((it.lineTotal || it.quantity * it.unitApplicablePrice) * 0.18) / 1.18),
           lineTotal: it.lineTotal || it.quantity * it.unitApplicablePrice,
         })),
         pricing: {
@@ -1258,7 +1258,7 @@ export default function CheckoutPage() {
                       </Typography>
                     </Box>
                     <Typography variant="body2" fontWeight={800}>
-                      ₹{(((it.lineTotal || it.quantity * it.unitApplicablePrice)) / 100).toFixed(0)}
+                      ₹{formatPriceInr(it.lineTotal || it.quantity * it.unitApplicablePrice)}
                     </Typography>
                   </Box>
                 ))}
@@ -1268,8 +1268,8 @@ export default function CheckoutPage() {
 
               <Stack spacing={1.5} sx={{ mb: 3 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2" color="text.secondary">Subtotal</Typography>
-                  <Typography variant="body2" fontWeight={600}>₹{(subtotal / 100).toFixed(0)}</Typography>
+                  <Typography variant="body2" color="text.secondary">Subtotal (Incl. GST)</Typography>
+                  <Typography variant="body2" fontWeight={600}>₹{formatPriceInr(subtotal)}</Typography>
                 </Box>
                 {couponDiscount > 0 && (
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', color: 'success.main' }}>
@@ -1277,25 +1277,34 @@ export default function CheckoutPage() {
                       Coupon Discount ({appliedCoupon})
                     </Typography>
                     <Typography variant="body2" fontWeight={700}>
-                      -₹{(couponDiscount / 100).toFixed(0)}
+                      -₹{formatPriceInr(couponDiscount)}
                     </Typography>
                   </Box>
                 )}
                 <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                   <Typography variant="body2" color="text.secondary">Shipping Charge</Typography>
                   <Typography variant="body2" fontWeight={600}>
-                    {shippingCharge === 0 ? 'FREE' : `₹${(shippingCharge / 100).toFixed(0)}`}
+                    {shippingCharge === 0 ? 'FREE' : `₹${formatPriceInr(shippingCharge)}`}
                   </Typography>
                 </Box>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2" color="text.secondary">GST (18%)</Typography>
-                  <Typography variant="body2" fontWeight={600}>₹{(tax / 100).toFixed(0)}</Typography>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Typography variant="body2" color="text.secondary">Taxes (GST)</Typography>
+                  <Chip
+                    label="Included in price"
+                    size="small"
+                    sx={{ height: 20, fontSize: '0.7rem', fontWeight: 700, bgcolor: 'rgba(22, 163, 74, 0.1)', color: '#16a34a' }}
+                  />
                 </Box>
                 <Divider sx={{ my: 1 }} />
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                  <Typography variant="subtitle1" fontWeight={800}>Order Total</Typography>
+                  <Box>
+                    <Typography variant="subtitle1" fontWeight={800}>Order Total</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Inclusive of all taxes (GST)
+                    </Typography>
+                  </Box>
                   <Typography variant="h5" fontWeight={900} sx={{ color: effectiveWalletPaise > 0 ? 'text.secondary' : '#FF7900' }}>
-                    ₹{(grandTotal / 100).toFixed(0)}
+                    ₹{formatPriceInr(grandTotal)}
                   </Typography>
                 </Box>
                 {effectiveWalletPaise > 0 && (
@@ -1344,11 +1353,11 @@ export default function CheckoutPage() {
                     {isFullyCoveredByWallet ? 'Processing Wallet Payment…' : 'Redirecting to Payment…'}
                   </Box>
                 ) : isFullyCoveredByWallet ? (
-                  `Pay ₹${(grandTotal / 100).toFixed(0)} with Wallet`
+                  `Pay ₹${formatPriceInr(grandTotal)} with Wallet`
                 ) : effectiveWalletPaise > 0 ? (
-                  `Pay ₹${(payableViaGatewayPaise / 100).toFixed(0)} via ${gatewayDisplayName} (₹${effectiveWalletRupees.toFixed(0)} from Wallet)`
+                  `Pay ₹${formatPriceInr(payableViaGatewayPaise)} via ${gatewayDisplayName} (₹${formatPriceInr(effectiveWalletPaise)} from Wallet)`
                 ) : (
-                  `Pay ₹${(payableViaGatewayPaise / 100).toFixed(0)} via ${gatewayDisplayName}`
+                  `Pay ₹${formatPriceInr(payableViaGatewayPaise)} via ${gatewayDisplayName}`
                 )}
               </Button>
             </Paper>

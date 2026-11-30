@@ -241,7 +241,7 @@ function PromoBanner({ product }: { product: PublicProduct }) {
         >
           {product.name}
         </Typography>
-        <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mt: 0.5 }}>
+        <Box sx={{ display: "flex", alignItems: "baseline", gap: 1, mt: 0.5, flexWrap: "wrap" }}>
           <Typography sx={{ color: "#FFFFFF", fontWeight: 900, fontSize: { xs: "1.05rem", md: "1.1rem" } }}>
             {rupees(price)}
           </Typography>
@@ -256,6 +256,20 @@ function PromoBanner({ product }: { product: PublicProduct }) {
               {rupees(mrp)}
             </Typography>
           )}
+          <Typography
+            component="span"
+            sx={{
+              color: "#86EFAC",
+              fontSize: "0.65rem",
+              fontWeight: 700,
+              bgcolor: "rgba(22, 163, 74, 0.28)",
+              px: 0.6,
+              py: 0.1,
+              borderRadius: "4px",
+            }}
+          >
+            Incl. GST
+          </Typography>
         </Box>
       </Box>
     </Box>

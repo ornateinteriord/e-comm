@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink, useNavigate } from 'react-router';
 import {
   Box,
   Container,
@@ -57,6 +57,7 @@ import {
   PendingActions as PendingActionsIcon,
   DeleteForever as DeleteForeverIcon,
   WarningAmber as WarningIcon,
+  Logout as LogoutIcon,
 } from '@mui/icons-material';
 import CustomerReferralQrDialog from '../components/referral/CustomerReferralQrDialog';
 import PageBreadcrumbs from '../components/PageBreadcrumbs';
@@ -66,8 +67,20 @@ import type { Address } from '@ornate/types';
 
 export default function AccountPage() {
   const theme = useTheme();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user, setAuth } = useAuthStore();
+  const { user, setAuth, clearAuth } = useAuthStore();
+
+  const handleLogout = async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // ignore
+    }
+    clearAuth();
+    queryClient.clear();
+    navigate('/login', { replace: true });
+  };
 
   // Real-time user profile query (fetches updated level, token, name, customerId, etc.)
   const { data: profile, isLoading: isProfileLoading } = useQuery({
@@ -757,6 +770,35 @@ export default function AccountPage() {
               </Stack>
             </Box>
           )}
+
+          <Button
+            variant="outlined"
+            color="error"
+            size="small"
+            onClick={handleLogout}
+            startIcon={<LogoutIcon />}
+            sx={{
+              width: { xs: '100%', md: 'auto' },
+              flexShrink: 0,
+              borderColor: 'rgba(217, 45, 32, 0.35)',
+              color: '#D92D20',
+              bgcolor: 'rgba(217, 45, 32, 0.04)',
+              fontWeight: 700,
+              fontSize: '0.8rem',
+              textTransform: 'none',
+              borderRadius: '10px',
+              px: 2,
+              py: 0.9,
+              minHeight: 38,
+              whiteSpace: 'nowrap',
+              '&:hover': {
+                borderColor: '#D92D20',
+                bgcolor: 'rgba(217, 45, 32, 0.1)',
+              },
+            }}
+          >
+            Sign Out
+          </Button>
         </Paper>
 
         {/* ==================== 2. HIGHLIGHTS ROW: WALLET + LEVEL + TOKEN ==================== */}

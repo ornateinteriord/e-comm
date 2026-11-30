@@ -14,12 +14,19 @@ export interface CartItem {
   lineTotal: number;
 }
 
+export function formatPriceInr(paise: number): string {
+  return (paise / 100).toLocaleString('en-IN', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+}
+
 export function computeCouponDiscount(code: string | null | undefined, subtotal: number): number {
   if (!code || subtotal <= 0) return 0;
   const upper = code.trim().toUpperCase();
   const shipping = subtotal >= 50000 ? 0 : 5000;
-  const normalTax = Math.round(subtotal * 0.18);
-  const normalTotal = subtotal + shipping + normalTax;
+  // Subtotal already includes 18% GST
+  const normalTotal = subtotal + shipping;
 
   if (upper === 'WELCOME10') {
     return Math.round(subtotal * 0.1);
@@ -52,9 +59,10 @@ export function calcOrderTotals(subtotal: number, appliedCoupon: string | null |
     };
   }
 
-  const taxable = Math.max(0, subtotal - couponDiscount);
-  const tax = Math.round(taxable * 0.18);
-  const grandTotal = Math.max(0, taxable + shippingCharge + tax);
+  // Final selling prices already include 18% GST; extract included GST for invoice metadata without adding it on top
+  const totalAfterDiscount = Math.max(0, subtotal - couponDiscount);
+  const tax = Math.round((totalAfterDiscount * 0.18) / 1.18);
+  const grandTotal = Math.max(0, totalAfterDiscount + shippingCharge);
 
   return {
     subtotal,

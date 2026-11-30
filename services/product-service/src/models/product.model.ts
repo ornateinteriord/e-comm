@@ -2,7 +2,12 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface IProductPricing {
   mrp: number;
+  baseSellingPrice?: number | null;
+  gstRate?: number | null;
+  gstAmount?: number | null;
   sellingPrice: number;
+  baseDealPrice?: number | null;
+  dealGstAmount?: number | null;
   dealPrice?: number | null;
   inwardPrice: number;
   deal?: {
@@ -81,7 +86,12 @@ export interface IProduct extends Document {
 const productPricingSchema = new Schema<IProductPricing>(
   {
     mrp: { type: Number, required: true, min: 0, validate: Number.isInteger },
+    baseSellingPrice: { type: Number, min: 0, default: null },
+    gstRate: { type: Number, min: 0, max: 100, default: 18 },
+    gstAmount: { type: Number, min: 0, default: null },
     sellingPrice: { type: Number, required: true, min: 0, validate: Number.isInteger },
+    baseDealPrice: { type: Number, min: 0, default: null },
+    dealGstAmount: { type: Number, min: 0, default: null },
     dealPrice: { type: Number, min: 0, default: null },
     inwardPrice: { type: Number, required: true, min: 0, validate: Number.isInteger },
     deal: {

@@ -26,6 +26,7 @@ import ProductCard from "../components/ProductCard";
 import MobilePromoFeed from "../components/MobilePromoFeed";
 import QuickServicesGrid from "../components/QuickServicesGrid";
 import MobileSplitStorefront from "../components/MobileSplitHome";
+import LaunchCountdownBanner from "../components/LaunchCountdownBanner";
 import { DUMMY_PRODUCTS, DUMMY_CATEGORIES } from "../data/dummyData";
 import type { PublicProduct } from "@ornate/types";
 
@@ -167,6 +168,9 @@ export default function HomePage() {
 
   return (
     <Box sx={{ pb: { xs: 6, md: 10 } }}>
+      {/* Front Animated Theme-Based Launch Banner (Starting January 2027) */}
+      <LaunchCountdownBanner />
+
       {/* Quick Services Navigation Icons (Replaced Category Circles) */}
       <QuickServicesGrid />
 
@@ -427,11 +431,11 @@ export default function HomePage() {
                     </Typography>
                     <Typography variant="body2" sx={{ color: "#CBD5E1", mt: 0.5 }}>
                       {sponsorProduct?.pricing
-                        ? `Special Deal: Rs. ${(sponsorProduct.pricing.applicablePrice / 100).toLocaleString("en-IN")}${sponsorProduct.pricing.savingsAmount > 0
-                          ? ` (Save Rs. ${(sponsorProduct.pricing.savingsAmount / 100).toLocaleString("en-IN")})`
+                        ? `Special Deal: Rs. ${(sponsorProduct.pricing.applicablePrice / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })} (Incl. GST)${sponsorProduct.pricing.savingsAmount > 0
+                          ? ` · Save Rs. ${(sponsorProduct.pricing.savingsAmount / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
                           : ""
                         }`
-                        : "Special Deal: Rs. 25,990 (Save Rs. 9,000)"}
+                        : "Special Deal: Rs. 25,990 (Incl. GST) · Save Rs. 9,000"}
                     </Typography>
                   </Box>
                 </Box>

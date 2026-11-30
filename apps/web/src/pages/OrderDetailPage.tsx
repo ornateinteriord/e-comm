@@ -324,24 +324,28 @@ export default function OrderDetailPage() {
 
             <Stack spacing={1} sx={{ mb: 2 }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                <Typography variant="body2" color="text.secondary">Subtotal</Typography>
-                <Typography variant="body2" fontWeight={600}>₹{((order.pricing?.subtotal || 0) / 100).toFixed(0)}</Typography>
+                <Typography variant="body2" color="text.secondary">Subtotal (Incl. GST)</Typography>
+                <Typography variant="body2" fontWeight={600}>₹{((order.pricing?.subtotal || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</Typography>
               </Box>
               <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                 <Typography variant="body2" color="text.secondary">Shipping</Typography>
                 <Typography variant="body2" fontWeight={600}>
-                  {order.pricing?.shippingCharge === 0 ? 'FREE' : `₹${((order.pricing?.shippingCharge || 0) / 100).toFixed(0)}`}
+                  {order.pricing?.shippingCharge === 0 ? 'FREE' : `₹${((order.pricing?.shippingCharge || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`}
                 </Typography>
               </Box>
-              <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                <Typography variant="body2" color="text.secondary">GST (18%)</Typography>
-                <Typography variant="body2" fontWeight={600}>₹{((order.pricing?.tax || 0) / 100).toFixed(0)}</Typography>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Typography variant="body2" color="text.secondary">Taxes (GST)</Typography>
+                <Chip
+                  label="Included in price"
+                  size="small"
+                  sx={{ height: 20, fontSize: '0.7rem', fontWeight: 700, bgcolor: 'rgba(22, 163, 74, 0.1)', color: '#16a34a' }}
+                />
               </Box>
               <Divider sx={{ my: 1 }} />
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                 <Typography variant="subtitle1" fontWeight={800}>Total Paid</Typography>
                 <Typography variant="h5" fontWeight={900} color="primary">
-                  ₹{((order.pricing?.grandTotal || 0) / 100).toFixed(0)}
+                  ₹{((order.pricing?.grandTotal || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                 </Typography>
               </Box>
             </Stack>

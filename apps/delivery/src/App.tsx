@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
 import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { deliveryTheme } from './styles/theme';
 import { useDeliveryAuthStore } from './store/auth.store';
+import { useDeliveryAppReleaseStore } from './store/appRelease.store';
 
 import DeliveryLayout from './layouts/DeliveryLayout';
 import LoginPage from './pages/LoginPage';
@@ -43,6 +44,12 @@ function GuestRoute({ children }: { children?: React.ReactNode }) {
 }
 
 export default function App() {
+  const fetchReleaseOnce = useDeliveryAppReleaseStore((s) => s.fetchReleaseOnce);
+
+  useEffect(() => {
+    void fetchReleaseOnce();
+  }, [fetchReleaseOnce]);
+
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider theme={deliveryTheme}>

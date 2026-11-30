@@ -103,6 +103,29 @@ export function calculateTax(taxableAmount: number, taxRatePercent: number): num
 }
 
 /**
+ * Computes GST amount and final GST-inclusive selling price from a base price (in paise).
+ */
+export function computeGstPricing(basePricePaise: number, gstRatePercent = 18) {
+  const safeBase = Math.max(0, Math.round(basePricePaise));
+  const gstAmount = Math.round((safeBase * gstRatePercent) / 100);
+  const finalPrice = safeBase + gstAmount;
+  return {
+    basePrice: safeBase,
+    gstRate: gstRatePercent,
+    gstAmount,
+    finalPrice,
+  };
+}
+
+/**
+ * Extracts the included GST component from a GST-inclusive amount (in paise).
+ */
+export function extractIncludedGst(inclusiveAmountPaise: number, gstRatePercent = 18): number {
+  if (inclusiveAmountPaise <= 0 || gstRatePercent <= 0) return 0;
+  return Math.round((inclusiveAmountPaise * gstRatePercent) / (100 + gstRatePercent));
+}
+
+/**
  * Validates that all price fields satisfy business rules.
  * Returns an array of violation messages (empty = valid).
  */

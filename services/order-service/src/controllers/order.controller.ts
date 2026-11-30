@@ -128,8 +128,8 @@ export async function createCheckoutOrder(req: Request, res: Response, next: Nex
       subtotal,
       couponDiscount: 0,
       shippingCharge: 0,
-      tax: Math.round(subtotal * 0.18),
-      grandTotal: Math.round(subtotal * 1.18),
+      tax: Math.round((subtotal * 0.18) / 1.18),
+      grandTotal: subtotal,
     };
 
     // Pre-checkout stock verification

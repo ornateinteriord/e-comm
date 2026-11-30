@@ -1,6 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import axios from 'axios';
-import { useQuery } from '@tanstack/react-query';
 import {
   Alert,
   Box,
@@ -36,6 +35,7 @@ import type {
   DeliveryVehicleType,
 } from '@ornate/types';
 import PageBreadcrumbs from '../components/PageBreadcrumbs';
+import { useAppReleaseStore } from '../store/appRelease.store';
 
 const API_BASE = import.meta.env.VITE_API_GATEWAY_URL
   ? `${import.meta.env.VITE_API_GATEWAY_URL.replace(/\/+$/, '')}/api/v1`
@@ -66,9 +66,8 @@ const VEHICLE_OPTIONS: Array<{ value: DeliveryVehicleType; label: string }> = [
 type KycDocKey = 'drivingLicenseUrl' | 'vehicleRcUrl' | 'idProofUrl' | 'profilePhotoUrl';
 
 function resolveApkDownloadHref(release?: DeliveryAppReleaseInfo | null): string {
-  const gatewayBase = (import.meta.env.VITE_API_GATEWAY_URL || '').replace(/\/+$/, '');
   if (release?.apkUrl) {
-    return gatewayBase ? `${gatewayBase}/api/v1/delivery/app-download` : '/api/v1/delivery/app-download';
+    return release.apkUrl;
   }
   if (release?.playStoreUrl) {
     return release.playStoreUrl;
@@ -114,15 +113,13 @@ export default function DeliveryPartnerPage() {
   const [kycNotice, setKycNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [apkNotice, setApkNotice] = useState<string | null>(null);
 
-  const { data: releaseInfo, isLoading: isLoadingRelease } = useQuery<DeliveryAppReleaseInfo>({
-    queryKey: ['web-delivery-app-release'],
-    queryFn: async () => {
-      const resp = await deliveryApi.get('/delivery/app-release');
-      return resp.data.data;
-    },
-    staleTime: 5 * 60_000,
-    retry: 1,
-  });
+  const releaseInfo = useAppReleaseStore((s) => s.releaseInfo);
+  const isLoadingRelease = useAppReleaseStore((s) => s.isLoading);
+  const fetchReleaseOnce = useAppReleaseStore((s) => s.fetchReleaseOnce);
+
+  useEffect(() => {
+    void fetchReleaseOnce();
+  }, [fetchReleaseOnce]);
 
   const downloadHref = resolveApkDownloadHref(releaseInfo);
   const isBicycle = vehicleType === 'bicycle';

@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { Routes, Route } from 'react-router';
 import { CircularProgress, Box } from '@mui/material';
 import StorefrontLayout from './layouts/StorefrontLayout.tsx';
@@ -6,6 +6,7 @@ import ErrorBoundary from './components/ErrorBoundary.tsx';
 import ScrollToTop from './components/ScrollToTop.tsx';
 import GuestRoute from './components/GuestRoute.tsx';
 import ProtectedRoute from './components/ProtectedRoute.tsx';
+import { useAppReleaseStore } from './store/appRelease.store.ts';
 
 // Lazy-loaded pages for code splitting
 const HomePage = React.lazy(() => import('./pages/HomePage.tsx'));
@@ -39,6 +40,12 @@ function PageLoader() {
 }
 
 export default function App() {
+  const fetchReleaseOnce = useAppReleaseStore((s) => s.fetchReleaseOnce);
+
+  useEffect(() => {
+    void fetchReleaseOnce();
+  }, [fetchReleaseOnce]);
+
   return (
     <ErrorBoundary>
       <ScrollToTop />

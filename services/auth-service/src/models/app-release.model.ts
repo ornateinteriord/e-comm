@@ -15,13 +15,16 @@ export interface IAppRelease extends Document {
   updatedAt: Date;
 }
 
+export const DEFAULT_DELIVERY_APK_URL =
+  'https://github.com/ornateinteriord/e-comm/releases/download/1.0.1/app-debug.apk';
+
 const appReleaseSchema = new Schema<IAppRelease>(
   {
     key: { type: String, required: true, unique: true, default: 'delivery_android' },
-    versionName: { type: String, required: true, default: '1.0.0' },
-    versionCode: { type: Number, required: true, default: 100 },
+    versionName: { type: String, required: true, default: '1.0.1' },
+    versionCode: { type: Number, required: true, default: 101 },
     minSupportedVersionCode: { type: Number, required: true, default: 100 },
-    apkUrl: { type: String, default: '', trim: true },
+    apkUrl: { type: String, default: DEFAULT_DELIVERY_APK_URL, trim: true },
     playStoreUrl: { type: String, default: '', trim: true },
     releaseNotes: { type: String, default: '' },
     forceUpdate: { type: Boolean, default: false },
@@ -32,17 +35,55 @@ const appReleaseSchema = new Schema<IAppRelease>(
 
 export const AppRelease = mongoose.model<IAppRelease>('AppRelease', appReleaseSchema, 'app_releases');
 
-export async function getDeliveryAppReleaseInfo(): Promise<DeliveryAppReleaseInfo> {
-  const doc = await AppRelease.findOne({ key: 'delivery_android' }).lean().catch(() => null);
+export async function ensureDefaultDeliveryAppRelease(): Promise<void> {
+  await AppRelease.findOneAndUpdate(
+    { key: 'delivery_android' },
+    {
+      $setOnInsert: {
+        key: 'delivery_android',
+        versionName: '1.0.1',
+        versionCode: 101,
+        minSupportedVersionCode: 100,
+        apkUrl: DEFAULT_DELIVERY_APK_URL,
+        playStoreUrl: '',
+        releaseNotes: '',
+        forceUpdate: false,
+      },
+    },
+    { upsert: true, new: true },
+  ).lean();
+}
 
-  const versionName = doc?.versionName || process.env.DELIVERY_APP_VERSION_NAME || '1.0.0';
-  const versionCode = Number(doc?.versionCode ?? process.env.DELIVERY_APP_VERSION_CODE ?? 100);
-  const minSupportedVersionCode = Number(
-    doc?.minSupportedVersionCode ?? process.env.DELIVERY_APP_MIN_VERSION_CODE ?? 100,
-  );
-  const apkUrl = (doc?.apkUrl || process.env.DELIVERY_APK_URL || '').trim();
-  const playStoreUrl = (doc?.playStoreUrl || process.env.DELIVERY_PLAYSTORE_URL || '').trim();
-  const releaseNotes = doc?.releaseNotes || process.env.DELIVERY_RELEASE_NOTES || '';
+export async function getDeliveryAppReleaseInfo(): Promise<DeliveryAppReleaseInfo> {
+  let doc = await AppRelease.findOne({ key: 'delivery_android' }).lean().catch(() => null);
+
+  if (!doc) {
+    doc = await AppRelease.findOneAndUpdate(
+      { key: 'delivery_android' },
+      {
+        $setOnInsert: {
+          key: 'delivery_android',
+          versionName: '1.0.1',
+          versionCode: 101,
+          minSupportedVersionCode: 100,
+          apkUrl: DEFAULT_DELIVERY_APK_URL,
+          playStoreUrl: '',
+          releaseNotes: '',
+          forceUpdate: false,
+        },
+      },
+      { upsert: true, new: true },
+    )
+      .lean()
+      .catch(() => null);
+  }
+
+  const versionName = doc?.versionName || '1.0.1';
+  const versionCode = Number(doc?.versionCode ?? 101);
+  const minSupportedVersionCode = Number(doc?.minSupportedVersionCode ?? 100);
+  const apkUrl = (doc?.apkUrl || DEFAULT_DELIVERY_APK_URL).trim();
+  const playStoreUrl = (doc?.playStoreUrl || '').trim();
+  const releaseNotes = doc?.releaseNotes || '';
   const forceUpdate = Boolean(doc?.forceUpdate);
 
   return {
@@ -53,7 +94,7 @@ export async function getDeliveryAppReleaseInfo(): Promise<DeliveryAppReleaseInf
     minSupportedVersionCode,
     apkUrl,
     playStoreUrl: playStoreUrl || undefined,
-    downloadUrl: apkUrl ? '/api/v1/delivery/app-download' : playStoreUrl || '',
+    downloadUrl: apkUrl || playStoreUrl || '',
     releaseNotes: releaseNotes || undefined,
     forceUpdate,
     isConfigured: Boolean(apkUrl || playStoreUrl),

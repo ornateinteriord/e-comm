@@ -21,6 +21,8 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- maplibre-gl loaded as a global so Rollup can externalize it (no transform needed) -->
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

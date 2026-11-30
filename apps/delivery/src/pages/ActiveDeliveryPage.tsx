@@ -32,9 +32,10 @@ import {
 } from '@mui/icons-material';
 import type { DeliveryAssignment, DeliveryAssignmentStatus } from '@ornate/types';
 import api from '../api/client';
+import React, { lazy, Suspense } from 'react';
 import { useDeliveryAuthStore } from '../store/auth.store';
 import type { GeolocationSyncState } from '../hooks/useGeolocationSync';
-import DeliveryRouteMap from '../components/map/DeliveryRouteMap';
+const DeliveryRouteMap = lazy(() => import('../components/map/DeliveryRouteMap'));
 import ProofOfDeliveryDialog from '../components/delivery/ProofOfDeliveryDialog';
 import DeliveryFailureDialog from '../components/delivery/DeliveryFailureDialog';
 import SwipeToConfirmButton from '../components/delivery/SwipeToConfirmButton';
@@ -384,13 +385,15 @@ export default function ActiveDeliveryPage() {
 
       {/* Route Map with Road Polyline */}
       <Paper elevation={0} sx={{ p: 1.75, mb: 1.75, border: '1px solid #E5E7EB', borderRadius: 2 }}>
-        <DeliveryRouteMap
-          pickupLocation={assignment.pickupLocation}
-          dropLocation={assignment.dropLocation}
-          riderLocation={mapRiderCoords}
-          showDrop={dropUnlocked}
-          onDropCoordsResolved={handleDropCoordsResolved}
-        />
+        <Suspense fallback={<Box sx={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><CircularProgress size={28} /></Box>}>
+          <DeliveryRouteMap
+            pickupLocation={assignment.pickupLocation}
+            dropLocation={assignment.dropLocation}
+            riderLocation={mapRiderCoords}
+            showDrop={dropUnlocked}
+            onDropCoordsResolved={handleDropCoordsResolved}
+          />
+        </Suspense>
       </Paper>
 
       {/* STAGE 1: PICKUP MODE (Before pickup confirmation) */}

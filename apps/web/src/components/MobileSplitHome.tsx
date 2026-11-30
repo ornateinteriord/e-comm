@@ -52,6 +52,7 @@ import { useDebounce } from "../hooks/useDebounce";
 import { useUIStore } from "../store/ui.store";
 import api from "../api/client";
 import ProductCard from "./ProductCard";
+import LaunchCountdownBanner from "./LaunchCountdownBanner";
 import { DUMMY_PRODUCTS, DUMMY_CATEGORIES } from "../data/dummyData";
 import type { PublicProduct } from "@ornate/types";
 
@@ -1114,6 +1115,17 @@ export default function MobileSplitStorefront({
           </Box>
         )}
 
+        {/* Front Animated Theme-Based Launch Banner (Starting January 2027) */}
+        {isOnlyHomePage && activeService === "shopping" && (
+          <LaunchCountdownBanner
+            compact
+            onAction={() => {
+              setActiveService("shopping");
+              setLeftMode("categories");
+            }}
+          />
+        )}
+
         {/* Hot Deals & Offers: ONLY displayed on Home page, NOT in search and NOT in category views */}
         {isOnlyHomePage && dealProducts.length > 0 && (
           <Box sx={{ pt: 1, pb: 0.5, borderBottom: `1px solid ${borderColor}` }}>
@@ -1166,7 +1178,10 @@ export default function MobileSplitStorefront({
                     {deal.name}
                   </Typography>
                   <Typography sx={{ fontSize: "0.7rem", fontWeight: 900, color: "#FF7900" }}>
-                    ₹{((deal.pricing?.applicablePrice ?? deal.pricing?.sellingPrice ?? 0) / 100).toLocaleString("en-IN")}
+                    ₹{((deal.pricing?.applicablePrice ?? deal.pricing?.sellingPrice ?? 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}{" "}
+                    <Box component="span" sx={{ fontSize: "0.56rem", fontWeight: 700, color: "#16a34a" }}>
+                      Incl. GST
+                    </Box>
                   </Typography>
                 </Box>
               ))}

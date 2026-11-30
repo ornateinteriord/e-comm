@@ -31,13 +31,13 @@ async function recalculateCart(cart: ICart): Promise<void> {
   }
 
   cart.couponDiscount = discount;
-  const taxable = Math.max(0, subtotal - discount);
+  const totalAfterDiscount = Math.max(0, subtotal - discount);
 
   // Free shipping above ₹500 (50,000 paise), else ₹50 (5,000 paise)
   cart.shippingCharge = subtotal === 0 ? 0 : subtotal >= 50000 ? 0 : 5000;
-  // 18% GST
-  cart.tax = Math.round(taxable * 0.18);
-  cart.grandTotal = taxable + cart.shippingCharge + cart.tax;
+  // Product prices already include 18% GST; extract included GST portion for tax records
+  cart.tax = Math.round((totalAfterDiscount * 0.18) / 1.18);
+  cart.grandTotal = totalAfterDiscount + cart.shippingCharge;
 }
 
 // Find or create cart based on userId or sessionId

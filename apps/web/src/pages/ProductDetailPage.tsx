@@ -343,28 +343,34 @@ export default function ProductDetailPage() {
               >
                 <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2, flexWrap: 'wrap' }}>
                   <Typography variant="h3" fontWeight={900} sx={{ color: isDeal ? '#D92D20' : (isLight ? '#172B30' : '#F8FAFC'), letterSpacing: '-0.03em' }}>
-                    ₹{(applicablePrice / 100).toLocaleString('en-IN')}
+                    ₹{(applicablePrice / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                   </Typography>
+
+                  <Chip
+                    label="Incl. GST"
+                    size="small"
+                    sx={{ bgcolor: 'rgba(22, 163, 74, 0.12)', color: '#16a34a', fontWeight: 800, fontSize: '0.72rem', height: 24 }}
+                  />
 
                   {hasDiscount && (
                     <Typography
                       variant="h6"
                       sx={{ color: '#94a3b8', textDecoration: 'line-through', fontWeight: 500 }}
                     >
-                      MRP ₹{(mrp / 100).toLocaleString('en-IN')}
+                      MRP ₹{(mrp / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                     </Typography>
                   )}
 
                   {hasDiscount && (
                     <Chip
-                      label={`Save ₹${(savingsAmount / 100).toLocaleString('en-IN')} (${savingsPercent}%)`}
+                      label={`Save ₹${(savingsAmount / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })} (${savingsPercent}%)`}
                       size="small"
                       sx={{ bgcolor: '#FEE4E2', color: '#D92D20', fontWeight: 800 }}
                     />
                   )}
                 </Box>
                 <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mt: 1 }}>
-                  Inclusive of all taxes · 18% GST invoice automatically provided with warranty
+                  Inclusive of all taxes (Incl. GST) · Official GST invoice automatically provided with warranty
                 </Typography>
               </Paper>
 
@@ -552,9 +558,9 @@ export default function ProductDetailPage() {
           }}
         >
           <Box>
-            <Typography variant="caption" color="text.secondary" fontWeight={700}>TOTAL PRICE</Typography>
+            <Typography variant="caption" color="text.secondary" fontWeight={700}>FINAL PRICE (INCL. GST)</Typography>
             <Typography variant="h6" fontWeight={900} sx={{ color: isDeal ? '#D92D20' : (isLight ? '#172B30' : '#F8FAFC'), lineHeight: 1.1 }}>
-              ₹{(applicablePrice / 100).toLocaleString('en-IN')}
+              ₹{(applicablePrice / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
             </Typography>
           </Box>
 

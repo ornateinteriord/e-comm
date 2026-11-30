@@ -342,7 +342,7 @@ export default function ProductCard({ product }: ProductCardProps) {
                 letterSpacing: '-0.02em',
               }}
             >
-              ₹{(applicablePrice / 100).toLocaleString('en-IN')}
+              ₹{(applicablePrice / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
             </Typography>
 
             {hasDiscount && (
@@ -355,9 +355,26 @@ export default function ProductCard({ product }: ProductCardProps) {
                   fontWeight: 500,
                 }}
               >
-                ₹{(mrp / 100).toLocaleString('en-IN')}
+                ₹{(mrp / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
               </Typography>
             )}
+
+            <Typography
+              component="span"
+              variant="caption"
+              sx={{
+                fontSize: { xs: '0.58rem', sm: '0.66rem' },
+                fontWeight: 700,
+                color: '#16a34a',
+                bgcolor: 'rgba(22, 163, 74, 0.1)',
+                px: 0.6,
+                py: 0.15,
+                borderRadius: '4px',
+                lineHeight: 1.2,
+              }}
+            >
+              Incl. GST
+            </Typography>
           </Box>
 
           {hasDiscount && (

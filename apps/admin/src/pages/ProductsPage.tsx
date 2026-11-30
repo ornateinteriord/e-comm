@@ -34,6 +34,11 @@ const NET_QUANTITY_UNITS = [
   'ml', 'L', 'g', 'kg', 'mg', 'pcs', 'pack', 'pair', 'set', 'box', 'bottle', 'jar', 'tab', 'cap', 'cm', 'm',
 ];
 
+const GST_RATE_PERCENT = 18;
+
+const formatInrValue = (paise: number) =>
+  (paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
 function sanitizeDecimalInput(value: string): string {
   const cleaned = value.replace(/[^\d.]/g, '');
   const parts = cleaned.split('.');
@@ -223,17 +228,23 @@ export default function ProductsPage() {
       }
 
       const mrpPaise = Math.round(mrpNum * 100);
-      const sellingPaise = Math.round(sellingNum * 100);
+      const baseSellingPaise = Math.round(sellingNum * 100);
+      const gstAmountPaise = Math.round((baseSellingPaise * GST_RATE_PERCENT) / 100);
+      const finalSellingPaise = baseSellingPaise + gstAmountPaise;
       const inwardPaise = Math.round(inwardNum * 100);
-      const dealPaise = dealNum !== null && !Number.isNaN(dealNum) ? Math.round(dealNum * 100) : null;
+      const baseDealPaise = dealNum !== null && !Number.isNaN(dealNum) ? Math.round(dealNum * 100) : null;
+      const dealGstAmountPaise = baseDealPaise !== null ? Math.round((baseDealPaise * GST_RATE_PERCENT) / 100) : null;
+      const finalDealPaise = baseDealPaise !== null && dealGstAmountPaise !== null ? baseDealPaise + dealGstAmountPaise : null;
 
-      if (inwardPaise > sellingPaise) {
-        throw new Error('Inward Price cannot exceed Selling Price (negative margin).');
+      if (inwardPaise > baseSellingPaise) {
+        throw new Error('Inward Price cannot exceed Base Selling Price (negative margin).');
       }
-      if (sellingPaise > mrpPaise) {
-        throw new Error('Selling Price cannot exceed Maximum Retail Price (MRP).');
+      if (finalSellingPaise > mrpPaise) {
+        throw new Error(
+          `Final Selling Price (₹${formatInrValue(finalSellingPaise)} incl. 18% GST) cannot exceed Maximum Retail Price (₹${formatInrValue(mrpPaise)}).`,
+        );
       }
-      if (dealPaise && dealPaise >= sellingPaise) {
+      if (baseDealPaise !== null && baseDealPaise >= baseSellingPaise) {
         throw new Error('Deal Price must be lower than Selling Price.');
       }
 
@@ -253,10 +264,15 @@ export default function ProductsPage() {
         longDescription: form.longDescription,
         pricing: {
           mrp: mrpPaise,
-          sellingPrice: sellingPaise,
+          baseSellingPrice: baseSellingPaise,
+          gstRate: GST_RATE_PERCENT,
+          gstAmount: gstAmountPaise,
+          sellingPrice: finalSellingPaise,
           inwardPrice: inwardPaise,
-          dealPrice: dealPaise,
-          deal: dealPaise
+          baseDealPrice: baseDealPaise,
+          dealGstAmount: dealGstAmountPaise,
+          dealPrice: finalDealPaise,
+          deal: finalDealPaise
             ? {
               isActive: true,
               startDate: new Date(),
@@ -424,6 +440,9 @@ export default function ProductsPage() {
       order: img.order ?? idx,
     })).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
+    const baseSellingPaise = p.pricing?.baseSellingPrice ?? p.pricing?.sellingPrice ?? 0;
+    const baseDealPaise = p.pricing?.baseDealPrice ?? p.pricing?.dealPrice ?? null;
+
     setForm({
       name: p.name,
       sku: p.sku,
@@ -435,8 +454,8 @@ export default function ProductsPage() {
       shortDescription: p.shortDescription || '',
       longDescription: p.longDescription || '',
       mrp: String((p.pricing?.mrp ?? 0) / 100),
-      sellingPrice: String((p.pricing?.sellingPrice ?? 0) / 100),
-      dealPrice: p.pricing?.dealPrice ? String(p.pricing.dealPrice / 100) : '',
+      sellingPrice: String(baseSellingPaise / 100),
+      dealPrice: baseDealPaise ? String(baseDealPaise / 100) : '',
       inwardPrice: String((p.pricing?.inwardPrice ?? 0) / 100),
       stock: String(p.stock ?? 0),
       lowStockThreshold: String(p.lowStockThreshold || 5),
@@ -471,8 +490,18 @@ export default function ProductsPage() {
     );
   }) || [];
 
+  const mrpNum = Number(form.mrp) || 0;
   const sellingNum = Number(form.sellingPrice) || 0;
+  const dealNum = form.dealPrice.trim() ? Number(form.dealPrice) || 0 : 0;
   const inwardNum = Number(form.inwardPrice) || 0;
+  const gstRatePercent = GST_RATE_PERCENT;
+  const baseSellingPaisePreview = Math.round(sellingNum * 100);
+  const gstAmountPaisePreview = Math.round((baseSellingPaisePreview * gstRatePercent) / 100);
+  const finalSellingPaisePreview = baseSellingPaisePreview + gstAmountPaisePreview;
+  const baseDealPaisePreview = dealNum > 0 ? Math.round(dealNum * 100) : 0;
+  const dealGstAmountPaisePreview = baseDealPaisePreview > 0 ? Math.round((baseDealPaisePreview * gstRatePercent) / 100) : 0;
+  const finalDealPaisePreview = baseDealPaisePreview + dealGstAmountPaisePreview;
+  const exceedsMrpWarning = mrpNum > 0 && finalSellingPaisePreview > Math.round(mrpNum * 100);
   const computedMargin = sellingNum > 0
     ? (((sellingNum - inwardNum) / sellingNum) * 100).toFixed(1)
     : '0';
@@ -625,8 +654,10 @@ export default function ProductsPage() {
                 {filteredProducts.map((product) => {
                   const mrp = ((product.pricing?.mrp ?? 0) / 100);
                   const selling = ((product.pricing?.sellingPrice ?? 0) / 100);
+                  const baseSelling = ((product.pricing?.baseSellingPrice ?? product.pricing?.sellingPrice ?? 0) / 100);
+                  const gstAmt = ((product.pricing?.gstAmount ?? 0) / 100);
                   const inward = ((product.pricing?.inwardPrice ?? 0) / 100);
-                  const margin = selling > 0 ? (((selling - inward) / selling) * 100).toFixed(0) : '0';
+                  const margin = baseSelling > 0 ? (((baseSelling - inward) / baseSelling) * 100).toFixed(0) : '0';
 
                   return (
                     <TableRow key={product.id} hover sx={{ '&:last-child td': { border: 0 } }}>
@@ -689,7 +720,14 @@ export default function ProductsPage() {
                         ₹{mrp.toLocaleString('en-IN')}
                       </TableCell>
                       <TableCell sx={{ fontWeight: 900, color: '#0f172a' }}>
-                        ₹{selling.toLocaleString('en-IN')}
+                        <Typography variant="body2" fontWeight={900} color="#0f172a">
+                          ₹{selling.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                        </Typography>
+                        {gstAmt > 0 && (
+                          <Typography variant="caption" sx={{ color: '#64748b', display: 'block', fontSize: '0.68rem', fontWeight: 600 }}>
+                            Base ₹{baseSelling.toLocaleString('en-IN', { maximumFractionDigits: 2 })} + GST ₹{gstAmt.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                          </Typography>
+                        )}
                       </TableCell>
                       <TableCell sx={{ color: '#64748b', fontWeight: 600 }}>
                         ₹{inward.toLocaleString('en-IN')}
@@ -1025,7 +1063,7 @@ export default function ProductsPage() {
                       value={form.sellingPrice}
                       onChange={(e) => setForm({ ...form, sellingPrice: sanitizeDecimalInput(e.target.value) })}
                       inputProps={{ inputMode: 'decimal' }}
-                      helperText="Customer Selling Price"
+                      helperText="Base Price (before 18% GST)"
                     />
                   </Grid>
                   <Grid item xs={6} sm={3}>
@@ -1037,7 +1075,7 @@ export default function ProductsPage() {
                       value={form.dealPrice}
                       onChange={(e) => setForm({ ...form, dealPrice: sanitizeDecimalInput(e.target.value) })}
                       inputProps={{ inputMode: 'decimal' }}
-                      helperText="Promo Flash Deal"
+                      helperText="Promo Flash Deal (before GST)"
                     />
                   </Grid>
                   <Grid item xs={6} sm={3}>
@@ -1054,6 +1092,74 @@ export default function ProductsPage() {
                     />
                   </Grid>
                 </Grid>
+
+                {sellingNum > 0 && (
+                  <Box
+                    sx={{
+                      mt: 2,
+                      p: 1.5,
+                      borderRadius: '6px',
+                      bgcolor: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 1.5,
+                    }}
+                  >
+                    <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                      <Box>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 700 }}>
+                          Base Selling Price
+                        </Typography>
+                        <Typography variant="body2" fontWeight={800} color="#0f172a">
+                          ₹{formatInrValue(baseSellingPaisePreview)}
+                        </Typography>
+                      </Box>
+                      <Typography variant="body2" fontWeight={900} color="#64748b">+</Typography>
+                      <Box>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 700 }}>
+                          GST ({gstRatePercent}%) — Admin Only
+                        </Typography>
+                        <Typography variant="body2" fontWeight={800} color="#ea580c">
+                          + ₹{formatInrValue(gstAmountPaisePreview)}
+                        </Typography>
+                      </Box>
+                      <Typography variant="body2" fontWeight={900} color="#64748b">=</Typography>
+                      <Box>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 700 }}>
+                          Final Selling Price (Shown on Web)
+                        </Typography>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <Typography variant="subtitle1" fontWeight={900} color="#15803d">
+                            ₹{formatInrValue(finalSellingPaisePreview)}
+                          </Typography>
+                          <Chip
+                            label="Incl. GST"
+                            size="small"
+                            sx={{ height: 20, fontSize: '0.68rem', fontWeight: 800, bgcolor: '#dcfce7', color: '#15803d' }}
+                          />
+                        </Stack>
+                      </Box>
+                    </Stack>
+
+                    {baseDealPaisePreview > 0 && (
+                      <Typography variant="caption" sx={{ color: '#475569', fontWeight: 700 }}>
+                        Flash Deal: ₹{formatInrValue(baseDealPaisePreview)} + GST ₹{formatInrValue(dealGstAmountPaisePreview)} ={' '}
+                        <Box component="span" sx={{ color: '#D92D20', fontWeight: 900 }}>
+                          ₹{formatInrValue(finalDealPaisePreview)} (Final Deal)
+                        </Box>
+                      </Typography>
+                    )}
+
+                    {exceedsMrpWarning && (
+                      <Typography variant="caption" color="error" fontWeight={700} sx={{ width: '100%' }}>
+                        Final Selling Price (₹{formatInrValue(finalSellingPaisePreview)}) exceeds MRP (₹{mrpNum.toLocaleString('en-IN')}). Increase MRP or reduce Selling Price.
+                      </Typography>
+                    )}
+                  </Box>
+                )}
               </Paper>
             </Grid>
 

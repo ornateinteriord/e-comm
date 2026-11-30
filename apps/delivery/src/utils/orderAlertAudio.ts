@@ -104,6 +104,13 @@ function playBellDoubleChime(): void {
 
 export function isAllNativePermissionsGranted(report?: NativePermissionsReport | null): boolean {
   if (!report) return false;
+  // overlay is required UNLESS fullScreenIntent is available (Android 14+).
+  // On Android 14+, fullScreenIntent is the proper substitute for overlay wake-up;
+  // sideloaded APKs are OS-blocked from enabling overlay ("Restricted Settings"), so
+  // we don't hard-block riders who have fullScreenIntent granted instead.
+  const overlayOk =
+    report.overlay === 'granted' ||
+    (report.fullScreenIntent !== undefined && report.fullScreenIntent === 'granted');
   return (
     report.gps === 'granted' &&
     report.gpsEnabled &&
@@ -112,7 +119,7 @@ export function isAllNativePermissionsGranted(report?: NativePermissionsReport |
     report.camera === 'granted' &&
     report.files === 'granted' &&
     report.backgroundRun === 'granted' &&
-    report.overlay === 'granted' &&
+    overlayOk &&
     report.fullScreenIntent !== 'denied'
   );
 }
@@ -254,48 +261,65 @@ export function startOrderBellAlert(options: {
   durationMs?: number;
   onTimeout?: () => void;
 }): void {
-  stopOrderBellAlert();
+  // Clear any previous JS-side timers / web audio. On native we do NOT call
+  // stopRinging here — the OrderMonitorService is already playing the bell and
+  // calling stopRinging from the WebView would cut it off before it restarts.
+  if (activeAutoStopTimer !== null) {
+    window.clearTimeout(activeAutoStopTimer);
+    activeAutoStopTimer = null;
+  }
+  if (activeChimeInterval !== null) {
+    window.clearInterval(activeChimeInterval);
+    activeChimeInterval = null;
+  }
+  if (activeHtmlAudio) {
+    try { activeHtmlAudio.pause(); activeHtmlAudio.currentTime = 0; } catch { /* ignore */ }
+    activeHtmlAudio = null;
+  }
 
   const durationMs = options.durationMs ?? ORDER_BELL_DURATION_MS;
 
   if (Capacitor.isNativePlatform()) {
-    OrderAlertNative.startRinging({
-      assignmentId: options.assignmentId,
-      orderNumber: options.orderNumber,
-      pickupName: options.pickupName,
-      pickupCity: options.pickupCity || '',
-      payoutText: options.payoutText || '',
-      durationMs,
-    }).catch(() => {
-      playBellDoubleChime();
-    });
-  } else {
-    try {
-      const audio = new Audio('/sounds/ALRMBell.wav');
-      audio.loop = true;
-      activeHtmlAudio = audio;
-      audio.play().catch(() => {
-        playBellDoubleChime();
-        activeChimeInterval = window.setInterval(playBellDoubleChime, 1900);
-      });
-    } catch {
+    // On native Android the OrderMonitorService already called startRinging when the
+    // order arrived (before the WebView opened). Calling it again here would trigger
+    // stopRinging + re-prepare inside OrderRingController, creating a momentary gap
+    // of silence and sometimes an AudioFocus race.
+    //
+    // Instead we just let the native side keep playing and only set up the JS-side
+    // auto-stop timer so the React countdown UI stays in sync.
+    activeAutoStopTimer = window.setTimeout(() => {
+      // Tell native to stop too (in case WebView outlives native auto-stop).
+      OrderAlertNative.stopRinging().catch(() => undefined);
+      options.onTimeout?.();
+    }, durationMs);
+    return;
+  }
+  // --- Web (browser) path only below ---
+  try {
+    const audio = new Audio('/sounds/ALRMBell.wav');
+    audio.loop = true;
+    activeHtmlAudio = audio;
+    audio.play().catch(() => {
       playBellDoubleChime();
       activeChimeInterval = window.setInterval(playBellDoubleChime, 1900);
-    }
+    });
+  } catch {
+    playBellDoubleChime();
+    activeChimeInterval = window.setInterval(playBellDoubleChime, 1900);
+  }
 
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([450, 220, 450]);
-    }
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate([450, 220, 450]);
+  }
 
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      try {
-        new Notification(`New Delivery Assigned (#${options.orderNumber})`, {
-          body: `Pickup: ${options.pickupName}${options.pickupCity ? ` (${options.pickupCity})` : ''}${options.payoutText ? ` • Earn ${options.payoutText}` : ''}`,
-          icon: '/favicon.svg',
-        });
-      } catch {
-        // Ignore notification errors
-      }
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    try {
+      new Notification(`New Delivery Assigned (#${options.orderNumber})`, {
+        body: `Pickup: ${options.pickupName}${options.pickupCity ? ` (${options.pickupCity})` : ''}${options.payoutText ? ` • Earn ${options.payoutText}` : ''}`,
+        icon: '/favicon.svg',
+      });
+    } catch {
+      // Ignore notification errors
     }
   }
 

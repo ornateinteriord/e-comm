@@ -160,6 +160,7 @@ export default function StorefrontLayout() {
     clearAuth();
     queryClient.clear();
     setAnchorEl(null);
+    setDrawerOpen(false);
     navigate('/login', { replace: true });
   };
 
@@ -908,9 +909,10 @@ export default function StorefrontLayout() {
             Delivery Partner & Rider APK
           </Button>
           <Button
-            component={RouterLink}
-            to="http://localhost:5174"
+            component="a"
+            href="https://admin.eshopy.biz"
             target="_blank"
+            rel="noopener noreferrer"
             fullWidth
             variant="outlined"
             size="small"
@@ -918,6 +920,30 @@ export default function StorefrontLayout() {
           >
             Admin Management Console
           </Button>
+          {isAuthenticated && (
+            <Button
+              onClick={handleLogout}
+              fullWidth
+              variant="outlined"
+              color="error"
+              size="small"
+              startIcon={<LogoutIcon />}
+              sx={{
+                borderColor: isLight ? 'rgba(217, 45, 32, 0.35)' : 'rgba(248, 113, 113, 0.4)',
+                color: isLight ? '#D92D20' : '#F87171',
+                bgcolor: isLight ? 'rgba(217, 45, 32, 0.04)' : 'rgba(217, 45, 32, 0.08)',
+                borderRadius: 1,
+                fontWeight: 700,
+                py: 1,
+                '&:hover': {
+                  borderColor: '#D92D20',
+                  bgcolor: isLight ? 'rgba(217, 45, 32, 0.1)' : 'rgba(217, 45, 32, 0.18)',
+                },
+              }}
+            >
+              Sign Out
+            </Button>
+          )}
         </Box>
       </Drawer>
 

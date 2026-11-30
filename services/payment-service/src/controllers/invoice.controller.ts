@@ -62,13 +62,15 @@ export async function createOrGetInvoiceForOrder(orderData: any, customInvoiceNu
 
   const subtotal = orderData.pricing?.subtotal || lineItems.reduce((acc: number, l: any) => acc + l.lineTotal, 0);
   const couponDiscount = orderData.pricing?.couponDiscount || 0;
-  const taxable = Math.max(0, subtotal - couponDiscount);
-  const cgst = Math.round(taxable * 0.09);
-  const sgst = Math.round(taxable * 0.09);
+  const grossAfterDiscount = Math.max(0, subtotal - couponDiscount);
+  const totalIncludedTax = orderData.pricing?.tax || Math.round((grossAfterDiscount * 0.18) / 1.18);
+  const taxableValue = Math.max(0, grossAfterDiscount - totalIncludedTax);
+  const cgst = Math.round(totalIncludedTax / 2);
+  const sgst = totalIncludedTax - cgst;
 
   const taxBreakdown = [
-    { description: 'CGST (9%)', rate: 9, taxableAmount: taxable, taxAmount: cgst },
-    { description: 'SGST (9%)', rate: 9, taxableAmount: taxable, taxAmount: sgst },
+    { description: 'CGST (9% Included)', rate: 9, taxableAmount: taxableValue, taxAmount: cgst },
+    { description: 'SGST (9% Included)', rate: 9, taxableAmount: taxableValue, taxAmount: sgst },
   ];
 
   const invoice = await Invoice.create({
@@ -89,7 +91,7 @@ export async function createOrGetInvoiceForOrder(orderData: any, customInvoiceNu
     couponDiscount,
     shippingCharge: orderData.pricing?.shippingCharge || 0,
     totalTax: cgst + sgst,
-    grandTotal: orderData.pricing?.grandTotal || (taxable + (orderData.pricing?.shippingCharge || 0) + cgst + sgst),
+    grandTotal: orderData.pricing?.grandTotal || (grossAfterDiscount + (orderData.pricing?.shippingCharge || 0)),
     currency: 'INR',
     paymentReference: orderData.paymentReference || orderData.gatewayOrderId || orderData.cashfreeOrderId,
   });

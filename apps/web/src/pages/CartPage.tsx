@@ -17,6 +17,7 @@ import {
   DialogContent,
   InputAdornment,
   CircularProgress,
+  Chip,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -30,7 +31,7 @@ import {
   Close as CloseIcon,
   LockOutlined as LockIcon,
 } from '@mui/icons-material';
-import { useCartStore, calcOrderTotals } from '../store/cart.store';
+import { useCartStore, calcOrderTotals, formatPriceInr } from '../store/cart.store';
 import { useAuthStore } from '../store/auth.store';
 import api from '../api/client';
 import PageBreadcrumbs from '../components/PageBreadcrumbs';
@@ -63,7 +64,7 @@ export default function CartPage() {
     0
   );
 
-  const { shippingCharge, couponDiscount, tax, grandTotal } = calcOrderTotals(subtotal, appliedCoupon);
+  const { shippingCharge, couponDiscount, grandTotal } = calcOrderTotals(subtotal, appliedCoupon);
 
   const handleApplyCoupon = () => {
     setCouponError(null);
@@ -196,9 +197,16 @@ export default function CartPage() {
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                       SKU: {item.sku}
                     </Typography>
-                    <Typography variant="body2" fontWeight={800} color="primary" sx={{ mt: 0.5 }}>
-                      ₹{(item.unitApplicablePrice / 100).toFixed(0)} each
-                    </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', mt: 0.5 }}>
+                      <Typography variant="body2" fontWeight={800} color="primary">
+                        ₹{formatPriceInr(item.unitApplicablePrice)} each
+                      </Typography>
+                      <Chip
+                        label="Incl. GST"
+                        size="small"
+                        sx={{ height: 18, fontSize: '0.65rem', fontWeight: 700, bgcolor: 'rgba(22, 163, 74, 0.1)', color: '#16a34a' }}
+                      />
+                    </Box>
                   </Box>
 
                   {/* Quantity Controls */}
@@ -228,7 +236,7 @@ export default function CartPage() {
 
                   {/* Item Total */}
                   <Typography variant="subtitle1" fontWeight={800} sx={{ minWidth: { xs: 'auto', sm: 80 }, ml: { xs: 'auto', sm: 0 }, textAlign: 'right' }}>
-                    ₹{(item.lineTotal / 100).toFixed(0)}
+                    ₹{formatPriceInr(item.lineTotal)}
                   </Typography>
 
                   {/* Remove Button */}
@@ -347,35 +355,44 @@ export default function CartPage() {
 
             <Stack spacing={1.5} sx={{ mb: 3 }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                <Typography variant="body2" color="text.secondary">Subtotal</Typography>
-                <Typography variant="body2" fontWeight={600}>₹{(subtotal / 100).toFixed(0)}</Typography>
+                <Typography variant="body2" color="text.secondary">Subtotal (Incl. GST)</Typography>
+                <Typography variant="body2" fontWeight={600}>₹{formatPriceInr(subtotal)}</Typography>
               </Box>
 
               {couponDiscount > 0 && (
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', color: 'success.main' }}>
                   <Typography variant="body2" fontWeight={600}>Coupon Discount</Typography>
-                  <Typography variant="body2" fontWeight={700}>-₹{(couponDiscount / 100).toFixed(0)}</Typography>
+                  <Typography variant="body2" fontWeight={700}>-₹{formatPriceInr(couponDiscount)}</Typography>
                 </Box>
               )}
 
               <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                 <Typography variant="body2" color="text.secondary">Estimated Shipping</Typography>
                 <Typography variant="body2" fontWeight={600}>
-                  {shippingCharge === 0 ? 'FREE' : `₹${(shippingCharge / 100).toFixed(0)}`}
+                  {shippingCharge === 0 ? 'FREE' : `₹${formatPriceInr(shippingCharge)}`}
                 </Typography>
               </Box>
 
-              <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                <Typography variant="body2" color="text.secondary">Estimated GST (18%)</Typography>
-                <Typography variant="body2" fontWeight={600}>₹{(tax / 100).toFixed(0)}</Typography>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Typography variant="body2" color="text.secondary">Taxes (GST)</Typography>
+                <Chip
+                  label="Included in price"
+                  size="small"
+                  sx={{ height: 20, fontSize: '0.7rem', fontWeight: 700, bgcolor: 'rgba(22, 163, 74, 0.1)', color: '#16a34a' }}
+                />
               </Box>
 
               <Divider sx={{ my: 1 }} />
 
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                <Typography variant="subtitle1" fontWeight={800}>Estimated Total</Typography>
+                <Box>
+                  <Typography variant="subtitle1" fontWeight={800}>Estimated Total</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Inclusive of all taxes (GST)
+                  </Typography>
+                </Box>
                 <Typography variant="h5" fontWeight={900} sx={{ color: '#FF7900' }}>
-                  ₹{(grandTotal / 100).toFixed(0)}
+                  ₹{formatPriceInr(grandTotal)}
                 </Typography>
               </Box>
             </Stack>

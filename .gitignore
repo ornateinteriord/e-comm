@@ -12,3 +12,8 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+
+# Android release signing secrets
+keystore.properties
+apps/delivery/android/*.jks
+apps/delivery/android/*.keystore

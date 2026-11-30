@@ -22,6 +22,7 @@ import {
   Shield as PrivacyIcon,
   Menu as MenuIcon,
   Close as CloseIcon,
+  Android as AndroidIcon,
 } from '@mui/icons-material';
 import { useAdminAuthStore } from '../store/auth.store';
 import api from '../api/client';
@@ -34,7 +35,8 @@ const NAV_ITEMS = [
   { text: 'Categories', path: '/categories', icon: <CategoriesIcon /> },
   { text: 'Partner Sellers', path: '/sellers', icon: <StorefrontIcon /> },
   { text: 'Delivery Partners', path: '/delivery-partners', icon: <DeliveryIcon /> },
-  { text: 'Rider Test', path: '/rider-test', icon: <DeliveryIcon /> },
+  { text: 'Rider APK Link', path: '/rider-apk', icon: <AndroidIcon /> },
+  // { text: 'Rider Test', path: '/rider-test', icon: <DeliveryIcon /> },
   { text: 'Orders & Fulfillment', path: '/orders', icon: <OrdersIcon /> },
   { text: 'Live Inventory', path: '/inventory', icon: <InventoryIcon /> },
   { text: 'Tax Invoices', path: '/invoices', icon: <InvoicesIcon /> },

@@ -14,6 +14,7 @@ import walletRoutes from './routes/wallet.routes.js';
 import sellerRoutes from './routes/seller.routes.js';
 import storeRoutes from './routes/store.routes.js';
 import deliveryPartnerRoutes from './routes/delivery-partner.routes.js';
+import { ensureDefaultDeliveryAppRelease } from './models/app-release.model.js';
 import privacyRoutes from './routes/privacy.routes.js';
 import { requireAuth, requireRole } from './middleware/auth.middleware.js';
 import {
@@ -247,6 +248,9 @@ async function start(): Promise<void> {
       process.env.AUTH_DB_NAME ?? 'ornate_auth',
       { exitOnError: false, maxRetries: 2, serverSelectionTimeoutMS: 5000, connectTimeoutMS: 5000 },
     );
+    await ensureDefaultDeliveryAppRelease().catch((err) => {
+      log.warn({ err }, 'Default delivery APK release seed skipped');
+    });
   } catch (err) {
     log.error({ err }, 'MongoDB connection warning - will retry on demand');
   }

@@ -1021,6 +1021,8 @@ export async function downloadDeliveryAppApk(_req: Request, res: Response): Prom
  */
 export async function adminUpdateDeliveryAppRelease(req: Request, res: Response): Promise<void> {
   try {
+    const existing = await AppRelease.findOne({ key: 'delivery_android' }).lean().catch(() => null);
+
     const {
       versionName,
       versionCode,
@@ -1031,8 +1033,10 @@ export async function adminUpdateDeliveryAppRelease(req: Request, res: Response)
       forceUpdate,
     } = req.body || {};
 
-    const cleanApkUrl = String(apkUrl || '').trim();
-    const cleanPlayStoreUrl = String(playStoreUrl || '').trim();
+    const cleanApkUrl =
+      apkUrl !== undefined ? String(apkUrl || '').trim() : existing?.apkUrl || '';
+    const cleanPlayStoreUrl =
+      playStoreUrl !== undefined ? String(playStoreUrl || '').trim() : existing?.playStoreUrl || '';
 
     if (cleanApkUrl && !/^https?:\/\//i.test(cleanApkUrl)) {
       res.status(422).json({
@@ -1049,8 +1053,8 @@ export async function adminUpdateDeliveryAppRelease(req: Request, res: Response)
       return;
     }
 
-    const codeNum = Number(versionCode ?? 100);
-    const minNum = Number(minSupportedVersionCode ?? codeNum);
+    const codeNum = Number(versionCode ?? existing?.versionCode ?? 101);
+    const minNum = Number(minSupportedVersionCode ?? existing?.minSupportedVersionCode ?? 100);
     if (!Number.isInteger(codeNum) || codeNum < 1 || !Number.isInteger(minNum) || minNum < 1) {
       res.status(422).json({
         success: false,
@@ -1064,13 +1068,13 @@ export async function adminUpdateDeliveryAppRelease(req: Request, res: Response)
       {
         $set: {
           key: 'delivery_android',
-          versionName: String(versionName || '1.0.0').trim(),
+          versionName: String(versionName ?? existing?.versionName ?? '1.0.1').trim(),
           versionCode: codeNum,
           minSupportedVersionCode: minNum,
           apkUrl: cleanApkUrl,
           playStoreUrl: cleanPlayStoreUrl,
-          releaseNotes: String(releaseNotes || '').trim(),
-          forceUpdate: Boolean(forceUpdate),
+          releaseNotes: String(releaseNotes ?? existing?.releaseNotes ?? '').trim(),
+          forceUpdate: forceUpdate !== undefined ? Boolean(forceUpdate) : Boolean(existing?.forceUpdate),
           updatedBy: req.user?.email || 'Admin',
         },
       },

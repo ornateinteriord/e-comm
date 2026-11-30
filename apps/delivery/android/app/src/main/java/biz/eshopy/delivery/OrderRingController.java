@@ -47,7 +47,7 @@ public final class OrderRingController {
     public static final String EXTRA_OPEN_ROUTE = "openRoute";
     public static final String ACTION_RESTART_MONITOR = "biz.eshopy.delivery.ACTION_RESTART_MONITOR";
 
-    public static final String ALERT_CHANNEL_ID = "eshopy_order_assignments_v3";
+    public static final String ALERT_CHANNEL_ID = "eshopy_order_assignments_v4";
     public static final String MONITOR_CHANNEL_ID = "eshopy_order_monitor_v1";
     public static final int ALERT_NOTIFICATION_ID = 41001;
     public static final int RESTART_ALARM_REQUEST_CODE = 41009;
@@ -193,7 +193,7 @@ public final class OrderRingController {
                 alertCh.setSound(
                     soundUri,
                     new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setUsage(AudioAttributes.USAGE_ALARM)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 );
@@ -305,8 +305,24 @@ public final class OrderRingController {
             boolean playingAudio = false;
             try {
                 AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-                boolean ringSilent = am != null && am.getStreamVolume(AudioManager.STREAM_RING) == 0;
-                int usage = ringSilent ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_NOTIFICATION_RINGTONE;
+                // Always use USAGE_ALARM so the bell bypasses Silent/Vibrate mode and
+                // is controlled by the Alarm volume, which stays audible regardless of
+                // the Ring/Notification volume or DND settings.
+                final int usage = AudioAttributes.USAGE_ALARM;
+
+                // Ensure alarm volume is not zero — raise it to at least 50% if muted.
+                if (am != null) {
+                    int maxAlarm = am.getStreamMaxVolume(AudioManager.STREAM_ALARM);
+                    int curAlarm = am.getStreamVolume(AudioManager.STREAM_ALARM);
+                    if (curAlarm == 0 && maxAlarm > 0) {
+                        am.setStreamVolume(
+                            AudioManager.STREAM_ALARM,
+                            Math.max(1, maxAlarm / 2),
+                            0
+                        );
+                        Log.d(TAG, "Alarm stream was 0 — raised to " + (maxAlarm / 2) + "/" + maxAlarm);
+                    }
+                }
 
                 requestAudioFocus(ctx, usage);
 

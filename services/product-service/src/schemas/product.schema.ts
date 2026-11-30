@@ -12,7 +12,12 @@ const dealSchema = z
 
 const pricingSchema = z.object({
   mrp: z.number().int().nonnegative('MRP must be a non-negative integer (paise).'),
+  baseSellingPrice: z.number().int().nonnegative().nullable().optional(),
+  gstRate: z.number().min(0).max(100).nullable().optional(),
+  gstAmount: z.number().int().nonnegative().nullable().optional(),
   sellingPrice: z.number().int().nonnegative(),
+  baseDealPrice: z.number().int().nonnegative().nullable().optional(),
+  dealGstAmount: z.number().int().nonnegative().nullable().optional(),
   dealPrice: z.number().int().nonnegative().nullable().optional(),
   inwardPrice: z.number().int().nonnegative(),
   deal: dealSchema,

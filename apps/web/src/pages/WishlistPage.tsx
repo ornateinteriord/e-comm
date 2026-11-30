@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link as RouterLink } from 'react-router';
 import {
   Box, Container, Typography, Grid, Card, CardContent, CardMedia,
-  Button, CircularProgress, IconButton, Paper,
+  Button, CircularProgress, IconButton, Paper, Chip,
 } from '@mui/material';
 import {
   ShoppingCart as CartIcon,
@@ -120,9 +120,16 @@ export default function WishlistPage() {
                       {product.name}
                     </Typography>
 
-                    <Typography variant="subtitle1" fontWeight={800} sx={{ my: 1 }}>
-                      ₹{(applicablePrice / 100).toFixed(0)}
-                    </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, my: 1, flexWrap: 'wrap' }}>
+                      <Typography variant="subtitle1" fontWeight={800}>
+                        ₹{(applicablePrice / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                      </Typography>
+                      <Chip
+                        label="Incl. GST"
+                        size="small"
+                        sx={{ height: 18, fontSize: '0.64rem', fontWeight: 700, bgcolor: 'rgba(22, 163, 74, 0.1)', color: '#16a34a' }}
+                      />
+                    </Box>
 
                     <Button
                       variant="contained"

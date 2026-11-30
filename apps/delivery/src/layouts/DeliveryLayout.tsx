@@ -805,12 +805,11 @@ export default function DeliveryLayout() {
         </DialogTitle>
         <DialogContent dividers>
           <Typography variant="body2" sx={{ mb: 1.5 }}>
-            The Android APK download redirect endpoint (<code>/api/v1/delivery/app-download</code>) is ready,
-            but no GitHub Release or Cloudflare R2 APK URL has been saved yet.
+            The Rider APK link is loaded from the database when the app starts,
+            but no APK download URL has been saved yet.
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            Once an Admin saves the APK URL in <strong>Admin → Delivery Partners → Android APK Settings</strong> (or sets{' '}
-            <code>DELIVERY_APK_URL</code>), clicking Download APK will automatically redirect to that file.
+            Once an Admin saves the APK URL in <strong>Admin → Rider APK Link</strong>, clicking Download APK will automatically open that file.
           </Typography>
         </DialogContent>
         <DialogActions sx={{ px: 3, py: 2 }}>

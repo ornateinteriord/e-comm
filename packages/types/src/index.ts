@@ -89,10 +89,15 @@ export interface ApplicablePrice {
   savingsPercent: number;
 }
 
-// NOTE: inwardPrice is intentionally OMITTED from all public types.
-// Only use InternalProductPricing within trusted backend service contexts.
+// NOTE: inwardPrice and GST breakdown fields are intentionally OMITTED from all public types.
+// Only use InternalProductPricing within trusted backend/admin contexts.
 export interface InternalProductPricing extends ProductPricing {
   inwardPrice: number;
+  baseSellingPrice?: number | null;
+  gstRate?: number | null;
+  gstAmount?: number | null;
+  baseDealPrice?: number | null;
+  dealGstAmount?: number | null;
 }
 
 // ---- Category ----

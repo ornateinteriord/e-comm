@@ -1,0 +1,46 @@
+import dotenv from 'dotenv';
+import path from 'node:path';
+dotenv.config();
+dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
+dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+
+import { connectDB, disconnectDB } from '@ornate/db';
+import { AppRelease, DEFAULT_DELIVERY_APK_URL } from '../models/app-release.model.js';
+
+async function main(): Promise<void> {
+  await connectDB(
+    process.env.MONGODB_URI ?? 'mongodb://localhost:27017',
+    process.env.AUTH_DB_NAME ?? 'ornate_auth',
+  );
+
+  const doc = await AppRelease.findOneAndUpdate(
+    { key: 'delivery_android' },
+    {
+      $set: {
+        key: 'delivery_android',
+        versionName: '1.0.1',
+        versionCode: 101,
+        minSupportedVersionCode: 100,
+        apkUrl: DEFAULT_DELIVERY_APK_URL,
+        updatedBy: 'seed-rider-apk',
+      },
+    },
+    { upsert: true, new: true },
+  ).lean();
+
+  console.log('Stored Rider APK release in DB:', {
+    key: doc?.key,
+    apkUrl: doc?.apkUrl,
+    versionName: doc?.versionName,
+    versionCode: doc?.versionCode,
+  });
+
+  await disconnectDB();
+}
+
+main()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error('Failed to seed Rider APK link:', err);
+    process.exit(1);
+  });

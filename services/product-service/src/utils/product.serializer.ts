@@ -104,7 +104,12 @@ export function serializeAdminProduct(product: IProduct): AdminProduct {
     pricing: {
       ...applicablePrice,
       mrp: product.pricing.mrp,
+      baseSellingPrice: product.pricing.baseSellingPrice ?? null,
+      gstRate: product.pricing.gstRate ?? 18,
+      gstAmount: product.pricing.gstAmount ?? null,
       sellingPrice: product.pricing.sellingPrice,
+      baseDealPrice: product.pricing.baseDealPrice ?? null,
+      dealGstAmount: product.pricing.dealGstAmount ?? null,
       dealPrice: product.pricing.dealPrice ?? null,
       inwardPrice: product.pricing.inwardPrice,
       deal,
