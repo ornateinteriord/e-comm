@@ -29,6 +29,7 @@ import {
 import type { AvailableDeliveryOrder, DeliveryAssignment, DeliveryAssignmentStatus } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
+import { useDeliveryAppReleaseStore } from '../store/appRelease.store';
 import type { GeolocationSyncState } from '../hooks/useGeolocationSync';
 import DispatchRadarSearch from '../components/common/DispatchRadarSearch';
 import { formatRupeesFromPaise, isAssignmentDropUnlocked } from '../utils/navigation';
@@ -50,6 +51,7 @@ export default function OrdersFeedPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { partner, updatePartnerProfile } = useDeliveryAuthStore();
+  const otaWebVersion = useDeliveryAppReleaseStore((s) => s.otaState.activeWebVersion);
   const outletCtx = useOutletContext<{
     geo?: GeolocationSyncState;
     isKycVerified?: boolean;
@@ -174,7 +176,23 @@ export default function OrdersFeedPage() {
     <Box>
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
         <Box>
-          <Typography variant="h5">Delivery Dispatch</Typography>
+          <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap">
+            <Typography variant="h5">Delivery Dispatch</Typography>
+            {otaWebVersion && (
+              <Chip
+                size="small"
+                label={`OTA ${otaWebVersion}`}
+                sx={{
+                  height: 22,
+                  fontWeight: 800,
+                  fontSize: '0.7rem',
+                  bgcolor: '#ECFDF5',
+                  color: '#047857',
+                  border: '1px solid #6EE7B7',
+                }}
+              />
+            )}
+          </Stack>
           <Typography variant="body2" color="text.secondary">
             Claim available deliveries or manage assigned pickups
           </Typography>

@@ -49,6 +49,7 @@ let nativeListenersAttached = false;
 let otaReadySignaled = false;
 let prevGlobalStatus: ApkDownloadState['status'] = 'idle';
 let autoInstallArmed = false;
+let lastResumeFetchAt = 0;
 
 export async function notifyNativeOtaBundleReady(): Promise<void> {
   if (!Capacitor.isNativePlatform() || otaReadySignaled) return;
@@ -216,6 +217,11 @@ export function useAppReleaseUpdater() {
     App.addListener('appStateChange', ({ isActive }) => {
       if (isActive) {
         void syncNativeStatuses();
+        const now = Date.now();
+        if (now - lastResumeFetchAt > 30_000) {
+          lastResumeFetchAt = now;
+          void useDeliveryAppReleaseStore.getState().refreshRelease();
+        }
       }
     }).catch(() => undefined);
   }, [isNative, syncNativeStatuses, releaseInfo?.versionCode]);

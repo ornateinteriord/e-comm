@@ -352,7 +352,11 @@ export default function ProfilePage() {
             </Stack>
             <Typography variant="caption" color="text.secondary">
               {updater.isNative
-                ? `Installed: v${updater.installedVersion} (${updater.installedBuild})${updater.otaState.activeWebVersion ? ` • Web ${updater.otaState.activeWebVersion}` : ''} • Latest: v${updater.releaseInfo?.versionName || '1.0.4'}`
+                ? `Installed: v${updater.installedVersion} (${updater.installedBuild}) • ${
+                    updater.otaState.activeWebVersion
+                      ? `OTA Active: ${updater.otaState.activeWebVersion}`
+                      : 'Built-in APK bundle'
+                  } • Latest: v${updater.releaseInfo?.versionName || '1.0.4'}`
                 : `Latest APK Release: v${updater.releaseInfo?.versionName || '1.0.4'} (${updater.releaseInfo?.isConfigured ? 'Ready to download' : 'Download URL not configured yet'})`}
             </Typography>
           </Box>
