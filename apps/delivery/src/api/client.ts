@@ -19,7 +19,7 @@ const api = axios.create({
     'X-Requested-With': 'XMLHttpRequest',
     'X-Client-Type': 'delivery',
   },
-  timeout: 12000,
+  timeout: 20000,
 });
 
 let isRefreshing = false;

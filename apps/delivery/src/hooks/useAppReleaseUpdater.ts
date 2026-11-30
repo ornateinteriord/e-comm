@@ -19,14 +19,14 @@ function resolveBackendDownloadUrl(release?: DeliveryAppReleaseInfo | null): str
 
 export function useAppReleaseUpdater() {
   const isNative = Capacitor.isNativePlatform();
-  const [installedBuild, setInstalledBuild] = useState<number>(100);
-  const [installedVersion, setInstalledVersion] = useState<string>('1.0.0');
+  const [installedBuild, setInstalledBuild] = useState<number>(101);
+  const [installedVersion, setInstalledVersion] = useState<string>('1.0.1');
 
   useEffect(() => {
     if (!isNative) return;
     App.getInfo()
       .then((info) => {
-        setInstalledVersion(info.version || '1.0.0');
+        setInstalledVersion(info.version || '1.0.1');
         const parsedBuild = Number(info.build);
         if (!Number.isNaN(parsedBuild) && parsedBuild > 0) {
           setInstalledBuild(parsedBuild);

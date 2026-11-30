@@ -117,11 +117,12 @@ public class OrderMonitorService extends Service {
 
     private HttpPollResult fetchAssignmentsRaw(String baseUrl, String token) throws Exception {
         String endpoint = baseUrl.replaceAll("/+$", "") + "/delivery/assignments?scope=active";
+        boolean isRemote = endpoint.startsWith("https://");
         HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
         try {
             conn.setRequestMethod("GET");
-            conn.setConnectTimeout(1800);
-            conn.setReadTimeout(4500);
+            conn.setConnectTimeout(isRemote ? 5000 : 1800);
+            conn.setReadTimeout(isRemote ? 10000 : 4500);
             conn.setRequestProperty("Authorization", "Bearer " + token);
             conn.setRequestProperty("X-Client-Type", "delivery");
             conn.setRequestProperty("Accept", "application/json");
@@ -153,11 +154,12 @@ public class OrderMonitorService extends Service {
         HttpURLConnection conn = null;
         try {
             String endpoint = baseUrl.replaceAll("/+$", "") + "/delivery/refresh";
+            boolean isRemote = endpoint.startsWith("https://");
             conn = (HttpURLConnection) new URL(endpoint).openConnection();
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
-            conn.setConnectTimeout(2000);
-            conn.setReadTimeout(4500);
+            conn.setConnectTimeout(isRemote ? 5000 : 2000);
+            conn.setReadTimeout(isRemote ? 10000 : 4500);
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("X-Client-Type", "delivery");
             conn.setRequestProperty("X-Requested-With", "XMLHttpRequest");

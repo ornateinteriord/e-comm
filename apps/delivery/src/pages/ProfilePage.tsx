@@ -352,8 +352,8 @@ export default function ProfilePage() {
             </Stack>
             <Typography variant="caption" color="text.secondary">
               {updater.isNative
-                ? `Installed: v${updater.installedVersion} (Build ${updater.installedBuild}) • Latest: v${updater.releaseInfo?.versionName || '1.0.0'}`
-                : `Latest APK Release: v${updater.releaseInfo?.versionName || '1.0.0'} (${updater.releaseInfo?.isConfigured ? 'Ready to download' : 'Download URL not configured yet'})`}
+                ? `Installed: v${updater.installedVersion} (Build ${updater.installedBuild}) • Latest: v${updater.releaseInfo?.versionName || '1.0.1'}`
+                : `Latest APK Release: v${updater.releaseInfo?.versionName || '1.0.1'} (${updater.releaseInfo?.isConfigured ? 'Ready to download' : 'Download URL not configured yet'})`}
             </Typography>
           </Box>
           {updater.isNative ? (
