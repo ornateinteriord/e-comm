@@ -681,9 +681,33 @@ export default function DeliveryLayout() {
             }
             sx={{ borderRadius: 0 }}
           >
-            Use the <strong>E-Shopy Rider Android App</strong> (v{updater.releaseInfo?.versionName || '1.0.3'}) for background GPS &amp; live alerts.
+            Use the <strong>E-Shopy Rider Android App</strong> (v{updater.releaseInfo?.versionName || '1.0.4'}) for background GPS &amp; live alerts.
           </Alert>
         )}
+
+        {/* Native Capacitor -> Silent OTA Web Update Ready (only applied when idle, never mid-delivery/ring) */}
+        {updater.isOtaStagedReady &&
+          partner?.availabilityStatus !== 'on_delivery' &&
+          !isIncomingOrderRoute && (
+            <Alert
+              severity="success"
+              icon={<UpdateIcon />}
+              action={
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="success"
+                  onClick={() => void updater.applyStagedOtaNow()}
+                  sx={{ whiteSpace: 'nowrap', fontWeight: 700 }}
+                >
+                  Apply Now
+                </Button>
+              }
+              sx={{ borderRadius: 0 }}
+            >
+              Quick app update <strong>{updater.otaState.stagedWebVersion || `#${updater.otaState.stagedWebBuild}`}</strong> downloaded — applies automatically on next launch.
+            </Alert>
+          )}
 
         {/* Native Capacitor -> Optional / Background Download Progress Banner */}
         {updater.hasNativeUpdate && !updater.isForceUpdate && (!updateDismissed || updater.downloadState.status === 'downloading' || updater.downloadState.status === 'ready') && (

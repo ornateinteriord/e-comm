@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { deliveryTheme } from './styles/theme';
 import { useDeliveryAuthStore } from './store/auth.store';
 import { useDeliveryAppReleaseStore } from './store/appRelease.store';
+import { notifyNativeOtaBundleReady } from './hooks/useAppReleaseUpdater';
 
 import DeliveryLayout from './layouts/DeliveryLayout';
 import LoginPage from './pages/LoginPage';
@@ -47,6 +48,8 @@ export default function App() {
   const fetchReleaseOnce = useDeliveryAppReleaseStore((s) => s.fetchReleaseOnce);
 
   useEffect(() => {
+    // Confirm the active JS/OTA bundle mounted cleanly (cancels native rollback watchdog).
+    void notifyNativeOtaBundleReady();
     void fetchReleaseOnce();
   }, [fetchReleaseOnce]);
 

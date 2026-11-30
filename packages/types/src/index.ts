@@ -745,6 +745,11 @@ export interface DeliveryAppReleaseInfo {
   forceUpdate: boolean;
   isConfigured: boolean;
   updatedAt?: string;
+  // Self-hosted OTA web bundle (React/Vite dist.zip pushed without APK reinstall)
+  webVersion?: string;
+  webBuild?: number;
+  webBundleUrl?: string;
+  minNativeVersionCode?: number;
 }
 
 export interface DeliveryProofOfDelivery {

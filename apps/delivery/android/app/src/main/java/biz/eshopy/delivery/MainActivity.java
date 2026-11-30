@@ -24,9 +24,11 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
+        AppUpdatePlugin.prepareOtaBeforeBridgeLoad(this);
         registerPlugin(OrderAlertPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
         super.onCreate(savedInstanceState);
+        AppUpdatePlugin.startBootWatchdog(getApplicationContext(), getBridge());
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true);

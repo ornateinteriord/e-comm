@@ -352,29 +352,44 @@ export default function ProfilePage() {
             </Stack>
             <Typography variant="caption" color="text.secondary">
               {updater.isNative
-                ? `Installed: v${updater.installedVersion} (Build ${updater.installedBuild}) • Latest: v${updater.releaseInfo?.versionName || '1.0.3'}`
-                : `Latest APK Release: v${updater.releaseInfo?.versionName || '1.0.3'} (${updater.releaseInfo?.isConfigured ? 'Ready to download' : 'Download URL not configured yet'})`}
+                ? `Installed: v${updater.installedVersion} (${updater.installedBuild})${updater.otaState.activeWebVersion ? ` • Web ${updater.otaState.activeWebVersion}` : ''} • Latest: v${updater.releaseInfo?.versionName || '1.0.4'}`
+                : `Latest APK Release: v${updater.releaseInfo?.versionName || '1.0.4'} (${updater.releaseInfo?.isConfigured ? 'Ready to download' : 'Download URL not configured yet'})`}
             </Typography>
           </Box>
           {updater.isNative ? (
             <Button
               size="small"
-              variant={updater.hasNativeUpdate ? 'contained' : 'outlined'}
-              color={updater.downloadState.status === 'ready' ? 'success' : 'primary'}
+              variant={updater.hasNativeUpdate || updater.isOtaStagedReady ? 'contained' : 'outlined'}
+              color={
+                updater.downloadState.status === 'ready' || updater.isOtaStagedReady
+                  ? 'success'
+                  : 'primary'
+              }
               startIcon={<DownloadIcon />}
               onClick={async () => {
                 if (updater.downloadState.status === 'ready') {
                   await updater.installDownloadedUpdate();
+                } else if (updater.isOtaStagedReady) {
+                  await updater.applyStagedOtaNow();
                 } else if (updater.hasNativeUpdate) {
                   updater.openUpdateDialog();
                 } else {
                   const latest = await updater.refetch();
                   if (latest && latest.versionCode > updater.installedBuild) {
                     updater.openUpdateDialog();
+                  } else if (
+                    latest?.webBundleUrl &&
+                    latest.webBuild &&
+                    latest.webBuild > updater.otaState.activeWebBuild
+                  ) {
+                    setMessage({
+                      type: 'success',
+                      text: `Downloading quick update (${latest.webVersion || `#${latest.webBuild}`}) silently in background...`,
+                    });
                   } else {
                     setMessage({
                       type: 'success',
-                      text: `You are on the latest version (v${updater.installedVersion}).`,
+                      text: `You are on the latest version (v${updater.installedVersion}${updater.otaState.activeWebVersion ? ` / Web ${updater.otaState.activeWebVersion}` : ''}).`,
                     });
                   }
                 }
@@ -384,9 +399,11 @@ export default function ProfilePage() {
                 ? 'Install Update'
                 : updater.downloadState.status === 'downloading'
                   ? `Downloading ${updater.downloadState.percent}%`
-                  : updater.hasNativeUpdate
-                    ? `Update v${updater.releaseInfo?.versionName}`
-                    : 'Check Updates'}
+                  : updater.isOtaStagedReady
+                    ? 'Apply Quick Update'
+                    : updater.hasNativeUpdate
+                      ? `Update v${updater.releaseInfo?.versionName}`
+                      : 'Check Updates'}
             </Button>
           ) : (
             <Button

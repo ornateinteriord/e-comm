@@ -6,9 +6,10 @@ import type { DeliveryAppReleaseInfo } from '@ornate/types';
 import {
   useDeliveryAppReleaseStore,
   type ApkDownloadState,
+  type OtaBundleState,
 } from '../store/appRelease.store';
 
-export type { ApkDownloadState };
+export type { ApkDownloadState, OtaBundleState };
 
 interface AppUpdateNativePlugin {
   getDownloadStatus(options?: { versionCode?: number }): Promise<ApkDownloadState>;
@@ -23,17 +24,42 @@ interface AppUpdateNativePlugin {
     needsPermission: boolean;
     error?: string;
   }>;
+  getOtaStatus(): Promise<OtaBundleState>;
+  notifyOtaReady(): Promise<OtaBundleState>;
+  startOtaUpdate(options: {
+    webBundleUrl: string;
+    webBuild: number;
+    webVersion: string;
+    minNativeVersionCode: number;
+  }): Promise<OtaBundleState>;
+  applyStagedOtaNow(): Promise<void>;
   addListener(
     eventName: 'apkDownloadProgress',
     listenerFunc: (state: ApkDownloadState) => void,
+  ): Promise<{ remove: () => Promise<void> }>;
+  addListener(
+    eventName: 'otaUpdateStatus',
+    listenerFunc: (state: OtaBundleState) => void,
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
 const AppUpdateNative = registerPlugin<AppUpdateNativePlugin>('AppUpdate');
 
 let nativeListenersAttached = false;
+let otaReadySignaled = false;
 let prevGlobalStatus: ApkDownloadState['status'] = 'idle';
 let autoInstallArmed = false;
+
+export async function notifyNativeOtaBundleReady(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || otaReadySignaled) return;
+  otaReadySignaled = true;
+  try {
+    const next = await AppUpdateNative.notifyOtaReady();
+    useDeliveryAppReleaseStore.getState().setOtaState(next);
+  } catch {
+    // Ignore on older shells without OTA support
+  }
+}
 
 function resolveBackendDownloadUrl(release?: DeliveryAppReleaseInfo | null): string {
   if (release?.apkUrl) {
@@ -57,18 +83,20 @@ function deriveGitHubReleasePageUrl(apkUrl: string): string {
 
 export function useAppReleaseUpdater() {
   const isNative = Capacitor.isNativePlatform();
-  const [installedBuild, setInstalledBuild] = useState<number>(103);
-  const [installedVersion, setInstalledVersion] = useState<string>('1.0.3');
+  const [installedBuild, setInstalledBuild] = useState<number>(104);
+  const [installedVersion, setInstalledVersion] = useState<string>('1.0.4');
 
   const releaseInfo = useDeliveryAppReleaseStore((s) => s.releaseInfo);
   const isLoading = useDeliveryAppReleaseStore((s) => s.isLoading);
   const downloadState = useDeliveryAppReleaseStore((s) => s.downloadState);
+  const otaState = useDeliveryAppReleaseStore((s) => s.otaState);
   const installerNotice = useDeliveryAppReleaseStore((s) => s.installerNotice);
   const manualDialogOpen = useDeliveryAppReleaseStore((s) => s.manualDialogOpen);
   const dismissedForVersion = useDeliveryAppReleaseStore((s) => s.dismissedForVersion);
   const fetchReleaseOnce = useDeliveryAppReleaseStore((s) => s.fetchReleaseOnce);
   const refetch = useDeliveryAppReleaseStore((s) => s.refreshRelease);
   const setDownloadState = useDeliveryAppReleaseStore((s) => s.setDownloadState);
+  const setOtaState = useDeliveryAppReleaseStore((s) => s.setOtaState);
   const setInstallerNotice = useDeliveryAppReleaseStore((s) => s.setInstallerNotice);
   const openUpdateDialog = useDeliveryAppReleaseStore((s) => s.openUpdateDialog);
   const closeUpdateDialogStore = useDeliveryAppReleaseStore((s) => s.closeUpdateDialog);
@@ -81,7 +109,7 @@ export function useAppReleaseUpdater() {
     if (!isNative) return;
     App.getInfo()
       .then((info) => {
-        setInstalledVersion(info.version || '1.0.3');
+        setInstalledVersion(info.version || '1.0.4');
         const parsedBuild = Number(info.build);
         if (!Number.isNaN(parsedBuild) && parsedBuild > 0) {
           setInstalledBuild(parsedBuild);
@@ -106,17 +134,23 @@ export function useAppReleaseUpdater() {
       (releaseInfo.forceUpdate || installedBuild < releaseInfo.minSupportedVersionCode),
   );
 
-  const syncNativeDownloadStatus = useCallback(async () => {
+  const syncNativeStatuses = useCallback(async () => {
     if (!isNative) return;
     try {
       const targetCode = useDeliveryAppReleaseStore.getState().releaseInfo?.versionCode || 0;
-      const next = await AppUpdateNative.getDownloadStatus({ versionCode: targetCode });
-      prevGlobalStatus = next.status;
-      setDownloadState(next);
+      const [apkStatus, otaStatus] = await Promise.all([
+        AppUpdateNative.getDownloadStatus({ versionCode: targetCode }),
+        AppUpdateNative.getOtaStatus().catch(() => null),
+      ]);
+      prevGlobalStatus = apkStatus.status;
+      setDownloadState(apkStatus);
+      if (otaStatus) {
+        setOtaState(otaStatus);
+      }
     } catch {
       // Ignore on web or older native shells without AppUpdatePlugin
     }
-  }, [isNative, setDownloadState]);
+  }, [isNative, setDownloadState, setOtaState]);
 
   const installDownloadedUpdate = useCallback(async () => {
     if (!isNative) return false;
@@ -130,12 +164,12 @@ export function useAppReleaseUpdater() {
         setInstallerNotice(
           'Please enable "Allow from this source" in Android Settings, then return and tap Install Update.',
         );
-        await syncNativeDownloadStatus();
+        await syncNativeStatuses();
         return false;
       }
       if (res.error) {
         setInstallerNotice(res.error);
-        await syncNativeDownloadStatus();
+        await syncNativeStatuses();
         return false;
       }
       return Boolean(res.started);
@@ -143,11 +177,11 @@ export function useAppReleaseUpdater() {
       setInstallerNotice('Could not launch Android package installer. Try Manual Download via GitHub.');
       return false;
     }
-  }, [isNative, setInstallerNotice, syncNativeDownloadStatus]);
+  }, [isNative, setInstallerNotice, syncNativeStatuses]);
 
   useEffect(() => {
     if (!isNative) return;
-    void syncNativeDownloadStatus();
+    void syncNativeStatuses();
 
     if (nativeListenersAttached) return;
     nativeListenersAttached = true;
@@ -175,12 +209,62 @@ export function useAppReleaseUpdater() {
       }
     }).catch(() => undefined);
 
+    AppUpdateNative.addListener('otaUpdateStatus', (next) => {
+      useDeliveryAppReleaseStore.getState().setOtaState(next);
+    }).catch(() => undefined);
+
     App.addListener('appStateChange', ({ isActive }) => {
       if (isActive) {
-        void syncNativeDownloadStatus();
+        void syncNativeStatuses();
       }
     }).catch(() => undefined);
-  }, [isNative, syncNativeDownloadStatus, releaseInfo?.versionCode]);
+  }, [isNative, syncNativeStatuses, releaseInfo?.versionCode]);
+
+  // Silent OTA Web Bundle check:
+  // If a newer webBundleUrl is available AND installed APK meets minNativeVersionCode,
+  // download & stage it quietly in the background (applied on next cold launch or safe idle refresh).
+  useEffect(() => {
+    if (!isNative || !releaseInfo?.webBundleUrl || !releaseInfo.webBuild) return;
+    const minNative = releaseInfo.minNativeVersionCode ?? 0;
+    if (minNative > 0 && installedBuild < minNative) {
+      return;
+    }
+    if (
+      releaseInfo.webBuild <= otaState.activeWebBuild ||
+      releaseInfo.webBuild === otaState.failedWebBuild ||
+      otaState.status === 'downloading'
+    ) {
+      return;
+    }
+    // Skip OTA download if a force native APK update is already taking priority
+    if (isForceUpdate) return;
+
+    AppUpdateNative.startOtaUpdate({
+      webBundleUrl: releaseInfo.webBundleUrl,
+      webBuild: releaseInfo.webBuild,
+      webVersion: releaseInfo.webVersion || `build-${releaseInfo.webBuild}`,
+      minNativeVersionCode: minNative,
+    })
+      .then((next) => setOtaState(next))
+      .catch(() => undefined);
+  }, [
+    isNative,
+    isForceUpdate,
+    installedBuild,
+    releaseInfo?.webBundleUrl,
+    releaseInfo?.webBuild,
+    releaseInfo?.webVersion,
+    releaseInfo?.minNativeVersionCode,
+    otaState.activeWebBuild,
+    otaState.failedWebBuild,
+    otaState.status,
+    setOtaState,
+  ]);
+
+  const applyStagedOtaNow = useCallback(async () => {
+    if (!isNative) return;
+    await AppUpdateNative.applyStagedOtaNow().catch(() => undefined);
+  }, [isNative]);
 
   const openManualDownload = useCallback(async () => {
     const url = githubManualUrl || resolvedDownloadUrl;
@@ -238,11 +322,11 @@ export function useAppReleaseUpdater() {
     setInstallerNotice(null);
     try {
       await AppUpdateNative.cancelDownload();
-      await syncNativeDownloadStatus();
+      await syncNativeStatuses();
     } catch {
       // Ignore
     }
-  }, [isNative, setInstallerNotice, syncNativeDownloadStatus]);
+  }, [isNative, setInstallerNotice, syncNativeStatuses]);
 
   const closeUpdateDialog = useCallback(() => {
     if (isForceUpdate) return;
@@ -256,6 +340,13 @@ export function useAppReleaseUpdater() {
         dismissedForVersion !== releaseInfo?.versionCode),
   );
 
+  const isOtaStagedReady = Boolean(
+    isNative &&
+      otaState.status === 'staged' &&
+      otaState.stagedWebBuild > 0 &&
+      !hasNativeUpdate,
+  );
+
   return {
     isNative,
     installedVersion,
@@ -267,6 +358,8 @@ export function useAppReleaseUpdater() {
     hasNativeUpdate,
     isForceUpdate,
     downloadState,
+    otaState,
+    isOtaStagedReady,
     installerNotice,
     isUpdateDialogOpen,
     openUpdateDialog,
@@ -274,6 +367,7 @@ export function useAppReleaseUpdater() {
     startInAppDownload,
     cancelInAppDownload,
     installDownloadedUpdate,
+    applyStagedOtaNow,
     openManualDownload,
     openDownload: startInAppDownload,
     refetch,

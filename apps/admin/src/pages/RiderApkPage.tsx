@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   CircularProgress,
+  Divider,
   FormControlLabel,
   Grid,
   Paper,
@@ -22,13 +23,19 @@ import type { DeliveryAppReleaseInfo } from '@ornate/types';
 import api from '../api/client';
 
 export default function RiderApkPage() {
-  const [versionName, setVersionName] = useState('1.0.3');
-  const [versionCode, setVersionCode] = useState('103');
+  const [versionName, setVersionName] = useState('1.0.4');
+  const [versionCode, setVersionCode] = useState('104');
   const [minSupportedVersionCode, setMinSupportedVersionCode] = useState('100');
   const [apkUrl, setApkUrl] = useState('');
   const [playStoreUrl, setPlayStoreUrl] = useState('');
   const [releaseNotes, setReleaseNotes] = useState('');
   const [forceUpdate, setForceUpdate] = useState(false);
+
+  // OTA Web Bundle fields
+  const [webVersion, setWebVersion] = useState('');
+  const [webBuild, setWebBuild] = useState('0');
+  const [webBundleUrl, setWebBundleUrl] = useState('');
+  const [minNativeVersionCode, setMinNativeVersionCode] = useState('104');
 
   const [savedUrl, setSavedUrl] = useState('');
   const [updatedAt, setUpdatedAt] = useState<string | undefined>(undefined);
@@ -45,13 +52,17 @@ export default function RiderApkPage() {
         const resp = await api.get('/admin/delivery-app-release');
         const info = resp.data?.data as DeliveryAppReleaseInfo | undefined;
         if (active && info) {
-          setVersionName(info.versionName || '1.0.3');
-          setVersionCode(String(info.versionCode ?? 103));
+          setVersionName(info.versionName || '1.0.4');
+          setVersionCode(String(info.versionCode ?? 104));
           setMinSupportedVersionCode(String(info.minSupportedVersionCode ?? 100));
           setApkUrl(info.apkUrl || '');
           setPlayStoreUrl(info.playStoreUrl || '');
           setReleaseNotes(info.releaseNotes || '');
           setForceUpdate(Boolean(info.forceUpdate));
+          setWebVersion(info.webVersion || '');
+          setWebBuild(String(info.webBuild ?? 0));
+          setWebBundleUrl(info.webBundleUrl || '');
+          setMinNativeVersionCode(String(info.minNativeVersionCode ?? info.versionCode ?? 104));
           setSavedUrl(info.apkUrl || '');
           setUpdatedAt(info.updatedAt);
         }
@@ -77,36 +88,60 @@ export default function RiderApkPage() {
     setNotice(null);
     setIsSyncingGitHub(true);
     try {
-      const resp = await fetch('https://api.github.com/repos/ornateinteriord/e-comm/releases/latest', {
+      const resp = await fetch('https://api.github.com/repos/ornateinteriord/e-comm/releases?per_page=10', {
         headers: { Accept: 'application/vnd.github+json' },
       });
       if (!resp.ok) {
         throw new Error(`GitHub API returned HTTP ${resp.status}`);
       }
-      const data = (await resp.json()) as {
+      const list = (await resp.json()) as Array<{
         tag_name?: string;
         body?: string;
+        draft?: boolean;
+        prerelease?: boolean;
         assets?: Array<{ name?: string; browser_download_url?: string }>;
-      };
-      const tag = (data.tag_name || '').trim().replace(/^v/i, '').replace(/^rider-v/i, '');
-      const match = tag.match(/^(\d+)\.(\d+)\.(\d+)/);
-      const apkAsset = data.assets?.find((a) => a.name?.toLowerCase().endsWith('.apk'));
+      }>;
 
-      if (match) {
-        const nextVer = `${match[1]}.${match[2]}.${match[3]}`;
-        const nextCode = Number(match[1]) * 100 + Number(match[2]) * 10 + Number(match[3]);
-        setVersionName(nextVer);
-        setVersionCode(String(nextCode));
+      const latestApk = list.find(
+        (r) => !r.draft && !r.prerelease && r.assets?.some((a) => a.name?.toLowerCase().endsWith('.apk')),
+      );
+      if (latestApk) {
+        const tag = (latestApk.tag_name || '').trim().replace(/^v/i, '').replace(/^rider-v/i, '');
+        const match = tag.match(/^(\d+)\.(\d+)\.(\d+)/);
+        const apkAsset = latestApk.assets?.find((a) => a.name?.toLowerCase().endsWith('.apk'));
+        if (match) {
+          setVersionName(`${match[1]}.${match[2]}.${match[3]}`);
+          setVersionCode(String(Number(match[1]) * 100 + Number(match[2]) * 10 + Number(match[3])));
+        }
+        if (apkAsset?.browser_download_url) {
+          setApkUrl(apkAsset.browser_download_url);
+        }
+        if (latestApk.body) {
+          setReleaseNotes(latestApk.body.trim());
+        }
       }
-      if (apkAsset?.browser_download_url) {
-        setApkUrl(apkAsset.browser_download_url);
+
+      const latestOta = list.find(
+        (r) => !r.draft && !r.prerelease && r.assets?.some((a) => a.name?.toLowerCase().endsWith('.zip')),
+      );
+      if (latestOta) {
+        const zipAsset = latestOta.assets?.find((a) => a.name?.toLowerCase().endsWith('.zip'));
+        const meta = (latestOta.body || '').match(
+          /<!--\s*ota:minNative=(\d+);webBuild=(\d+);webVersion=([^\s>]+)\s*-->/i,
+        );
+        if (zipAsset?.browser_download_url) {
+          setWebBundleUrl(zipAsset.browser_download_url);
+        }
+        if (meta) {
+          setMinNativeVersionCode(meta[1]);
+          setWebBuild(meta[2]);
+          setWebVersion(meta[3]);
+        }
       }
-      if (data.body) {
-        setReleaseNotes(data.body.trim());
-      }
+
       setNotice({
         type: 'info',
-        text: `Loaded GitHub Release ${data.tag_name || ''}. Click Update to save it to the database.`,
+        text: 'Fetched latest APK and OTA release info from GitHub. Click Update Release to save.',
       });
     } catch (err: unknown) {
       setNotice({
@@ -131,16 +166,28 @@ export default function RiderApkPage() {
       return;
     }
 
+    if (webBundleUrl.trim() && !/^https?:\/\//i.test(webBundleUrl.trim())) {
+      setNotice({
+        type: 'error',
+        text: 'OTA Web Bundle URL must start with http:// or https://',
+      });
+      return;
+    }
+
     setIsUpdating(true);
     try {
       const resp = await api.put('/admin/delivery-app-release', {
         versionName: versionName.trim(),
-        versionCode: Number(versionCode) || 103,
+        versionCode: Number(versionCode) || 104,
         minSupportedVersionCode: Number(minSupportedVersionCode) || 100,
         apkUrl: trimmed,
         playStoreUrl: playStoreUrl.trim(),
         releaseNotes: releaseNotes.trim(),
         forceUpdate,
+        webVersion: webVersion.trim(),
+        webBuild: Number(webBuild) || 0,
+        webBundleUrl: webBundleUrl.trim(),
+        minNativeVersionCode: Number(minNativeVersionCode) || Number(versionCode) || 104,
       });
       const updated = resp.data?.data as DeliveryAppReleaseInfo | undefined;
       if (resp.data?.success) {
@@ -150,7 +197,7 @@ export default function RiderApkPage() {
         setUpdatedAt(updated?.updatedAt || new Date().toISOString());
         setNotice({
           type: 'success',
-          text: `Rider APK v${updated?.versionName || versionName} (Build ${updated?.versionCode || versionCode}) updated in database.`,
+          text: `Rider release v${updated?.versionName || versionName} (Build ${updated?.versionCode || versionCode})${updated?.webBuild ? ` + OTA #${updated.webBuild}` : ''} updated in database.`,
         });
       }
     } catch (err: unknown) {
@@ -170,18 +217,18 @@ export default function RiderApkPage() {
         <Stack direction="row" alignItems="center" spacing={1.25} sx={{ mb: 0.75 }}>
           <AndroidIcon sx={{ color: '#10B981', fontSize: 30 }} />
           <Typography variant="h4" sx={{ fontWeight: 900, letterSpacing: '-0.02em' }}>
-            Rider APK Release &amp; Notes
+            Rider APK &amp; OTA Releases
           </Typography>
         </Stack>
         <Typography variant="body2" color="text.secondary">
-          Manage the latest Android Rider APK version, download URL, and release notes shown inside the in-app update dialog.
+          Manage native Android APK releases (for native Java/Manifest changes) and silent Over-The-Air (OTA) web bundles (for React/UI/JS fixes).
         </Typography>
       </Box>
 
       <Paper
         elevation={0}
         sx={{
-          maxWidth: 760,
+          maxWidth: 780,
           p: { xs: 2.5, sm: 3.5 },
           borderRadius: 2.5,
           border: '1px solid #E2E8F0',
@@ -191,7 +238,7 @@ export default function RiderApkPage() {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 3 }}>
             <CircularProgress size={22} sx={{ color: '#FF7900' }} />
             <Typography variant="body2" color="text.secondary">
-              Loading stored APK release settings...
+              Loading stored APK &amp; OTA release settings...
             </Typography>
           </Box>
         ) : (
@@ -203,7 +250,10 @@ export default function RiderApkPage() {
                 </Alert>
               )}
 
-              <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0F172A' }}>
+                  Native Android APK Release
+                </Typography>
                 <Button
                   type="button"
                   variant="outlined"
@@ -223,8 +273,8 @@ export default function RiderApkPage() {
                     fullWidth
                     required
                     size="small"
-                    label="Version Name"
-                    placeholder="1.0.3"
+                    label="APK Version Name"
+                    placeholder="1.0.4"
                     value={versionName}
                     onChange={(e) => setVersionName(e.target.value)}
                     disabled={isUpdating}
@@ -236,8 +286,8 @@ export default function RiderApkPage() {
                     required
                     size="small"
                     type="number"
-                    label="Version Code (Build)"
-                    placeholder="103"
+                    label="APK Version Code"
+                    placeholder="104"
                     value={versionCode}
                     onChange={(e) => setVersionCode(e.target.value)}
                     disabled={isUpdating}
@@ -263,7 +313,7 @@ export default function RiderApkPage() {
                 required
                 type="url"
                 label="Rider APK Download Link"
-                placeholder="https://github.com/ornateinteriord/e-comm/releases/download/1.0.3/EShopyRider-1.0.3.apk"
+                placeholder="https://github.com/ornateinteriord/e-comm/releases/download/1.0.4/EShopyRider-1.0.4.apk"
                 value={apkUrl}
                 onChange={(e) => setApkUrl(e.target.value)}
                 disabled={isUpdating}
@@ -283,9 +333,9 @@ export default function RiderApkPage() {
               <TextField
                 fullWidth
                 multiline
-                minRows={4}
+                minRows={3}
                 label="Release Notes (What's New & Fixed)"
-                placeholder="- Fixed bell sound&#10;- Added in-app background APK updater"
+                placeholder="- Fixed UI issue&#10;- Added OTA updates"
                 value={releaseNotes}
                 onChange={(e) => setReleaseNotes(e.target.value)}
                 disabled={isUpdating}
@@ -299,7 +349,67 @@ export default function RiderApkPage() {
                     disabled={isUpdating}
                   />
                 }
-                label="Force update (block older app versions until updated)"
+                label="Force APK update (block older app versions until updated)"
+              />
+
+              <Divider />
+
+              <Box>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0F172A', mb: 0.25 }}>
+                  OTA Web Bundle (Silent React/UI Update — No APK Reinstall)
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  For React/Vite-only changes, upload a zipped dist/ bundle and bump Web Build. Devices with Build &ge; Min Native Build download and apply it automatically.
+                </Typography>
+              </Box>
+
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="OTA Web Version"
+                    placeholder="1.0.4+1"
+                    value={webVersion}
+                    onChange={(e) => setWebVersion(e.target.value)}
+                    disabled={isUpdating}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="number"
+                    label="OTA Web Build #"
+                    placeholder="0"
+                    value={webBuild}
+                    onChange={(e) => setWebBuild(e.target.value)}
+                    disabled={isUpdating}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    type="number"
+                    label="Min Native APK Build"
+                    placeholder="104"
+                    value={minNativeVersionCode}
+                    onChange={(e) => setMinNativeVersionCode(e.target.value)}
+                    disabled={isUpdating}
+                  />
+                </Grid>
+              </Grid>
+
+              <TextField
+                fullWidth
+                size="small"
+                type="url"
+                label="OTA Web Bundle Zip URL (Optional)"
+                placeholder="https://github.com/ornateinteriord/e-comm/releases/download/ota-104-b1/rider-web-1.0.4+1.zip"
+                value={webBundleUrl}
+                onChange={(e) => setWebBundleUrl(e.target.value)}
+                disabled={isUpdating}
               />
 
               <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
@@ -330,7 +440,7 @@ export default function RiderApkPage() {
                     endIcon={<OpenIcon fontSize="small" />}
                     sx={{ fontWeight: 700, textTransform: 'none' }}
                   >
-                    Test Current Link
+                    Test APK Link
                   </Button>
                 )}
               </Stack>

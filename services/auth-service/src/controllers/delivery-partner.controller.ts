@@ -1031,12 +1031,18 @@ export async function adminUpdateDeliveryAppRelease(req: Request, res: Response)
       playStoreUrl,
       releaseNotes,
       forceUpdate,
+      webVersion,
+      webBuild,
+      webBundleUrl,
+      minNativeVersionCode,
     } = req.body || {};
 
     const cleanApkUrl =
       apkUrl !== undefined ? String(apkUrl || '').trim() : existing?.apkUrl || '';
     const cleanPlayStoreUrl =
       playStoreUrl !== undefined ? String(playStoreUrl || '').trim() : existing?.playStoreUrl || '';
+    const cleanWebBundleUrl =
+      webBundleUrl !== undefined ? String(webBundleUrl || '').trim() : existing?.webBundleUrl || '';
 
     if (cleanApkUrl && !/^https?:\/\//i.test(cleanApkUrl)) {
       res.status(422).json({
@@ -1052,9 +1058,18 @@ export async function adminUpdateDeliveryAppRelease(req: Request, res: Response)
       });
       return;
     }
+    if (cleanWebBundleUrl && !/^https?:\/\//i.test(cleanWebBundleUrl)) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'INVALID_URL', message: 'webBundleUrl must start with http:// or https://' },
+      });
+      return;
+    }
 
-    const codeNum = Number(versionCode ?? existing?.versionCode ?? 101);
+    const codeNum = Number(versionCode ?? existing?.versionCode ?? 104);
     const minNum = Number(minSupportedVersionCode ?? existing?.minSupportedVersionCode ?? 100);
+    const webBuildNum = Number(webBuild ?? existing?.webBuild ?? 0);
+    const minNativeNum = Number(minNativeVersionCode ?? existing?.minNativeVersionCode ?? codeNum);
     if (!Number.isInteger(codeNum) || codeNum < 1 || !Number.isInteger(minNum) || minNum < 1) {
       res.status(422).json({
         success: false,
@@ -1068,13 +1083,17 @@ export async function adminUpdateDeliveryAppRelease(req: Request, res: Response)
       {
         $set: {
           key: 'delivery_android',
-          versionName: String(versionName ?? existing?.versionName ?? '1.0.1').trim(),
+          versionName: String(versionName ?? existing?.versionName ?? '1.0.4').trim(),
           versionCode: codeNum,
           minSupportedVersionCode: minNum,
           apkUrl: cleanApkUrl,
           playStoreUrl: cleanPlayStoreUrl,
           releaseNotes: String(releaseNotes ?? existing?.releaseNotes ?? '').trim(),
           forceUpdate: forceUpdate !== undefined ? Boolean(forceUpdate) : Boolean(existing?.forceUpdate),
+          webVersion: String(webVersion ?? existing?.webVersion ?? '').trim(),
+          webBuild: Number.isInteger(webBuildNum) && webBuildNum >= 0 ? webBuildNum : 0,
+          webBundleUrl: cleanWebBundleUrl,
+          minNativeVersionCode: Number.isInteger(minNativeNum) && minNativeNum >= 1 ? minNativeNum : codeNum,
           updatedBy: req.user?.email || 'Admin',
         },
       },

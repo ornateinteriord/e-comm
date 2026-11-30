@@ -14,6 +14,18 @@ export interface ApkDownloadState {
   error: string;
 }
 
+export interface OtaBundleState {
+  status: 'idle' | 'downloading' | 'staged' | 'incompatible' | 'error';
+  activeWebBuild: number;
+  activeWebVersion: string;
+  stagedWebBuild: number;
+  stagedWebVersion: string;
+  failedWebBuild: number;
+  installedApkVersionCode: number;
+  hasCustomServerPath: boolean;
+  error: string;
+}
+
 export const INITIAL_DOWNLOAD_STATE: ApkDownloadState = {
   status: 'idle',
   versionCode: 0,
@@ -26,17 +38,31 @@ export const INITIAL_DOWNLOAD_STATE: ApkDownloadState = {
   error: '',
 };
 
+export const INITIAL_OTA_STATE: OtaBundleState = {
+  status: 'idle',
+  activeWebBuild: 0,
+  activeWebVersion: '',
+  stagedWebBuild: 0,
+  stagedWebVersion: '',
+  failedWebBuild: 0,
+  installedApkVersionCode: 0,
+  hasCustomServerPath: false,
+  error: '',
+};
+
 interface DeliveryAppReleaseState {
   releaseInfo: DeliveryAppReleaseInfo | null;
   isLoading: boolean;
   hasFetched: boolean;
   downloadState: ApkDownloadState;
+  otaState: OtaBundleState;
   installerNotice: string | null;
   manualDialogOpen: boolean;
   dismissedForVersion: number | null;
   fetchReleaseOnce: () => Promise<DeliveryAppReleaseInfo | null>;
   refreshRelease: () => Promise<DeliveryAppReleaseInfo | null>;
   setDownloadState: (state: ApkDownloadState) => void;
+  setOtaState: (state: OtaBundleState) => void;
   setInstallerNotice: (notice: string | null) => void;
   openUpdateDialog: () => void;
   closeUpdateDialog: (versionCode?: number) => void;
@@ -54,6 +80,7 @@ export const useDeliveryAppReleaseStore = create<DeliveryAppReleaseState>((set, 
   isLoading: false,
   hasFetched: false,
   downloadState: INITIAL_DOWNLOAD_STATE,
+  otaState: INITIAL_OTA_STATE,
   installerNotice: null,
   manualDialogOpen: false,
   dismissedForVersion: null,
@@ -93,6 +120,7 @@ export const useDeliveryAppReleaseStore = create<DeliveryAppReleaseState>((set, 
     }
   },
   setDownloadState: (downloadState) => set({ downloadState }),
+  setOtaState: (otaState) => set({ otaState }),
   setInstallerNotice: (installerNotice) => set({ installerNotice }),
   openUpdateDialog: () => set({ manualDialogOpen: true, dismissedForVersion: null }),
   closeUpdateDialog: (versionCode) =>
