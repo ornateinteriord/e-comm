@@ -5,7 +5,11 @@ dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
 import { connectDB, disconnectDB } from '@ornate/db';
-import { AppRelease, DEFAULT_DELIVERY_APK_URL } from '../models/app-release.model.js';
+import {
+  AppRelease,
+  DEFAULT_DELIVERY_APK_URL,
+  DEFAULT_DELIVERY_RELEASE_NOTES,
+} from '../models/app-release.model.js';
 
 async function main(): Promise<void> {
   await connectDB(
@@ -18,10 +22,11 @@ async function main(): Promise<void> {
     {
       $set: {
         key: 'delivery_android',
-        versionName: '1.0.2',
-        versionCode: 102,
+        versionName: '1.0.3',
+        versionCode: 103,
         minSupportedVersionCode: 100,
         apkUrl: DEFAULT_DELIVERY_APK_URL,
+        releaseNotes: DEFAULT_DELIVERY_RELEASE_NOTES,
         updatedBy: 'seed-rider-apk',
       },
     },

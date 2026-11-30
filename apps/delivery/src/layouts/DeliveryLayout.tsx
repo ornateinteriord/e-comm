@@ -55,6 +55,7 @@ import { useAppReleaseUpdater } from '../hooks/useAppReleaseUpdater';
 import DeliveryPendingActivationView from '../components/auth/DeliveryPendingActivationView';
 import PullToRefreshContainer from '../components/common/PullToRefreshContainer';
 import RiderPermissionsGate from '../components/permissions/RiderPermissionsGate';
+import AppUpdateDialog from '../components/updates/AppUpdateDialog';
 import {
   checkAllNativePermissions,
   consumePendingNativeLaunchRoute,
@@ -680,31 +681,71 @@ export default function DeliveryLayout() {
             }
             sx={{ borderRadius: 0 }}
           >
-            Use the <strong>E-Shopy Rider Android App</strong> (v{updater.releaseInfo?.versionName || '1.0.1'}) for background GPS & live alerts.
+            Use the <strong>E-Shopy Rider Android App</strong> (v{updater.releaseInfo?.versionName || '1.0.3'}) for background GPS &amp; live alerts.
           </Alert>
         )}
 
-        {/* Native Capacitor -> Optional Update Banner */}
-        {updater.hasNativeUpdate && !updater.isForceUpdate && !updateDismissed && (
+        {/* Native Capacitor -> Optional / Background Download Progress Banner */}
+        {updater.hasNativeUpdate && !updater.isForceUpdate && (!updateDismissed || updater.downloadState.status === 'downloading' || updater.downloadState.status === 'ready') && (
           <Alert
-            severity="info"
+            severity={updater.downloadState.status === 'ready' ? 'success' : 'info'}
             icon={<UpdateIcon />}
-            onClose={() => setUpdateDismissed(true)}
+            onClose={
+              updater.downloadState.status === 'downloading'
+                ? undefined
+                : () => setUpdateDismissed(true)
+            }
             action={
-              <Button
-                size="small"
-                variant="contained"
-                startIcon={<DownloadIcon />}
-                onClick={() => updater.openDownload()}
-                sx={{ whiteSpace: 'nowrap' }}
-              >
-                Update v{updater.releaseInfo?.versionName}
-              </Button>
+              updater.downloadState.status === 'ready' ? (
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="success"
+                  onClick={() => updater.installDownloadedUpdate()}
+                  sx={{ whiteSpace: 'nowrap', fontWeight: 700 }}
+                >
+                  Install Update
+                </Button>
+              ) : updater.downloadState.status === 'downloading' ? (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => updater.openUpdateDialog()}
+                  sx={{ whiteSpace: 'nowrap' }}
+                >
+                  {updater.downloadState.totalBytes > 0 ? `${updater.downloadState.percent}%` : 'Progress'}
+                </Button>
+              ) : (
+                <Button
+                  size="small"
+                  variant="contained"
+                  startIcon={<DownloadIcon />}
+                  onClick={() => updater.openUpdateDialog()}
+                  sx={{ whiteSpace: 'nowrap' }}
+                >
+                  Update v{updater.releaseInfo?.versionName}
+                </Button>
+              )
             }
             sx={{ borderRadius: 0 }}
           >
-            New app update <strong>v{updater.releaseInfo?.versionName}</strong> is available!
-            {updater.releaseInfo?.releaseNotes ? ` — ${updater.releaseInfo.releaseNotes}` : ''}
+            {updater.downloadState.status === 'downloading' ? (
+              <>
+                Downloading <strong>v{updater.releaseInfo?.versionName}</strong> in background (
+                {updater.downloadState.totalBytes > 0
+                  ? `${updater.downloadState.percent}%`
+                  : 'in progress'}
+                )...
+              </>
+            ) : updater.downloadState.status === 'ready' ? (
+              <>
+                Update <strong>v{updater.releaseInfo?.versionName}</strong> ready to install!
+              </>
+            ) : (
+              <>
+                New app update <strong>v{updater.releaseInfo?.versionName}</strong> is available!
+              </>
+            )}
           </Alert>
         )}
 
@@ -763,39 +804,21 @@ export default function DeliveryLayout() {
         </Paper>
       )}
 
-      {/* Mandatory Update Dialog inside Capacitor APK */}
-
-      <Dialog open={updater.isForceUpdate} maxWidth="xs" fullWidth>
-        <DialogTitle sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 1 }}>
-          <UpdateIcon color="primary" />
-          App Update Required
-        </DialogTitle>
-        <DialogContent dividers>
-          <Typography variant="body2" sx={{ mb: 1.5 }}>
-            A newer version <strong>v{updater.releaseInfo?.versionName}</strong> of{' '}
-            <strong>E-Shopy Rider</strong> is required to continue receiving orders.
-          </Typography>
-          <Typography variant="caption" color="text.secondary" display="block">
-            Installed: v{updater.installedVersion} (Build {updater.installedBuild}) → Required Build{' '}
-            {updater.releaseInfo?.minSupportedVersionCode}+
-          </Typography>
-          {updater.releaseInfo?.releaseNotes && (
-            <Alert severity="info" sx={{ mt: 2 }}>
-              {updater.releaseInfo.releaseNotes}
-            </Alert>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button
-            fullWidth
-            variant="contained"
-            startIcon={<DownloadIcon />}
-            onClick={() => updater.openDownload()}
-          >
-            Download & Install Update
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {/* In-App Update Dialog (Optional & Mandatory) */}
+      <AppUpdateDialog
+        open={updater.isUpdateDialogOpen}
+        isForceUpdate={updater.isForceUpdate}
+        installedVersion={updater.installedVersion}
+        installedBuild={updater.installedBuild}
+        releaseInfo={updater.releaseInfo}
+        downloadState={updater.downloadState}
+        installerNotice={updater.installerNotice}
+        onStartDownload={() => void updater.startInAppDownload()}
+        onCancelDownload={() => void updater.cancelInAppDownload()}
+        onInstallUpdate={() => void updater.installDownloadedUpdate()}
+        onManualDownload={() => void updater.openManualDownload()}
+        onClose={updater.closeUpdateDialog}
+      />
 
       {/* APK Download Link Not Configured Info Dialog */}
       <Dialog open={apkInfoDialogOpen} onClose={() => setApkInfoDialogOpen(false)} maxWidth="xs" fullWidth>

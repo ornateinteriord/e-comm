@@ -352,18 +352,41 @@ export default function ProfilePage() {
             </Stack>
             <Typography variant="caption" color="text.secondary">
               {updater.isNative
-                ? `Installed: v${updater.installedVersion} (Build ${updater.installedBuild}) • Latest: v${updater.releaseInfo?.versionName || '1.0.1'}`
-                : `Latest APK Release: v${updater.releaseInfo?.versionName || '1.0.1'} (${updater.releaseInfo?.isConfigured ? 'Ready to download' : 'Download URL not configured yet'})`}
+                ? `Installed: v${updater.installedVersion} (Build ${updater.installedBuild}) • Latest: v${updater.releaseInfo?.versionName || '1.0.3'}`
+                : `Latest APK Release: v${updater.releaseInfo?.versionName || '1.0.3'} (${updater.releaseInfo?.isConfigured ? 'Ready to download' : 'Download URL not configured yet'})`}
             </Typography>
           </Box>
           {updater.isNative ? (
             <Button
               size="small"
               variant={updater.hasNativeUpdate ? 'contained' : 'outlined'}
+              color={updater.downloadState.status === 'ready' ? 'success' : 'primary'}
               startIcon={<DownloadIcon />}
-              onClick={() => (updater.hasNativeUpdate ? updater.openDownload() : updater.refetch())}
+              onClick={async () => {
+                if (updater.downloadState.status === 'ready') {
+                  await updater.installDownloadedUpdate();
+                } else if (updater.hasNativeUpdate) {
+                  updater.openUpdateDialog();
+                } else {
+                  const latest = await updater.refetch();
+                  if (latest && latest.versionCode > updater.installedBuild) {
+                    updater.openUpdateDialog();
+                  } else {
+                    setMessage({
+                      type: 'success',
+                      text: `You are on the latest version (v${updater.installedVersion}).`,
+                    });
+                  }
+                }
+              }}
             >
-              {updater.hasNativeUpdate ? `Update v${updater.releaseInfo?.versionName}` : 'Check Updates'}
+              {updater.downloadState.status === 'ready'
+                ? 'Install Update'
+                : updater.downloadState.status === 'downloading'
+                  ? `Downloading ${updater.downloadState.percent}%`
+                  : updater.hasNativeUpdate
+                    ? `Update v${updater.releaseInfo?.versionName}`
+                    : 'Check Updates'}
             </Button>
           ) : (
             <Button

@@ -1,12 +1,12 @@
-﻿################################################################################
+################################################################################
 # E-Shopy Rider — Build, Sign, Commit & GitHub Release Script
 # Run from the repo root:  .\scripts\build-and-release-rider.ps1
 ################################################################################
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot\.."
 
-$VERSION      = "1.0.2"
-$VERSION_CODE = "102"
+$VERSION      = "1.0.3"
+$VERSION_CODE = "103"
 $TAG          = "$VERSION"
 $APK_NAME     = "EShopyRider-$VERSION.apk"
 $GH           = "C:\Program Files\GitHub CLI\gh.exe"
