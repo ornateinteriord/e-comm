@@ -1,12 +1,12 @@
-﻿################################################################################
+################################################################################
 # E-Shopy Rider — Build, Sign, Commit & GitHub Release Script
 # Run from the repo root:  .\scripts\build-and-release-rider.ps1
 ################################################################################
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot\.."
 
-$VERSION      = "1.0.6"
-$VERSION_CODE = "106"
+$VERSION      = "1.0.7"
+$VERSION_CODE = "107"
 $TAG          = "$VERSION"
 $APK_NAME     = "EShopyRider-$VERSION.apk"
 $GH           = "C:\Program Files\GitHub CLI\gh.exe"
@@ -88,6 +88,7 @@ $releaseNotes = @"
 Configured for https://api-geteway.vercel.app
 
 ### What's New & Fixed in v$VERSION
+- **New E-Shopy Rider App Icon** — updated Android Adaptive, Round & Legacy launcher icons plus Web/PWA favicons from 'Shophy Fast Delivery Icon.png'.
 - **Native APK Update Cache Cleanup** — automatically deletes installed APK cache files on boot and resets update state cleanly so the 'Install Update' button never stays stuck after updating.
 - **No More Recurring Lockscreen Permission Gates** — on Android 14+, keeping Display Over Other Apps (Overlay) allowed satisfies lockscreen order alerts across APK updates even if Full-Screen Intent resets.
 - **Strict Profile & KYC Locking** — prevents tampering with saved profile/bank details and uploaded/verified KYC documents; empty fields lock once saved, with Rejected KYC re-upload & Resubmit support.
