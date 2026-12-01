@@ -23,7 +23,6 @@ import {
   Download as DownloadIcon,
   Lock as LockIcon,
   Logout as LogoutIcon,
-  NotificationsActive as BellTestIcon,
   OpenInNew as OpenIcon,
   Save as SaveIcon,
   Send as SendIcon,
@@ -39,7 +38,6 @@ import {
   requestNativeFullScreenIntentPermission,
   stopNativeOrderMonitor,
   stopOrderBellAlert,
-  testOrderBellSound,
   type NativePermissionsReport,
 } from '../utils/orderAlertAudio';
 
@@ -744,27 +742,9 @@ export default function ProfilePage() {
             </Typography>
           </Box>
           {updater.isNative ? (
-            <Stack direction="row" spacing={1} flexWrap="wrap">
-              <Button
-                size="small"
-                variant="outlined"
-                color="warning"
-                startIcon={<BellTestIcon />}
-                onClick={async () => {
-                  const res = await testOrderBellSound(4500);
-                  setMessage({
-                    type: res.playingAudio ? 'success' : 'error',
-                    text: res.playingAudio
-                      ? 'Playing order bell sound for 4.5s...'
-                      : `Native bell error: ${res.error || 'played fallback audio'}`,
-                  });
-                }}
-              >
-                Test Bell
-              </Button>
-              <Button
-                size="small"
-                variant={updater.hasNativeUpdate || updater.isOtaStagedReady ? 'contained' : 'outlined'}
+            <Button
+              size="small"
+              variant={updater.hasNativeUpdate || updater.isOtaStagedReady ? 'contained' : 'outlined'}
                 color={
                   (updater.hasNativeUpdate && updater.downloadState.status === 'ready') || updater.isOtaStagedReady
                     ? 'success'
@@ -809,8 +789,7 @@ export default function ProfilePage() {
                       : updater.hasNativeUpdate
                         ? `Update v${updater.releaseInfo?.versionName}`
                         : 'Check Updates'}
-              </Button>
-            </Stack>
+            </Button>
           ) : (
             <Button
               size="small"
