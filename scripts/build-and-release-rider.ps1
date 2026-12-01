@@ -1,4 +1,4 @@
-################################################################################
+﻿################################################################################
 # E-Shopy Rider — Build, Sign, Commit & GitHub Release Script
 # Run from the repo root:  .\scripts\build-and-release-rider.ps1
 ################################################################################
@@ -88,19 +88,24 @@ $releaseNotes = @"
 Configured for https://api-geteway.vercel.app
 
 ### What's New & Fixed in v$VERSION
-- **Native APK Update Cache Cleanup** — automatically deletes installed APK cache files on boot and resets update state cleanly so the "Install Update" button never stays stuck after updating.
+- **Native APK Update Cache Cleanup** — automatically deletes installed APK cache files on boot and resets update state cleanly so the 'Install Update' button never stays stuck after updating.
 - **No More Recurring Lockscreen Permission Gates** — on Android 14+, keeping Display Over Other Apps (Overlay) allowed satisfies lockscreen order alerts across APK updates even if Full-Screen Intent resets.
 - **Strict Profile & KYC Locking** — prevents tampering with saved profile/bank details and uploaded/verified KYC documents; empty fields lock once saved, with Rejected KYC re-upload & Resubmit support.
 - **End-to-End Rider Support & Queries** — raise tickets with photo attachments for order issues, COD/payouts, app bugs, or locked profile update requests and chat with Support live.
 - **GPS Location Settings Recovery** — tapping GPS Off / Enable GPS opens Android Location Settings directly when device GPS is turned off.
 "@
 
+$notesFile = Join-Path $env:TEMP "rider-release-notes-$TAG.md"
+Set-Content -Path $notesFile -Value $releaseNotes -Encoding UTF8
+
 & $GH release create $TAG $finalApk `
     --title "Delivery Rider App v$VERSION" `
-    --notes $releaseNotes `
+    --notes-file $notesFile `
     --target main `
     --repo ornateinteriord/e-comm
-if ($LASTEXITCODE -ne 0) { throw "GitHub release create failed" }
+$ghExit = $LASTEXITCODE
+Remove-Item $notesFile -Force -ErrorAction SilentlyContinue
+if ($ghExit -ne 0) { throw "GitHub release create failed" }
 
 Write-Host "`n=== Done! Release $TAG published ===" -ForegroundColor Green
 Write-Host "APK download: https://github.com/ornateinteriord/e-comm/releases/tag/$TAG" -ForegroundColor Cyan
