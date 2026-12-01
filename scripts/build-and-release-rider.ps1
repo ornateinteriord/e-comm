@@ -5,8 +5,8 @@
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot\.."
 
-$VERSION      = "1.0.5"
-$VERSION_CODE = "105"
+$VERSION      = "1.0.6"
+$VERSION_CODE = "106"
 $TAG          = "$VERSION"
 $APK_NAME     = "EShopyRider-$VERSION.apk"
 $GH           = "C:\Program Files\GitHub CLI\gh.exe"
@@ -16,12 +16,15 @@ $BUILD_TOOLS  = "$ANDROID_HOME\build-tools\36.0.0"
 
 Write-Host "`n=== Step 1: pnpm build (Vite) ===" -ForegroundColor Cyan
 Set-Location apps/delivery
+$env:NODE_OPTIONS = "--max-old-space-size=4096"
 pnpm run build
+if ($LASTEXITCODE -ne 0) { throw "Vite build failed (exit $LASTEXITCODE)" }
 Set-Location "$PSScriptRoot\.."
 
 Write-Host "`n=== Step 2: Capacitor sync (web -> Android) ===" -ForegroundColor Cyan
 Set-Location apps/delivery
 npx cap sync android
+if ($LASTEXITCODE -ne 0) { throw "Capacitor sync failed (exit $LASTEXITCODE)" }
 Set-Location "$PSScriptRoot\.."
 
 Write-Host "`n=== Step 3: Gradle assembleRelease + Zipalign + Sign ===" -ForegroundColor Cyan
@@ -63,25 +66,33 @@ Write-Host "Signed APK ready: $finalApk" -ForegroundColor Green
 
 Write-Host "`n=== Step 4: Git commit & push ===" -ForegroundColor Cyan
 git add -A
-git commit -m "feat(rider): v$VERSION — release build"
+$pendingCommit = git status --porcelain
+if ($pendingCommit) {
+    git commit -m "feat(rider): v$VERSION — release build"
+    if ($LASTEXITCODE -ne 0) { throw "git commit failed" }
+}
 git push origin main
+if ($LASTEXITCODE -ne 0) { throw "git push failed" }
 
 Write-Host "`n=== Step 5: Create GitHub Release ===" -ForegroundColor Cyan
-& $GH release delete $TAG --yes --repo ornateinteriord/e-comm 2>$null
-git tag -d $TAG 2>$null
-git push origin ":refs/tags/$TAG" 2>$null
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& $GH release delete $TAG --yes --repo ornateinteriord/e-comm 2>$null | Out-Null
+git tag -d $TAG 2>$null | Out-Null
+git push origin ":refs/tags/$TAG" 2>$null | Out-Null
+$ErrorActionPreference = $prevEap
 
 $releaseNotes = @"
 ## Delivery Rider App v$VERSION (versionCode $VERSION_CODE)
 
 Configured for https://api-geteway.vercel.app
 
-### Fixes in v$VERSION
-- **Bell audio not playing** — always uses ``USAGE_ALARM`` stream (audible even in Silent/Vibrate mode) and auto-raises alarm volume if at 0.
-- **WebView silencing native bell** — ``startOrderBellAlert`` on native no longer cuts off the background service's ringtone.
-- **Updated notification channel** (``v3`` -> ``v4``) so Android recreates the channel with Alarm audio attributes.
-- **Display over other apps UX** — non-blocking on Android 14+ when Full-Screen Intents is granted, plus a **"Blocked?"** help panel showing ``App Info -> ⋮ -> Allow restricted settings``.
-- **Local MapLibre bundle** — bundled locally so route maps work cleanly in Android WebView.
+### What's New & Fixed in v$VERSION
+- **Native APK Update Cache Cleanup** — automatically deletes installed APK cache files on boot and resets update state cleanly so the "Install Update" button never stays stuck after updating.
+- **No More Recurring Lockscreen Permission Gates** — on Android 14+, keeping Display Over Other Apps (Overlay) allowed satisfies lockscreen order alerts across APK updates even if Full-Screen Intent resets.
+- **Strict Profile & KYC Locking** — prevents tampering with saved profile/bank details and uploaded/verified KYC documents; empty fields lock once saved, with Rejected KYC re-upload & Resubmit support.
+- **End-to-End Rider Support & Queries** — raise tickets with photo attachments for order issues, COD/payouts, app bugs, or locked profile update requests and chat with Support live.
+- **GPS Location Settings Recovery** — tapping GPS Off / Enable GPS opens Android Location Settings directly when device GPS is turned off.
 "@
 
 & $GH release create $TAG $finalApk `
@@ -89,6 +100,7 @@ Configured for https://api-geteway.vercel.app
     --notes $releaseNotes `
     --target main `
     --repo ornateinteriord/e-comm
+if ($LASTEXITCODE -ne 0) { throw "GitHub release create failed" }
 
 Write-Host "`n=== Done! Release $TAG published ===" -ForegroundColor Green
 Write-Host "APK download: https://github.com/ornateinteriord/e-comm/releases/tag/$TAG" -ForegroundColor Cyan
