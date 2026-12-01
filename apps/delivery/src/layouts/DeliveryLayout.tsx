@@ -96,9 +96,11 @@ export default function DeliveryLayout() {
   const [permissionsChecked, setPermissionsChecked] = useState(!Capacitor.isNativePlatform());
   const promptedAssignmentIdsRef = useRef<Set<string>>(new Set());
 
-  const updater = useAppReleaseUpdater();
   const isIncomingOrderRoute = location.pathname.startsWith('/incoming-order/');
   const isNative = Capacitor.isNativePlatform();
+  const canAutoApplyOta =
+    partner?.availabilityStatus !== 'on_delivery' && !isIncomingOrderRoute;
+  const updater = useAppReleaseUpdater({ canAutoApplyOta });
 
   const refreshNativePermissions = useCallback(async () => {
     if (!isNative) {
@@ -685,29 +687,12 @@ export default function DeliveryLayout() {
           </Alert>
         )}
 
-        {/* Native Capacitor -> Silent OTA Web Update Ready (only applied when idle, never mid-delivery/ring) */}
-        {updater.isOtaStagedReady &&
-          partner?.availabilityStatus !== 'on_delivery' &&
-          !isIncomingOrderRoute && (
-            <Alert
-              severity="success"
-              icon={<UpdateIcon />}
-              action={
-                <Button
-                  size="small"
-                  variant="contained"
-                  color="success"
-                  onClick={() => void updater.applyStagedOtaNow()}
-                  sx={{ whiteSpace: 'nowrap', fontWeight: 700 }}
-                >
-                  Apply Now
-                </Button>
-              }
-              sx={{ borderRadius: 0 }}
-            >
-              Quick app update <strong>{updater.otaState.stagedWebVersion || `#${updater.otaState.stagedWebBuild}`}</strong> downloaded — applies automatically on next launch.
-            </Alert>
-          )}
+        {/* Silent OTA applies automatically when idle (banner only shows briefly while deferred mid-trip) */}
+        {updater.isOtaStagedReady && !canAutoApplyOta && (
+          <Alert severity="info" icon={<UpdateIcon />} sx={{ borderRadius: 0 }}>
+            App update <strong>{updater.otaState.stagedWebVersion || `#${updater.otaState.stagedWebBuild}`}</strong> ready — will apply automatically once your trip finishes.
+          </Alert>
+        )}
 
         {/* Native Capacitor -> Optional / Background Download Progress Banner */}
         {updater.hasNativeUpdate && !updater.isForceUpdate && (!updateDismissed || updater.downloadState.status === 'downloading' || updater.downloadState.status === 'ready') && (

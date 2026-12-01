@@ -35,7 +35,7 @@ const NAV_ITEMS = [
   { text: 'Categories', path: '/categories', icon: <CategoriesIcon /> },
   { text: 'Partner Sellers', path: '/sellers', icon: <StorefrontIcon /> },
   { text: 'Delivery Partners', path: '/delivery-partners', icon: <DeliveryIcon /> },
-  { text: 'Rider APK Link', path: '/rider-apk', icon: <AndroidIcon /> },
+  // { text: 'Rider APK Link', path: '/rider-apk', icon: <AndroidIcon /> },
   // { text: 'Rider Test', path: '/rider-test', icon: <DeliveryIcon /> },
   { text: 'Orders & Fulfillment', path: '/orders', icon: <OrdersIcon /> },
   { text: 'Live Inventory', path: '/inventory', icon: <InventoryIcon /> },

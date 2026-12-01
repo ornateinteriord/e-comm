@@ -45,17 +45,45 @@ interface AppUpdateNativePlugin {
 
 const AppUpdateNative = registerPlugin<AppUpdateNativePlugin>('AppUpdate');
 
+const APPLIED_OTA_KEY = 'eshopy_ota_applied_build';
+
 let nativeListenersAttached = false;
 let otaReadySignaled = false;
 let prevGlobalStatus: ApkDownloadState['status'] = 'idle';
 let autoInstallArmed = false;
 let lastResumeFetchAt = 0;
+let autoApplyInFlightForBuild: number | null = null;
+
+function getAppliedBuildMarker(): number {
+  try {
+    return Number(localStorage.getItem(APPLIED_OTA_KEY) || '0') || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function setAppliedBuildMarker(buildNum: number): void {
+  try {
+    if (buildNum <= 0) {
+      localStorage.removeItem(APPLIED_OTA_KEY);
+    } else {
+      localStorage.setItem(APPLIED_OTA_KEY, String(buildNum));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export async function notifyNativeOtaBundleReady(): Promise<void> {
   if (!Capacitor.isNativePlatform() || otaReadySignaled) return;
   otaReadySignaled = true;
   try {
     const next = await AppUpdateNative.notifyOtaReady();
+    if (next.activeWebBuild === 0 && next.status === 'idle') {
+      setAppliedBuildMarker(0);
+    } else if (next.activeWebBuild > 0 && next.status === 'staged') {
+      setAppliedBuildMarker(next.activeWebBuild);
+    }
     useDeliveryAppReleaseStore.getState().setOtaState(next);
   } catch {
     // Ignore on older shells without OTA support
@@ -82,7 +110,16 @@ function deriveGitHubReleasePageUrl(apkUrl: string): string {
   return apkUrl;
 }
 
-export function useAppReleaseUpdater() {
+export interface UseAppReleaseUpdaterOptions {
+  /**
+   * When true, any downloaded OTA bundle applies automatically without showing
+   * a manual "Apply Now" prompt. Set false while on an active delivery or ring.
+   */
+  canAutoApplyOta?: boolean;
+}
+
+export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) {
+  const { canAutoApplyOta = false } = options;
   const isNative = Capacitor.isNativePlatform();
   const [installedBuild, setInstalledBuild] = useState<number>(104);
   const [installedVersion, setInstalledVersion] = useState<string>('1.0.4');
@@ -226,9 +263,16 @@ export function useAppReleaseUpdater() {
     }).catch(() => undefined);
   }, [isNative, syncNativeStatuses, releaseInfo?.versionCode]);
 
-  // Silent OTA Web Bundle check:
-  // If a newer webBundleUrl is available AND installed APK meets minNativeVersionCode,
-  // download & stage it quietly in the background (applied on next cold launch or safe idle refresh).
+  // Periodic background check every 3 minutes so Admin rollbacks / OTA pushes apply automatically
+  useEffect(() => {
+    if (!isNative) return;
+    const interval = window.setInterval(() => {
+      void useDeliveryAppReleaseStore.getState().refreshRelease();
+    }, 3 * 60_000);
+    return () => window.clearInterval(interval);
+  }, [isNative]);
+
+  // Silent OTA Web Bundle download
   useEffect(() => {
     if (!isNative || !releaseInfo?.webBundleUrl || !releaseInfo.webBuild) return;
     const minNative = releaseInfo.minNativeVersionCode ?? 0;
@@ -242,7 +286,6 @@ export function useAppReleaseUpdater() {
     ) {
       return;
     }
-    // Skip OTA download if a force native APK update is already taking priority
     if (isForceUpdate) return;
 
     AppUpdateNative.startOtaUpdate({
@@ -267,10 +310,42 @@ export function useAppReleaseUpdater() {
     setOtaState,
   ]);
 
+  const stagedBuildNum = otaState.stagedWebBuild || 0;
+  const alreadyAppliedThisSession =
+    stagedBuildNum > 0 && getAppliedBuildMarker() === stagedBuildNum;
+
+  const isOtaStagedPendingApply = Boolean(
+    isNative &&
+      otaState.status === 'staged' &&
+      stagedBuildNum > 0 &&
+      !alreadyAppliedThisSession &&
+      !hasNativeUpdate,
+  );
+
+  // Automatically apply newly staged OTA bundle without waiting for user permission
+  // (only deferred while actively on a delivery trip or ringing on incoming order).
+  useEffect(() => {
+    if (!canAutoApplyOta || !isOtaStagedPendingApply || stagedBuildNum <= 0) return;
+    if (autoApplyInFlightForBuild === stagedBuildNum) return;
+
+    autoApplyInFlightForBuild = stagedBuildNum;
+    setAppliedBuildMarker(stagedBuildNum);
+
+    AppUpdateNative.applyStagedOtaNow().catch(() => {
+      autoApplyInFlightForBuild = null;
+      setAppliedBuildMarker(0);
+    });
+  }, [canAutoApplyOta, isOtaStagedPendingApply, stagedBuildNum]);
+
   const applyStagedOtaNow = useCallback(async () => {
     if (!isNative) return;
-    await AppUpdateNative.applyStagedOtaNow().catch(() => undefined);
-  }, [isNative]);
+    if (stagedBuildNum > 0) {
+      setAppliedBuildMarker(stagedBuildNum);
+    }
+    await AppUpdateNative.applyStagedOtaNow().catch(() => {
+      setAppliedBuildMarker(0);
+    });
+  }, [isNative, stagedBuildNum]);
 
   const openManualDownload = useCallback(async () => {
     const url = githubManualUrl || resolvedDownloadUrl;
@@ -346,13 +421,6 @@ export function useAppReleaseUpdater() {
         dismissedForVersion !== releaseInfo?.versionCode),
   );
 
-  const isOtaStagedReady = Boolean(
-    isNative &&
-      otaState.status === 'staged' &&
-      otaState.stagedWebBuild > 0 &&
-      !hasNativeUpdate,
-  );
-
   return {
     isNative,
     installedVersion,
@@ -365,7 +433,7 @@ export function useAppReleaseUpdater() {
     isForceUpdate,
     downloadState,
     otaState,
-    isOtaStagedReady,
+    isOtaStagedReady: isOtaStagedPendingApply,
     installerNotice,
     isUpdateDialogOpen,
     openUpdateDialog,

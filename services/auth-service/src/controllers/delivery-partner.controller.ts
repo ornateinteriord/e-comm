@@ -6,7 +6,13 @@ import {
   generateNextPartnerId,
   isPartnerKycComplete,
 } from '../models/delivery-partner.model.js';
-import { AppRelease, getDeliveryAppReleaseInfo } from '../models/app-release.model.js';
+import {
+  AppRelease,
+  AppReleaseHistory,
+  getDeliveryAppReleaseHistory,
+  getDeliveryAppReleaseInfo,
+  rollbackDeliveryAppRelease,
+} from '../models/app-release.model.js';
 import {
   signAccessToken,
   signRefreshToken,
@@ -1078,32 +1084,115 @@ export async function adminUpdateDeliveryAppRelease(req: Request, res: Response)
       return;
     }
 
+    const nextVersionName = String(versionName ?? existing?.versionName ?? '1.0.4').trim();
+    const nextWebVersion = String(webVersion ?? existing?.webVersion ?? '').trim();
+    const nextWebBuild = Number.isInteger(webBuildNum) && webBuildNum >= 0 ? webBuildNum : 0;
+    const nextMinNative = Number.isInteger(minNativeNum) && minNativeNum >= 1 ? minNativeNum : codeNum;
+    const nextNotes = String(releaseNotes ?? existing?.releaseNotes ?? '').trim();
+    const nextForce = forceUpdate !== undefined ? Boolean(forceUpdate) : Boolean(existing?.forceUpdate);
+
+    const historyReleaseKey =
+      cleanWebBundleUrl && nextWebBuild > 0
+        ? `ota-admin:${nextMinNative}-b${nextWebBuild}`
+        : `apk-admin:${codeNum}`;
+
     await AppRelease.findOneAndUpdate(
       { key: 'delivery_android' },
       {
         $set: {
           key: 'delivery_android',
-          versionName: String(versionName ?? existing?.versionName ?? '1.0.4').trim(),
+          versionName: nextVersionName,
           versionCode: codeNum,
           minSupportedVersionCode: minNum,
           apkUrl: cleanApkUrl,
           playStoreUrl: cleanPlayStoreUrl,
-          releaseNotes: String(releaseNotes ?? existing?.releaseNotes ?? '').trim(),
-          forceUpdate: forceUpdate !== undefined ? Boolean(forceUpdate) : Boolean(existing?.forceUpdate),
-          webVersion: String(webVersion ?? existing?.webVersion ?? '').trim(),
-          webBuild: Number.isInteger(webBuildNum) && webBuildNum >= 0 ? webBuildNum : 0,
+          releaseNotes: nextNotes,
+          forceUpdate: nextForce,
+          webVersion: nextWebVersion,
+          webBuild: nextWebBuild,
           webBundleUrl: cleanWebBundleUrl,
-          minNativeVersionCode: Number.isInteger(minNativeNum) && minNativeNum >= 1 ? minNativeNum : codeNum,
+          minNativeVersionCode: nextMinNative,
+          highestSyncedApkCode: Math.max(Number(existing?.highestSyncedApkCode ?? 0), codeNum),
+          highestSyncedOtaBuild: Math.max(Number(existing?.highestSyncedOtaBuild ?? 0), nextWebBuild),
+          activeReleaseKey: historyReleaseKey,
           updatedBy: req.user?.email || 'Admin',
         },
       },
       { upsert: true, new: true },
     );
 
+    await AppReleaseHistory.findOneAndUpdate(
+      { releaseKey: historyReleaseKey },
+      {
+        $set: {
+          releaseKey: historyReleaseKey,
+          kind: cleanWebBundleUrl && nextWebBuild > 0 ? 'ota' : 'apk',
+          versionName: nextVersionName,
+          versionCode: codeNum,
+          minSupportedVersionCode: minNum,
+          apkUrl: cleanApkUrl,
+          playStoreUrl: cleanPlayStoreUrl,
+          webVersion: nextWebVersion,
+          webBuild: nextWebBuild,
+          webBundleUrl: cleanWebBundleUrl,
+          minNativeVersionCode: nextMinNative,
+          releaseNotes: nextNotes,
+          forceUpdate: nextForce,
+          publishedBy: req.user?.email || 'Admin',
+        },
+      },
+      { upsert: true },
+    ).catch(() => undefined);
+
     const updatedInfo = await getDeliveryAppReleaseInfo();
     res.json({ success: true, data: updatedInfo, message: 'Delivery APK release settings saved.' });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to save release settings.';
     res.status(500).json({ success: false, error: { code: 'UPDATE_FAILED', message } });
+  }
+}
+
+/**
+ * GET /api/v1/admin/delivery-app-release/history
+ */
+export async function adminGetDeliveryAppReleaseHistory(req: Request, res: Response): Promise<void> {
+  try {
+    const forceSync = req.query.sync === 'true';
+    const result = await getDeliveryAppReleaseHistory(forceSync);
+    res.json({ success: true, data: result });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to load release history.';
+    res.status(500).json({ success: false, error: { code: 'HISTORY_FAILED', message } });
+  }
+}
+
+/**
+ * POST /api/v1/admin/delivery-app-release/rollback
+ */
+export async function adminRollbackDeliveryAppRelease(req: Request, res: Response): Promise<void> {
+  try {
+    const { historyId, releaseKey } = req.body || {};
+    if (!historyId && !releaseKey) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'MISSING_TARGET', message: 'Provide historyId or releaseKey to roll back.' },
+      });
+      return;
+    }
+
+    const result = await rollbackDeliveryAppRelease({
+      historyId: historyId ? String(historyId) : undefined,
+      releaseKey: releaseKey ? String(releaseKey) : undefined,
+      actorEmail: req.user?.email || 'Admin',
+    });
+
+    res.json({
+      success: true,
+      data: { current: result.current, history: result.history },
+      message: result.summary,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to roll back release.';
+    res.status(400).json({ success: false, error: { code: 'ROLLBACK_FAILED', message } });
   }
 }

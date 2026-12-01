@@ -19,6 +19,8 @@ import {
   getDeliveryAppRelease,
   downloadDeliveryAppApk,
   adminUpdateDeliveryAppRelease,
+  adminGetDeliveryAppReleaseHistory,
+  adminRollbackDeliveryAppRelease,
 } from '../controllers/delivery-partner.controller.js';
 import { attachUser, requireAuth, requireRole } from '../middleware/auth.middleware.js';
 import { uploadAvatarMiddleware } from '../utils/imagekit.js';
@@ -72,6 +74,8 @@ router.patch(
 );
 router.get('/admin/delivery-app-release', attachUser, requireAuth, adminRoles, getDeliveryAppRelease);
 router.put('/admin/delivery-app-release', attachUser, requireAuth, adminRoles, adminUpdateDeliveryAppRelease);
+router.get('/admin/delivery-app-release/history', attachUser, requireAuth, adminRoles, adminGetDeliveryAppReleaseHistory);
+router.post('/admin/delivery-app-release/rollback', attachUser, requireAuth, adminRoles, adminRollbackDeliveryAppRelease);
 router.patch(
   '/admin/delivery-partners/:id/password',
   attachUser,

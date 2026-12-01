@@ -752,6 +752,28 @@ export interface DeliveryAppReleaseInfo {
   minNativeVersionCode?: number;
 }
 
+export interface DeliveryAppReleaseHistoryItem {
+  id: string;
+  releaseKey: string;
+  kind: 'apk' | 'ota' | 'rollback';
+  versionName: string;
+  versionCode: number;
+  minSupportedVersionCode: number;
+  apkUrl: string;
+  playStoreUrl?: string;
+  webVersion?: string;
+  webBuild?: number;
+  webBundleUrl?: string;
+  minNativeVersionCode?: number;
+  releaseNotes?: string;
+  forceUpdate: boolean;
+  githubTag?: string;
+  publishedBy?: string;
+  sourceReleaseKey?: string;
+  isCurrentActive?: boolean;
+  createdAt: string;
+}
+
 export interface DeliveryProofOfDelivery {
   otpVerified: boolean;
   photoUrl?: string;
