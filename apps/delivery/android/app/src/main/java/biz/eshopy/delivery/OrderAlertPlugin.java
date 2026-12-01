@@ -342,7 +342,10 @@ public class OrderAlertPlugin extends Plugin {
     public void startRinging(PluginCall call) {
         Context ctx = getContext();
         if (ctx == null) {
-            call.resolve();
+            JSObject res = new JSObject();
+            res.put("playingAudio", false);
+            res.put("error", "Context unavailable");
+            call.resolve(res);
             return;
         }
         String assignmentId = call.getString("assignmentId", "");
@@ -362,7 +365,14 @@ public class OrderAlertPlugin extends Plugin {
             requestedMs,
             false
         );
-        call.resolve();
+
+        // Give mainHandler a moment to start MediaPlayer so we can report accurate audio status
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            JSObject res = new JSObject();
+            res.put("playingAudio", OrderRingController.isAudioPlaying());
+            res.put("error", OrderRingController.getLastAudioError());
+            call.resolve(res);
+        }, 120L);
     }
 
     @PluginMethod

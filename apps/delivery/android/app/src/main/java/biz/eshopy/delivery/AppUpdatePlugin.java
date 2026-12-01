@@ -53,6 +53,8 @@ public class AppUpdatePlugin extends Plugin {
     private static final String KEY_SAVED_APK_VERSION_CODE = "saved_apk_version_code";
     private static final String KEY_ACTIVE_WEB_BUILD = "active_web_build";
     private static final String KEY_ACTIVE_WEB_VERSION = "active_web_version";
+    private static final String KEY_STAGED_WEB_BUILD = "staged_web_build";
+    private static final String KEY_STAGED_WEB_VERSION = "staged_web_version";
     private static final String KEY_PENDING_WEB_BUILD = "pending_web_build";
     private static final String KEY_PENDING_BOOT_ATTEMPTS = "pending_boot_attempts";
     private static final String KEY_LAST_GOOD_PATH = "last_good_path";
@@ -162,6 +164,8 @@ public class AppUpdatePlugin extends Plugin {
                     .putInt(KEY_SAVED_APK_VERSION_CODE, installedCode)
                     .putInt(KEY_ACTIVE_WEB_BUILD, 0)
                     .putString(KEY_ACTIVE_WEB_VERSION, "")
+                    .putInt(KEY_STAGED_WEB_BUILD, 0)
+                    .putString(KEY_STAGED_WEB_VERSION, "")
                     .putInt(KEY_PENDING_WEB_BUILD, 0)
                     .putInt(KEY_PENDING_BOOT_ATTEMPTS, 0)
                     .putString(KEY_LAST_GOOD_PATH, "")
@@ -172,6 +176,18 @@ public class AppUpdatePlugin extends Plugin {
                 deleteRecursive(getOtaRootDir(ctx));
                 Log.d(TAG, "New APK version " + installedCode + " detected — reset OTA bundle state");
                 return;
+            }
+
+            // Promote staged OTA bundle -> active ONLY now that Bridge is actually loading it!
+            int stagedBuild = otaPrefs.getInt(KEY_STAGED_WEB_BUILD, 0);
+            String stagedVer = otaPrefs.getString(KEY_STAGED_WEB_VERSION, "");
+            if (stagedBuild > 0) {
+                otaPrefs.edit()
+                    .putInt(KEY_ACTIVE_WEB_BUILD, stagedBuild)
+                    .putString(KEY_ACTIVE_WEB_VERSION, stagedVer != null ? stagedVer : "")
+                    .putInt(KEY_STAGED_WEB_BUILD, 0)
+                    .putString(KEY_STAGED_WEB_VERSION, "")
+                    .apply();
             }
 
             int pendingBuild = otaPrefs.getInt(KEY_PENDING_WEB_BUILD, 0);
@@ -258,7 +274,8 @@ public class AppUpdatePlugin extends Plugin {
         SharedPreferences capPrefs = getCapWebViewPrefs(ctx);
         int activeBuild = otaPrefs.getInt(KEY_ACTIVE_WEB_BUILD, 0);
         String activeVer = otaPrefs.getString(KEY_ACTIVE_WEB_VERSION, "");
-        int pendingBuild = otaPrefs.getInt(KEY_PENDING_WEB_BUILD, 0);
+        int stagedBuild = otaPrefs.getInt(KEY_STAGED_WEB_BUILD, 0);
+        String stagedVer = otaPrefs.getString(KEY_STAGED_WEB_VERSION, "");
         int failedBuild = otaPrefs.getInt(KEY_FAILED_WEB_BUILD, 0);
         String serverPath = capPrefs.getString(WebView.CAP_SERVER_PATH, "");
 
@@ -266,8 +283,8 @@ public class AppUpdatePlugin extends Plugin {
         obj.put("status", otaStatus);
         obj.put("activeWebBuild", activeBuild);
         obj.put("activeWebVersion", activeVer != null ? activeVer : "");
-        obj.put("stagedWebBuild", pendingBuild > 0 ? pendingBuild : otaTargetBuild);
-        obj.put("stagedWebVersion", otaTargetVersion);
+        obj.put("stagedWebBuild", stagedBuild > 0 ? stagedBuild : otaTargetBuild);
+        obj.put("stagedWebVersion", (stagedVer != null && !stagedVer.isEmpty()) ? stagedVer : otaTargetVersion);
         obj.put("failedWebBuild", failedBuild);
         obj.put("installedApkVersionCode", getInstalledApkVersionCode(ctx));
         obj.put("hasCustomServerPath", serverPath != null && !serverPath.isEmpty());
@@ -364,17 +381,30 @@ public class AppUpdatePlugin extends Plugin {
 
         SharedPreferences otaPrefs = getOtaPrefs(ctx);
         SharedPreferences capPrefs = getCapWebViewPrefs(ctx);
-        int activeBuild = otaPrefs.getInt(KEY_ACTIVE_WEB_BUILD, 0);
-        String activeVersion = otaPrefs.getString(KEY_ACTIVE_WEB_VERSION, "");
+        int stagedBuild = otaPrefs.getInt(KEY_STAGED_WEB_BUILD, 0);
+        String stagedVersion = otaPrefs.getString(KEY_STAGED_WEB_VERSION, "");
+        int activeBuild = stagedBuild > 0 ? stagedBuild : otaPrefs.getInt(KEY_ACTIVE_WEB_BUILD, 0);
+        String activeVersion = (stagedBuild > 0 && stagedVersion != null && !stagedVersion.isEmpty())
+            ? stagedVersion
+            : otaPrefs.getString(KEY_ACTIVE_WEB_VERSION, "");
         String currentPath = capPrefs.getString(WebView.CAP_SERVER_PATH, "");
 
         otaPrefs.edit()
+            .putInt(KEY_ACTIVE_WEB_BUILD, activeBuild)
+            .putString(KEY_ACTIVE_WEB_VERSION, activeVersion != null ? activeVersion : "")
+            .putInt(KEY_STAGED_WEB_BUILD, 0)
+            .putString(KEY_STAGED_WEB_VERSION, "")
             .putInt(KEY_PENDING_WEB_BUILD, 0)
             .putInt(KEY_PENDING_BOOT_ATTEMPTS, 0)
             .putString(KEY_LAST_GOOD_PATH, currentPath != null ? currentPath : "")
             .putInt(KEY_LAST_GOOD_BUILD, activeBuild)
             .putString(KEY_LAST_GOOD_VERSION, activeVersion != null ? activeVersion : "")
             .apply();
+
+        // Clear in-memory staged flags so UI immediately knows this bundle is already active
+        otaStatus = "idle";
+        otaTargetBuild = 0;
+        otaTargetVersion = "";
 
         // Clean up older OTA bundle folders, keeping current path only
         File[] children = getOtaRootDir(ctx).listFiles();
@@ -417,8 +447,9 @@ public class AppUpdatePlugin extends Plugin {
 
         SharedPreferences otaPrefs = getOtaPrefs(ctx);
         int activeBuild = otaPrefs.getInt(KEY_ACTIVE_WEB_BUILD, 0);
+        int stagedBuild = otaPrefs.getInt(KEY_STAGED_WEB_BUILD, 0);
         int failedBuild = otaPrefs.getInt(KEY_FAILED_WEB_BUILD, 0);
-        if (webBuild <= activeBuild || webBuild == failedBuild) {
+        if (webBuild <= Math.max(activeBuild, stagedBuild) || webBuild == failedBuild) {
             call.resolve(buildOtaStateObject(ctx));
             return;
         }
@@ -491,8 +522,8 @@ public class AppUpdatePlugin extends Plugin {
                     deleteRecursive(stagingDir);
                 }
 
-                // Stage in CapWebViewSettings so next cold app launch loads the new bundle automatically
-                // without interrupting active trips or incoming order alerts.
+                // Stage in CapWebViewSettings so next cold launch or applyStagedOtaNow() loads it.
+                // Keep KEY_ACTIVE_WEB_* untouched until the WebView actually switches to it!
                 getCapWebViewPrefs(ctx)
                     .edit()
                     .putString(WebView.CAP_SERVER_PATH, finalDir.getAbsolutePath())
@@ -500,8 +531,8 @@ public class AppUpdatePlugin extends Plugin {
 
                 getOtaPrefs(ctx)
                     .edit()
-                    .putInt(KEY_ACTIVE_WEB_BUILD, webBuild)
-                    .putString(KEY_ACTIVE_WEB_VERSION, safeVersion)
+                    .putInt(KEY_STAGED_WEB_BUILD, webBuild)
+                    .putString(KEY_STAGED_WEB_VERSION, safeVersion)
                     .putInt(KEY_PENDING_WEB_BUILD, webBuild)
                     .putInt(KEY_PENDING_BOOT_ATTEMPTS, 0)
                     .apply();
@@ -540,6 +571,22 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("No staged OTA bundle found");
             return;
         }
+
+        SharedPreferences otaPrefs = getOtaPrefs(ctx);
+        int stagedBuild = otaPrefs.getInt(KEY_STAGED_WEB_BUILD, 0);
+        String stagedVer = otaPrefs.getString(KEY_STAGED_WEB_VERSION, "");
+        if (stagedBuild > 0) {
+            otaPrefs.edit()
+                .putInt(KEY_ACTIVE_WEB_BUILD, stagedBuild)
+                .putString(KEY_ACTIVE_WEB_VERSION, stagedVer != null ? stagedVer : "")
+                .putInt(KEY_STAGED_WEB_BUILD, 0)
+                .putString(KEY_STAGED_WEB_VERSION, "")
+                .apply();
+        }
+        otaStatus = "idle";
+        otaTargetBuild = 0;
+        otaTargetVersion = "";
+
         startBootWatchdog(ctx, bridgeRef);
         mainHandler.post(() -> bridgeRef.setServerBasePath(stagedPath));
         call.resolve();

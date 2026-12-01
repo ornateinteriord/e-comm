@@ -683,7 +683,7 @@ export default function DeliveryLayout() {
             }
             sx={{ borderRadius: 0 }}
           >
-            Use the <strong>E-Shopy Rider Android App</strong> (v{updater.releaseInfo?.versionName || '1.0.4'}) for background GPS &amp; live alerts.
+            Use the <strong>E-Shopy Rider Android App</strong> (v{updater.releaseInfo?.versionName || '1.0.5'}) for background GPS &amp; live alerts.
           </Alert>
         )}
 

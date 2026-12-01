@@ -9,10 +9,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
@@ -58,11 +60,13 @@ public final class OrderRingController {
 
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
     private static MediaPlayer mediaPlayer;
+    private static Ringtone fallbackRingtone;
     private static PowerManager.WakeLock partialWakeLock;
     private static PowerManager.WakeLock screenWakeLock;
     private static AudioFocusRequest audioFocusRequest;
     private static Runnable autoStopRunnable;
     private static String activeRingingAssignmentId = null;
+    private static volatile String lastAudioError = "";
 
     private OrderRingController() {}
 
@@ -84,6 +88,19 @@ public final class OrderRingController {
         String r = pendingLaunchRoute;
         pendingLaunchRoute = null;
         return r;
+    }
+
+    public static boolean isAudioPlaying() {
+        try {
+            if (mediaPlayer != null && mediaPlayer.isPlaying()) return true;
+            if (fallbackRingtone != null && fallbackRingtone.isPlaying()) return true;
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    public static String getLastAudioError() {
+        return lastAudioError != null ? lastAudioError : "";
     }
 
     public static SharedPreferences getPrefs(Context ctx) {
@@ -279,6 +296,152 @@ public final class OrderRingController {
         }
     }
 
+    private static void tryRaiseStreamIfZero(AudioManager am, int streamType) {
+        if (am == null) return;
+        try {
+            int max = am.getStreamMaxVolume(streamType);
+            int cur = am.getStreamVolume(streamType);
+            if (cur == 0 && max > 0) {
+                am.setStreamVolume(streamType, Math.max(1, max / 2), 0);
+            }
+        } catch (Throwable ignored) {
+            // SecurityException when DND / OEM policy restricts volume adjustment — never block playback!
+        }
+    }
+
+    private static MediaPlayer createAndStartPlayer(Context ctx, int usage) throws Exception {
+        MediaPlayer player = new MediaPlayer();
+        try {
+            player.setAudioAttributes(
+                new AudioAttributes.Builder()
+                    .setUsage(usage)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            );
+
+            boolean sourceSet = false;
+            try (AssetFileDescriptor afd = ctx.getResources().openRawResourceFd(R.raw.alrm_bell)) {
+                if (afd != null) {
+                    player.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                    sourceSet = true;
+                }
+            } catch (Exception afdEx) {
+                Log.w(TAG, "openRawResourceFd failed, trying Uri: " + afdEx.getMessage());
+            }
+
+            if (!sourceSet) {
+                Uri rawBellUri = Uri.parse("android.resource://" + ctx.getPackageName() + "/" + R.raw.alrm_bell);
+                try {
+                    player.setDataSource(ctx, rawBellUri);
+                } catch (Exception uriEx) {
+                    Uri defaultRing = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                    if (defaultRing == null) {
+                        defaultRing = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                    }
+                    player.setDataSource(ctx, defaultRing);
+                }
+            }
+
+            player.setOnErrorListener((mp, what, extra) -> {
+                Log.w(TAG, "MediaPlayer error what=" + what + " extra=" + extra);
+                return false;
+            });
+
+            player.setLooping(true);
+            player.prepare();
+            player.setVolume(1.0f, 1.0f);
+            player.start();
+            return player;
+        } catch (Exception ex) {
+            try {
+                player.release();
+            } catch (Exception ignored) {
+            }
+            throw ex;
+        }
+    }
+
+    private static boolean startAudioPlayback(Context ctx) {
+        lastAudioError = "";
+        AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+
+        // First choice: Alarm stream (audible even in Silent/Vibrate mode)
+        tryRaiseStreamIfZero(am, AudioManager.STREAM_ALARM);
+        try {
+            requestAudioFocus(ctx, AudioAttributes.USAGE_ALARM);
+            mediaPlayer = createAndStartPlayer(ctx, AudioAttributes.USAGE_ALARM);
+            Log.d(TAG, "Started ALRMBell via USAGE_ALARM");
+            return true;
+        } catch (Exception alarmEx) {
+            lastAudioError = "ALARM: " + alarmEx.getMessage();
+            Log.w(TAG, "USAGE_ALARM playback failed: " + alarmEx.getMessage());
+        }
+
+        // Second choice: Media stream (in case OEM blocks alarm audio attributes)
+        tryRaiseStreamIfZero(am, AudioManager.STREAM_MUSIC);
+        try {
+            requestAudioFocus(ctx, AudioAttributes.USAGE_MEDIA);
+            mediaPlayer = createAndStartPlayer(ctx, AudioAttributes.USAGE_MEDIA);
+            Log.d(TAG, "Started ALRMBell via USAGE_MEDIA fallback");
+            return true;
+        } catch (Exception mediaEx) {
+            lastAudioError += " | MEDIA: " + mediaEx.getMessage();
+            Log.w(TAG, "USAGE_MEDIA playback failed: " + mediaEx.getMessage());
+        }
+
+        // Third choice: System Ringtone API
+        try {
+            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+            if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            if (uri != null) {
+                Ringtone rt = RingtoneManager.getRingtone(ctx, uri);
+                if (rt != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        rt.setLooping(true);
+                    }
+                    rt.setAudioAttributes(
+                        new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    );
+                    rt.play();
+                    fallbackRingtone = rt;
+                    Log.d(TAG, "Started system Ringtone fallback");
+                    return true;
+                }
+            }
+        } catch (Exception rtEx) {
+            lastAudioError += " | RINGTONE: " + rtEx.getMessage();
+            Log.w(TAG, "Ringtone fallback failed: " + rtEx.getMessage());
+        }
+
+        return false;
+    }
+
+    private static void stopAudioResources(Context ctx) {
+        if (mediaPlayer != null) {
+            try {
+                if (mediaPlayer.isPlaying()) mediaPlayer.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                mediaPlayer.release();
+            } catch (Exception ignored) {
+            }
+            mediaPlayer = null;
+        }
+        if (fallbackRingtone != null) {
+            try {
+                if (fallbackRingtone.isPlaying()) fallbackRingtone.stop();
+            } catch (Exception ignored) {
+            }
+            fallbackRingtone = null;
+        }
+        releaseAudioFocus(ctx);
+    }
+
     public static void startRinging(
         Context rawCtx,
         String assignmentId,
@@ -293,72 +456,16 @@ public final class OrderRingController {
         final long durationMs = Math.max(1_000L, Math.min(60_000L, requestedDurationMs));
 
         mainHandler.post(() -> {
-            if (assignmentId != null && assignmentId.equals(activeRingingAssignmentId) && mediaPlayer != null) {
+            if (assignmentId != null && assignmentId.equals(activeRingingAssignmentId) && isAudioPlaying()) {
                 return;
             }
 
-            stopRinging(ctx, false);
+            stopRingingInternal(ctx, false);
             activeRingingAssignmentId = assignmentId;
             markAlertedAssignment(ctx, assignmentId);
             acquireWakeLocks(ctx, durationMs);
 
-            boolean playingAudio = false;
-            try {
-                AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-                // Always use USAGE_ALARM so the bell bypasses Silent/Vibrate mode and
-                // is controlled by the Alarm volume, which stays audible regardless of
-                // the Ring/Notification volume or DND settings.
-                final int usage = AudioAttributes.USAGE_ALARM;
-
-                // Ensure alarm volume is not zero — raise it to at least 50% if muted.
-                if (am != null) {
-                    int maxAlarm = am.getStreamMaxVolume(AudioManager.STREAM_ALARM);
-                    int curAlarm = am.getStreamVolume(AudioManager.STREAM_ALARM);
-                    if (curAlarm == 0 && maxAlarm > 0) {
-                        am.setStreamVolume(
-                            AudioManager.STREAM_ALARM,
-                            Math.max(1, maxAlarm / 2),
-                            0
-                        );
-                        Log.d(TAG, "Alarm stream was 0 — raised to " + (maxAlarm / 2) + "/" + maxAlarm);
-                    }
-                }
-
-                requestAudioFocus(ctx, usage);
-
-                Uri rawBellUri = Uri.parse("android.resource://" + ctx.getPackageName() + "/" + R.raw.alrm_bell);
-                MediaPlayer player = new MediaPlayer();
-                player.setAudioAttributes(
-                    new AudioAttributes.Builder()
-                        .setUsage(usage)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                );
-
-                try {
-                    player.setDataSource(ctx, rawBellUri);
-                } catch (Exception fallbackEx) {
-                    Uri defaultRing = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-                    if (defaultRing == null) {
-                        defaultRing = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-                    }
-                    player.setDataSource(ctx, defaultRing);
-                }
-
-                player.setOnErrorListener((mp, what, extra) -> {
-                    Log.w(TAG, "MediaPlayer error what=" + what + " extra=" + extra);
-                    return false;
-                });
-
-                player.setLooping(true);
-                player.prepare();
-                player.start();
-                mediaPlayer = player;
-                playingAudio = true;
-                Log.d(TAG, "Started ALRMBell ringing for assignment " + assignmentId);
-            } catch (Exception ex) {
-                Log.w(TAG, "MediaPlayer bell playback failed: " + ex.getMessage());
-            }
+            boolean playingAudio = startAudioPlayback(ctx);
 
             try {
                 Vibrator vibrator = resolveVibrator(ctx);
@@ -373,27 +480,29 @@ public final class OrderRingController {
             } catch (Exception ignored) {
             }
 
-            String targetRoute = assignmentId != null && !assignmentId.isEmpty()
-                ? "/incoming-order/" + assignmentId
-                : "/";
+            if (assignmentId != null && !assignmentId.startsWith("test-bell-")) {
+                String targetRoute = !assignmentId.isEmpty()
+                    ? "/incoming-order/" + assignmentId
+                    : "/";
 
-            setPendingLaunchRoute(targetRoute);
-            OrderAlertPlugin.notifyLaunchRoute(targetRoute);
-            postUrgentNotification(ctx, targetRoute, orderNumber, pickupName, pickupCity, payoutText, playingAudio);
+                setPendingLaunchRoute(targetRoute);
+                OrderAlertPlugin.notifyLaunchRoute(targetRoute);
+                postUrgentNotification(ctx, targetRoute, orderNumber, pickupName, pickupCity, payoutText, playingAudio);
 
-            if (triggerLaunchIntent && (canDrawOverlay(ctx) || canUseFullScreenIntent(ctx))) {
-                try {
-                    Intent launch = new Intent(ctx, MainActivity.class);
-                    launch.putExtra(EXTRA_OPEN_ROUTE, targetRoute);
-                    launch.addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK |
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP |
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    );
-                    ctx.startActivity(launch);
-                    Log.d(TAG, "Triggered MainActivity launch for route " + targetRoute);
-                } catch (Exception ex) {
-                    Log.w(TAG, "Direct activity launch failed (using notification/pending route): " + ex.getMessage());
+                if (triggerLaunchIntent && (canDrawOverlay(ctx) || canUseFullScreenIntent(ctx))) {
+                    try {
+                        Intent launch = new Intent(ctx, MainActivity.class);
+                        launch.putExtra(EXTRA_OPEN_ROUTE, targetRoute);
+                        launch.addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK |
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP |
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        );
+                        ctx.startActivity(launch);
+                        Log.d(TAG, "Triggered MainActivity launch for route " + targetRoute);
+                    } catch (Exception ex) {
+                        Log.w(TAG, "Direct activity launch failed (using notification/pending route): " + ex.getMessage());
+                    }
                 }
             }
 
@@ -402,54 +511,49 @@ public final class OrderRingController {
         });
     }
 
+    private static void stopRingingInternal(Context ctx, boolean clearNotification) {
+        activeRingingAssignmentId = null;
+        if (autoStopRunnable != null) {
+            mainHandler.removeCallbacks(autoStopRunnable);
+            autoStopRunnable = null;
+        }
+        stopAudioResources(ctx);
+        if (partialWakeLock != null) {
+            try {
+                if (partialWakeLock.isHeld()) partialWakeLock.release();
+            } catch (Exception ignored) {
+            }
+            partialWakeLock = null;
+        }
+        if (screenWakeLock != null) {
+            try {
+                if (screenWakeLock.isHeld()) screenWakeLock.release();
+            } catch (Exception ignored) {
+            }
+            screenWakeLock = null;
+        }
+        if (ctx != null) {
+            try {
+                Vibrator vibrator = resolveVibrator(ctx);
+                if (vibrator != null) vibrator.cancel();
+            } catch (Exception ignored) {
+            }
+            if (clearNotification) {
+                try {
+                    NotificationManagerCompat.from(ctx).cancel(ALERT_NOTIFICATION_ID);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
     public static void stopRinging(Context rawCtx, boolean clearNotification) {
         final Context ctx = rawCtx != null ? rawCtx.getApplicationContext() : null;
-        mainHandler.post(() -> {
-            activeRingingAssignmentId = null;
-            if (autoStopRunnable != null) {
-                mainHandler.removeCallbacks(autoStopRunnable);
-                autoStopRunnable = null;
-            }
-            if (mediaPlayer != null) {
-                try {
-                    if (mediaPlayer.isPlaying()) mediaPlayer.stop();
-                } catch (Exception ignored) {
-                }
-                try {
-                    mediaPlayer.release();
-                } catch (Exception ignored) {
-                }
-                mediaPlayer = null;
-            }
-            if (partialWakeLock != null) {
-                try {
-                    if (partialWakeLock.isHeld()) partialWakeLock.release();
-                } catch (Exception ignored) {
-                }
-                partialWakeLock = null;
-            }
-            if (screenWakeLock != null) {
-                try {
-                    if (screenWakeLock.isHeld()) screenWakeLock.release();
-                } catch (Exception ignored) {
-                }
-                screenWakeLock = null;
-            }
-            releaseAudioFocus(ctx);
-            if (ctx != null) {
-                try {
-                    Vibrator vibrator = resolveVibrator(ctx);
-                    if (vibrator != null) vibrator.cancel();
-                } catch (Exception ignored) {
-                }
-                if (clearNotification) {
-                    try {
-                        NotificationManagerCompat.from(ctx).cancel(ALERT_NOTIFICATION_ID);
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
-        });
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            stopRingingInternal(ctx, clearNotification);
+        } else {
+            mainHandler.post(() -> stopRingingInternal(ctx, clearNotification));
+        }
     }
 
     public static boolean canDrawOverlay(Context ctx) {

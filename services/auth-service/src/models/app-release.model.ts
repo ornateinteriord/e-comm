@@ -47,7 +47,7 @@ export interface IAppReleaseHistory extends Document {
 }
 
 export const DEFAULT_DELIVERY_APK_URL =
-  'https://github.com/ornateinteriord/e-comm/releases/download/1.0.4/EShopyRider-1.0.4.apk';
+  'https://github.com/ornateinteriord/e-comm/releases/download/1.0.5/EShopyRider-1.0.5.apk';
 
 export const DEFAULT_DELIVERY_RELEASE_NOTES = [
   '### What’s New & Fixed',

@@ -121,8 +121,8 @@ export interface UseAppReleaseUpdaterOptions {
 export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) {
   const { canAutoApplyOta = false } = options;
   const isNative = Capacitor.isNativePlatform();
-  const [installedBuild, setInstalledBuild] = useState<number>(104);
-  const [installedVersion, setInstalledVersion] = useState<string>('1.0.4');
+  const [installedBuild, setInstalledBuild] = useState<number>(105);
+  const [installedVersion, setInstalledVersion] = useState<string>('1.0.5');
 
   const releaseInfo = useDeliveryAppReleaseStore((s) => s.releaseInfo);
   const isLoading = useDeliveryAppReleaseStore((s) => s.isLoading);
@@ -147,7 +147,7 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
     if (!isNative) return;
     App.getInfo()
       .then((info) => {
-        setInstalledVersion(info.version || '1.0.4');
+        setInstalledVersion(info.version || '1.0.5');
         const parsedBuild = Number(info.build);
         if (!Number.isNaN(parsedBuild) && parsedBuild > 0) {
           setInstalledBuild(parsedBuild);
@@ -280,7 +280,7 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
       return;
     }
     if (
-      releaseInfo.webBuild <= otaState.activeWebBuild ||
+      releaseInfo.webBuild <= Math.max(otaState.activeWebBuild, otaState.stagedWebBuild) ||
       releaseInfo.webBuild === otaState.failedWebBuild ||
       otaState.status === 'downloading'
     ) {
@@ -305,6 +305,7 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
     releaseInfo?.webVersion,
     releaseInfo?.minNativeVersionCode,
     otaState.activeWebBuild,
+    otaState.stagedWebBuild,
     otaState.failedWebBuild,
     otaState.status,
     setOtaState,

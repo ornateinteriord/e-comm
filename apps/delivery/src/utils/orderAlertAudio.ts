@@ -42,7 +42,7 @@ interface OrderAlertNativePlugin {
     pickupCity?: string;
     payoutText?: string;
     durationMs?: number;
-  }): Promise<void>;
+  }): Promise<{ playingAudio?: boolean; error?: string }>;
   stopRinging(): Promise<void>;
   markAssignmentHandled(options: { assignmentId: string }): Promise<void>;
   consumePendingLaunchRoute(): Promise<{ route?: string | null }>;
@@ -252,6 +252,63 @@ export function stopOrderBellAlert(): void {
   }
 }
 
+function startWebBellFallback(): void {
+  try {
+    const audio = new Audio('/sounds/ALRMBell.wav');
+    audio.loop = true;
+    activeHtmlAudio = audio;
+    audio.play().catch(() => {
+      playBellDoubleChime();
+      activeChimeInterval = window.setInterval(playBellDoubleChime, 1900);
+    });
+  } catch {
+    playBellDoubleChime();
+    activeChimeInterval = window.setInterval(playBellDoubleChime, 1900);
+  }
+}
+
+export async function testOrderBellSound(
+  durationMs = 4500,
+): Promise<{ playingAudio: boolean; error?: string }> {
+  stopOrderBellAlert();
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const res = await OrderAlertNative.startRinging({
+        assignmentId: `test-bell-${Date.now()}`,
+        orderNumber: 'TEST',
+        pickupName: 'Bell Sound Test',
+        pickupCity: '',
+        payoutText: '',
+        durationMs,
+      });
+      const ok = res ? res.playingAudio !== false : true;
+      if (!ok) {
+        startWebBellFallback();
+      }
+      activeAutoStopTimer = window.setTimeout(() => {
+        stopOrderBellAlert();
+      }, durationMs);
+      return { playingAudio: ok, error: res?.error };
+    } catch (err: unknown) {
+      startWebBellFallback();
+      activeAutoStopTimer = window.setTimeout(() => {
+        stopOrderBellAlert();
+      }, durationMs);
+      return {
+        playingAudio: false,
+        error: err instanceof Error ? err.message : 'Native audio failed (used Web fallback)',
+      };
+    }
+  }
+
+  startWebBellFallback();
+  activeAutoStopTimer = window.setTimeout(() => {
+    stopOrderBellAlert();
+  }, durationMs);
+  return { playingAudio: true };
+}
+
 export function startOrderBellAlert(options: {
   assignmentId: string;
   orderNumber: string;
@@ -261,9 +318,8 @@ export function startOrderBellAlert(options: {
   durationMs?: number;
   onTimeout?: () => void;
 }): void {
-  // Clear any previous JS-side timers / web audio. On native we do NOT call
-  // stopRinging here — the OrderMonitorService is already playing the bell and
-  // calling stopRinging from the WebView would cut it off before it restarts.
+  // Clear any previous JS-side timers / web audio without stopping an already-active
+  // native ringtone for this exact assignmentId (OrderRingController deduplicates).
   if (activeAutoStopTimer !== null) {
     window.clearTimeout(activeAutoStopTimer);
     activeAutoStopTimer = null;
@@ -280,33 +336,37 @@ export function startOrderBellAlert(options: {
   const durationMs = options.durationMs ?? ORDER_BELL_DURATION_MS;
 
   if (Capacitor.isNativePlatform()) {
-    // On native Android the OrderMonitorService already called startRinging when the
-    // order arrived (before the WebView opened). Calling it again here would trigger
-    // stopRinging + re-prepare inside OrderRingController, creating a momentary gap
-    // of silence and sometimes an AudioFocus race.
-    //
-    // Instead we just let the native side keep playing and only set up the JS-side
-    // auto-stop timer so the React countdown UI stays in sync.
+    // Always call startRinging on native:
+    // - If OrderMonitorService already started ringing in background for this assignmentId,
+    //   OrderRingController.startRinging returns immediately (no gap).
+    // - If the order arrived while the app was open in foreground (when OrderMonitorService
+    //   skips polling), this starts the native Alarm-stream bell immediately.
+    OrderAlertNative.startRinging({
+      assignmentId: options.assignmentId,
+      orderNumber: options.orderNumber,
+      pickupName: options.pickupName,
+      pickupCity: options.pickupCity || '',
+      payoutText: options.payoutText || '',
+      durationMs,
+    })
+      .then((res) => {
+        if (res && res.playingAudio === false) {
+          startWebBellFallback();
+        }
+      })
+      .catch(() => {
+        startWebBellFallback();
+      });
+
     activeAutoStopTimer = window.setTimeout(() => {
-      // Tell native to stop too (in case WebView outlives native auto-stop).
-      OrderAlertNative.stopRinging().catch(() => undefined);
+      stopOrderBellAlert();
       options.onTimeout?.();
     }, durationMs);
     return;
   }
+
   // --- Web (browser) path only below ---
-  try {
-    const audio = new Audio('/sounds/ALRMBell.wav');
-    audio.loop = true;
-    activeHtmlAudio = audio;
-    audio.play().catch(() => {
-      playBellDoubleChime();
-      activeChimeInterval = window.setInterval(playBellDoubleChime, 1900);
-    });
-  } catch {
-    playBellDoubleChime();
-    activeChimeInterval = window.setInterval(playBellDoubleChime, 1900);
-  }
+  startWebBellFallback();
 
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
     navigator.vibrate([450, 220, 450]);

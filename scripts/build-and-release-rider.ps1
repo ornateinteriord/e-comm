@@ -5,8 +5,8 @@
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot\.."
 
-$VERSION      = "1.0.4"
-$VERSION_CODE = "104"
+$VERSION      = "1.0.5"
+$VERSION_CODE = "105"
 $TAG          = "$VERSION"
 $APK_NAME     = "EShopyRider-$VERSION.apk"
 $GH           = "C:\Program Files\GitHub CLI\gh.exe"

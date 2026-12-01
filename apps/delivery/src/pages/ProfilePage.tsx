@@ -19,6 +19,7 @@ import {
   CheckCircle as VerifiedIcon,
   Download as DownloadIcon,
   Logout as LogoutIcon,
+  NotificationsActive as BellTestIcon,
   OpenInNew as OpenIcon,
   Save as SaveIcon,
   UploadFile as UploadIcon,
@@ -27,7 +28,7 @@ import type { DeliveryVehicleType } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
 import { useAppReleaseUpdater } from '../hooks/useAppReleaseUpdater';
-import { stopNativeOrderMonitor, stopOrderBellAlert } from '../utils/orderAlertAudio';
+import { stopNativeOrderMonitor, stopOrderBellAlert, testOrderBellSound } from '../utils/orderAlertAudio';
 
 export default function ProfilePage() {
   const navigate = useNavigate();
@@ -356,59 +357,78 @@ export default function ProfilePage() {
                     updater.otaState.activeWebVersion
                       ? `OTA Active: ${updater.otaState.activeWebVersion}`
                       : 'Built-in APK bundle'
-                  } • Latest: v${updater.releaseInfo?.versionName || '1.0.4'}`
-                : `Latest APK Release: v${updater.releaseInfo?.versionName || '1.0.4'} (${updater.releaseInfo?.isConfigured ? 'Ready to download' : 'Download URL not configured yet'})`}
+                  } • Latest: v${updater.releaseInfo?.versionName || '1.0.5'}`
+                : `Latest APK Release: v${updater.releaseInfo?.versionName || '1.0.5'} (${updater.releaseInfo?.isConfigured ? 'Ready to download' : 'Download URL not configured yet'})`}
             </Typography>
           </Box>
           {updater.isNative ? (
-            <Button
-              size="small"
-              variant={updater.hasNativeUpdate || updater.isOtaStagedReady ? 'contained' : 'outlined'}
-              color={
-                updater.downloadState.status === 'ready' || updater.isOtaStagedReady
-                  ? 'success'
-                  : 'primary'
-              }
-              startIcon={<DownloadIcon />}
-              onClick={async () => {
-                if (updater.downloadState.status === 'ready') {
-                  await updater.installDownloadedUpdate();
-                } else if (updater.isOtaStagedReady) {
-                  await updater.applyStagedOtaNow();
-                } else if (updater.hasNativeUpdate) {
-                  updater.openUpdateDialog();
-                } else {
-                  const latest = await updater.refetch();
-                  if (latest && latest.versionCode > updater.installedBuild) {
-                    updater.openUpdateDialog();
-                  } else if (
-                    latest?.webBundleUrl &&
-                    latest.webBuild &&
-                    latest.webBuild > updater.otaState.activeWebBuild
-                  ) {
-                    setMessage({
-                      type: 'success',
-                      text: `Downloading quick update (${latest.webVersion || `#${latest.webBuild}`}) silently in background...`,
-                    });
-                  } else {
-                    setMessage({
-                      type: 'success',
-                      text: `You are on the latest version (v${updater.installedVersion}${updater.otaState.activeWebVersion ? ` / Web ${updater.otaState.activeWebVersion}` : ''}).`,
-                    });
-                  }
+            <Stack direction="row" spacing={1} flexWrap="wrap">
+              <Button
+                size="small"
+                variant="outlined"
+                color="warning"
+                startIcon={<BellTestIcon />}
+                onClick={async () => {
+                  const res = await testOrderBellSound(4500);
+                  setMessage({
+                    type: res.playingAudio ? 'success' : 'error',
+                    text: res.playingAudio
+                      ? 'Playing order bell sound for 4.5s...'
+                      : `Native bell error: ${res.error || 'played fallback audio'}`,
+                  });
+                }}
+              >
+                Test Bell
+              </Button>
+              <Button
+                size="small"
+                variant={updater.hasNativeUpdate || updater.isOtaStagedReady ? 'contained' : 'outlined'}
+                color={
+                  updater.downloadState.status === 'ready' || updater.isOtaStagedReady
+                    ? 'success'
+                    : 'primary'
                 }
-              }}
-            >
-              {updater.downloadState.status === 'ready'
-                ? 'Install Update'
-                : updater.downloadState.status === 'downloading'
-                  ? `Downloading ${updater.downloadState.percent}%`
-                  : updater.isOtaStagedReady
-                    ? 'Apply Quick Update'
-                    : updater.hasNativeUpdate
-                      ? `Update v${updater.releaseInfo?.versionName}`
-                      : 'Check Updates'}
-            </Button>
+                startIcon={<DownloadIcon />}
+                onClick={async () => {
+                  if (updater.downloadState.status === 'ready') {
+                    await updater.installDownloadedUpdate();
+                  } else if (updater.isOtaStagedReady) {
+                    await updater.applyStagedOtaNow();
+                  } else if (updater.hasNativeUpdate) {
+                    updater.openUpdateDialog();
+                  } else {
+                    const latest = await updater.refetch();
+                    if (latest && latest.versionCode > updater.installedBuild) {
+                      updater.openUpdateDialog();
+                    } else if (
+                      latest?.webBundleUrl &&
+                      latest.webBuild &&
+                      latest.webBuild > updater.otaState.activeWebBuild
+                    ) {
+                      setMessage({
+                        type: 'success',
+                        text: `Updating automatically to ${latest.webVersion || `#${latest.webBuild}`}...`,
+                      });
+                    } else {
+                      setMessage({
+                        type: 'success',
+                        text: `You are on the latest version (v${updater.installedVersion}${updater.otaState.activeWebVersion ? ` / OTA ${updater.otaState.activeWebVersion}` : ''}).`,
+                      });
+                    }
+                  }
+                }}
+              >
+                {updater.downloadState.status === 'ready'
+                  ? 'Install Update'
+                  : updater.downloadState.status === 'downloading'
+                    ? `Downloading ${updater.downloadState.percent}%`
+                    : updater.isOtaStagedReady
+                      ? 'Apply Quick Update'
+                      : updater.hasNativeUpdate
+                        ? `Update v${updater.releaseInfo?.versionName}`
+                        : 'Check Updates'}
+              </Button>
+            </Stack>
           ) : (
             <Button
               size="small"
