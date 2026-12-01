@@ -796,15 +796,32 @@ export default function ActiveDeliveryPage() {
             )}
 
             {assignment.status !== 'assigned' && (
-              <Button
-                fullWidth
-                variant="outlined"
-                color="error"
-                startIcon={<IssueIcon />}
-                onClick={() => setFailOpen(true)}
-              >
-                Report Delivery Issue / Customer Unavailable
-              </Button>
+              <>
+                <Button
+                  fullWidth
+                  variant="outlined"
+                  color="error"
+                  startIcon={<IssueIcon />}
+                  onClick={() => setFailOpen(true)}
+                >
+                  Report Delivery Issue / Customer Unavailable
+                </Button>
+                <Button
+                  fullWidth
+                  size="small"
+                  variant="text"
+                  onClick={() =>
+                    navigate(
+                      `/support?category=order_delivery&orderNumber=${encodeURIComponent(
+                        assignment.orderNumber,
+                      )}&assignmentId=${encodeURIComponent(assignment.id)}`,
+                    )
+                  }
+                  sx={{ fontWeight: 700, color: '#475569' }}
+                >
+                  Need Dispatch Help? Raise Support Query for {assignment.orderNumber}
+                </Button>
+              </>
             )}
           </Stack>
         </Paper>

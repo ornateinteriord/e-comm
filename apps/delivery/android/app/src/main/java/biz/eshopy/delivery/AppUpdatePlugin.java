@@ -174,7 +174,8 @@ public class AppUpdatePlugin extends Plugin {
                     .putInt(KEY_FAILED_WEB_BUILD, 0)
                     .apply();
                 deleteRecursive(getOtaRootDir(ctx));
-                Log.d(TAG, "New APK version " + installedCode + " detected — reset OTA bundle state");
+                cleanupOldApks(ctx, null);
+                Log.d(TAG, "New APK version " + installedCode + " detected — reset OTA bundle and APK cache state");
                 return;
             }
 
@@ -773,8 +774,19 @@ public class AppUpdatePlugin extends Plugin {
             return;
         }
         int requestedVersionCode = call.getInt("versionCode", 0);
+        int installedCode = getInstalledApkVersionCode(ctx);
 
-        if (!isDownloading.get() && requestedVersionCode > 0) {
+        if (!isDownloading.get() && requestedVersionCode > 0 && installedCode >= requestedVersionCode) {
+            cleanupOldApks(ctx, null);
+            currentStatus = "idle";
+            currentVersionCode = 0;
+            currentVersionName = "";
+            progressPercent = 0;
+            bytesDownloaded = 0L;
+            totalBytes = 0L;
+            downloadedFilePath = null;
+            lastErrorMessage = null;
+        } else if (!isDownloading.get() && requestedVersionCode > 0) {
             File targetFile = getApkFileForVersion(ctx, requestedVersionCode);
             if (isValidMatchingApk(ctx, targetFile)) {
                 currentStatus = "ready";
@@ -810,6 +822,21 @@ public class AppUpdatePlugin extends Plugin {
 
         if (apkUrl == null || apkUrl.trim().isEmpty() || !apkUrl.startsWith("http")) {
             call.reject("Valid APK URL is required");
+            return;
+        }
+
+        int installedCode = getInstalledApkVersionCode(ctx);
+        if (versionCode > 0 && installedCode >= versionCode) {
+            cleanupOldApks(ctx, null);
+            currentStatus = "idle";
+            currentVersionCode = 0;
+            currentVersionName = "";
+            progressPercent = 0;
+            bytesDownloaded = 0L;
+            totalBytes = 0L;
+            downloadedFilePath = null;
+            lastErrorMessage = null;
+            call.resolve(buildStateObject(ctx));
             return;
         }
 

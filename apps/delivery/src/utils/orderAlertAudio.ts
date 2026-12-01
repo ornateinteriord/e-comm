@@ -110,7 +110,7 @@ export function isAllNativePermissionsGranted(report?: NativePermissionsReport |
   // we don't hard-block riders who have fullScreenIntent granted instead.
   const overlayOk =
     report.overlay === 'granted' ||
-    (report.fullScreenIntent !== undefined && report.fullScreenIntent === 'granted');
+    report.fullScreenIntent === 'granted';
   return (
     report.gps === 'granted' &&
     report.gpsEnabled &&
@@ -119,8 +119,7 @@ export function isAllNativePermissionsGranted(report?: NativePermissionsReport |
     report.camera === 'granted' &&
     report.files === 'granted' &&
     report.backgroundRun === 'granted' &&
-    overlayOk &&
-    report.fullScreenIntent !== 'denied'
+    overlayOk
   );
 }
 

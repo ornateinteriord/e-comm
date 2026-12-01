@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Outlet, useNavigate, useLocation, Link as RouterLink } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
 import {
+  Badge,
   Box, Drawer, AppBar, Toolbar, List, Typography, Divider,
   ListItem, ListItemButton, ListItemIcon, ListItemText, Chip,
   Avatar, Button, Container, IconButton, Stack, useMediaQuery, useTheme,
@@ -18,6 +20,7 @@ import {
   History as AuditIcon,
   Logout as LogoutIcon,
   Storefront as StorefrontIcon,
+  SupportAgent as SupportIcon,
   TwoWheeler as DeliveryIcon,
   Shield as PrivacyIcon,
   Menu as MenuIcon,
@@ -35,6 +38,7 @@ const NAV_ITEMS = [
   { text: 'Categories', path: '/categories', icon: <CategoriesIcon /> },
   { text: 'Partner Sellers', path: '/sellers', icon: <StorefrontIcon /> },
   { text: 'Delivery Partners', path: '/delivery-partners', icon: <DeliveryIcon /> },
+  { text: 'Rider Support', path: '/rider-support', icon: <SupportIcon /> },
   // { text: 'Rider APK Link', path: '/rider-apk', icon: <AndroidIcon /> },
   // { text: 'Rider Test', path: '/rider-test', icon: <DeliveryIcon /> },
   { text: 'Orders & Fulfillment', path: '/orders', icon: <OrdersIcon /> },
@@ -54,6 +58,18 @@ export default function AdminLayout() {
   const location = useLocation();
   const { user, clearAuth } = useAdminAuthStore();
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+
+  const canViewRiderSupport = ['support', 'order_manager', 'admin', 'super_admin'].includes(user?.role || '');
+  const { data: riderSupportUnread = 0 } = useQuery<number>({
+    queryKey: ['admin-rider-support-unread'],
+    queryFn: async () => {
+      const resp = await api.get('/admin/delivery-support?unreadOnly=true');
+      return Number(resp.data?.data?.counts?.unread || 0);
+    },
+    enabled: canViewRiderSupport,
+    refetchInterval: 45_000,
+    retry: false,
+  });
 
   const handleLogout = async () => {
     try {
@@ -114,7 +130,13 @@ export default function AdminLayout() {
                 }}
               >
                 <ListItemIcon sx={{ color: isSelected ? '#ffffff' : '#94a3b8', minWidth: 38 }}>
-                  {item.icon}
+                  {item.path === '/rider-support' ? (
+                    <Badge color="error" badgeContent={riderSupportUnread} invisible={!riderSupportUnread}>
+                      {item.icon}
+                    </Badge>
+                  ) : (
+                    item.icon
+                  )}
                 </ListItemIcon>
                 <ListItemText
                   primary={item.text}

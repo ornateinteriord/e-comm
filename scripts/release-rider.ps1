@@ -109,11 +109,11 @@ if ($resolvedMode -eq "apk") {
 }
 
 # --- OTA Web Bundle Release ---
-# Determine next webBuild number from git ota-* tags for this native APK
-$existingOtaTags = git tag | Where-Object { $_ -match "^ota-$apkCode-b(\d+)$" }
+# Determine next monotonic webBuild number across all ota-*-bN git tags
+$existingOtaTags = git tag | Where-Object { $_ -match '^ota-\d+-b(\d+)$' }
 $maxWebBuild = 0
 foreach ($t in $existingOtaTags) {
-    if ($t -match "^ota-$apkCode-b(\d+)$") {
+    if ($t -match '^ota-\d+-b(\d+)$') {
         $n = [int]$Matches[1]
         if ($n -gt $maxWebBuild) { $maxWebBuild = $n }
     }

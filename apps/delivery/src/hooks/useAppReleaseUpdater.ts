@@ -4,6 +4,7 @@ import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import type { DeliveryAppReleaseInfo } from '@ornate/types';
 import {
+  INITIAL_DOWNLOAD_STATE,
   useDeliveryAppReleaseStore,
   type ApkDownloadState,
   type OtaBundleState,
@@ -180,15 +181,28 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
         AppUpdateNative.getDownloadStatus({ versionCode: targetCode }),
         AppUpdateNative.getOtaStatus().catch(() => null),
       ]);
-      prevGlobalStatus = apkStatus.status;
-      setDownloadState(apkStatus);
+      const validApkUpdate =
+        targetCode > installedBuild &&
+        (apkStatus.versionCode === 0 || apkStatus.versionCode === targetCode);
+      const cleanApkStatus = validApkUpdate ? apkStatus : INITIAL_DOWNLOAD_STATE;
+      prevGlobalStatus = cleanApkStatus.status;
+      setDownloadState(cleanApkStatus);
       if (otaStatus) {
         setOtaState(otaStatus);
       }
     } catch {
       // Ignore on web or older native shells without AppUpdatePlugin
     }
-  }, [isNative, setDownloadState, setOtaState]);
+  }, [isNative, installedBuild, setDownloadState, setOtaState]);
+
+  useEffect(() => {
+    if (!isNative) return;
+    if (!hasNativeUpdate && downloadState.status !== 'idle') {
+      autoInstallArmed = false;
+      prevGlobalStatus = 'idle';
+      setDownloadState(INITIAL_DOWNLOAD_STATE);
+    }
+  }, [isNative, hasNativeUpdate, downloadState.status, setDownloadState]);
 
   const installDownloadedUpdate = useCallback(async () => {
     if (!isNative) return false;
@@ -422,6 +436,14 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
         dismissedForVersion !== releaseInfo?.versionCode),
   );
 
+  const effectiveDownloadState =
+    hasNativeUpdate &&
+    (!releaseInfo?.versionCode ||
+      downloadState.versionCode === 0 ||
+      downloadState.versionCode === releaseInfo.versionCode)
+      ? downloadState
+      : INITIAL_DOWNLOAD_STATE;
+
   return {
     isNative,
     installedVersion,
@@ -432,7 +454,7 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
     githubManualUrl,
     hasNativeUpdate,
     isForceUpdate,
-    downloadState,
+    downloadState: effectiveDownloadState,
     otaState,
     isOtaStagedReady: isOtaStagedPendingApply,
     installerNotice,

@@ -1,13 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
 import {
   Alert,
+  Badge,
   Box,
   Button,
   Chip,
   CircularProgress,
   Divider,
   Grid,
+  InputAdornment,
   MenuItem,
   Paper,
   Stack,
@@ -18,17 +21,27 @@ import {
   Android as AndroidIcon,
   CheckCircle as VerifiedIcon,
   Download as DownloadIcon,
+  Lock as LockIcon,
   Logout as LogoutIcon,
   NotificationsActive as BellTestIcon,
   OpenInNew as OpenIcon,
   Save as SaveIcon,
+  Send as SendIcon,
+  SupportAgent as SupportIcon,
   UploadFile as UploadIcon,
 } from '@mui/icons-material';
 import type { DeliveryVehicleType } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
 import { useAppReleaseUpdater } from '../hooks/useAppReleaseUpdater';
-import { stopNativeOrderMonitor, stopOrderBellAlert, testOrderBellSound } from '../utils/orderAlertAudio';
+import {
+  checkAllNativePermissions,
+  requestNativeFullScreenIntentPermission,
+  stopNativeOrderMonitor,
+  stopOrderBellAlert,
+  testOrderBellSound,
+  type NativePermissionsReport,
+} from '../utils/orderAlertAudio';
 
 export default function ProfilePage() {
   const navigate = useNavigate();
@@ -36,6 +49,7 @@ export default function ProfilePage() {
   const updater = useAppReleaseUpdater();
 
   const [name, setName] = useState(partner?.name || '');
+  const [email, setEmail] = useState(partner?.email || '');
   const [vehicleType, setVehicleType] = useState<DeliveryVehicleType>(partner?.vehicleType || 'bike');
   const [vehicleNumber, setVehicleNumber] = useState(partner?.vehicleNumber || '');
   const [servicePincodes, setServicePincodes] = useState((partner?.servicePincodes || []).join(', '));
@@ -45,11 +59,88 @@ export default function ProfilePage() {
   const [ifscCode, setIfscCode] = useState(partner?.bankDetails?.ifscCode || '');
   const [upiId, setUpiId] = useState(partner?.bankDetails?.upiId || '');
   const [isSaving, setIsSaving] = useState(false);
+  const [isResubmittingKyc, setIsResubmittingKyc] = useState(false);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [permReport, setPermReport] = useState<NativePermissionsReport | null>(null);
 
-  const isBicycle = vehicleType === 'bicycle';
   const kycStatus = partner?.kycStatus || 'unverified';
+  const effectiveVehicleType = partner?.vehicleType || vehicleType;
+  const isBicycle = effectiveVehicleType === 'bicycle';
+
+  // Server-authoritative locks: any already-populated field stays read-only forever for riders
+  const isNameLocked = Boolean(partner?.name?.trim());
+  const isEmailLocked = Boolean(partner?.email?.trim());
+  const isVehicleTypeLocked = Boolean(partner?.vehicleType);
+  const isVehicleNumberLocked = Boolean(partner?.vehicleNumber?.trim());
+  const isLicenseNumberLocked =
+    Boolean(partner?.kycDocuments?.drivingLicenseNumber?.trim()) || kycStatus === 'verified';
+  const isServicePincodesLocked =
+    Array.isArray(partner?.servicePincodes) && partner.servicePincodes.length > 0;
+  const isBankHolderLocked = Boolean(partner?.bankDetails?.accountHolderName?.trim());
+  const isBankAccountLocked = Boolean(partner?.bankDetails?.accountNumber?.trim());
+  const isIfscLocked = Boolean(partner?.bankDetails?.ifscCode?.trim());
+  const isUpiLocked = Boolean(partner?.bankDetails?.upiId?.trim());
+
+  const hasAnyEditableField =
+    !isNameLocked ||
+    !isEmailLocked ||
+    !isVehicleTypeLocked ||
+    !isVehicleNumberLocked ||
+    !isLicenseNumberLocked ||
+    !isServicePincodesLocked ||
+    !isBankHolderLocked ||
+    !isBankAccountLocked ||
+    !isIfscLocked ||
+    !isUpiLocked;
+
+  // Keep locked fields synchronized with server updates without overwriting currently-empty unsaved typing
+  useEffect(() => {
+    if (!partner) return;
+    if (partner.name?.trim()) setName(partner.name);
+    if (partner.email?.trim()) setEmail(partner.email);
+    if (partner.vehicleType) setVehicleType(partner.vehicleType);
+    if (partner.vehicleNumber?.trim()) setVehicleNumber(partner.vehicleNumber);
+    if (Array.isArray(partner.servicePincodes) && partner.servicePincodes.length > 0) {
+      setServicePincodes(partner.servicePincodes.join(', '));
+    }
+    if (partner.kycDocuments?.drivingLicenseNumber?.trim()) {
+      setLicenseNumber(partner.kycDocuments.drivingLicenseNumber);
+    }
+    if (partner.bankDetails?.accountHolderName?.trim()) {
+      setAccountHolderName(partner.bankDetails.accountHolderName);
+    }
+    if (partner.bankDetails?.accountNumber?.trim()) {
+      setAccountNumber(partner.bankDetails.accountNumber);
+    }
+    if (partner.bankDetails?.ifscCode?.trim()) {
+      setIfscCode(partner.bankDetails.ifscCode);
+    }
+    if (partner.bankDetails?.upiId?.trim()) {
+      setUpiId(partner.bankDetails.upiId);
+    }
+  }, [partner]);
+
+  useEffect(() => {
+    if (!updater.isNative) return;
+    checkAllNativePermissions()
+      .then((res) => {
+        if (res) setPermReport(res);
+      })
+      .catch(() => undefined);
+  }, [updater.isNative]);
+
+  const { data: supportMeta } = useQuery<{ unreadCount: number; activeCount: number }>({
+    queryKey: ['delivery-support-summary'],
+    queryFn: async () => {
+      const resp = await api.get('/delivery/support');
+      return {
+        unreadCount: Number(resp.data?.data?.unreadCount || 0),
+        activeCount: Number(resp.data?.data?.activeCount || 0),
+      };
+    },
+    refetchInterval: 45_000,
+  });
 
   const requiredDocs = isBicycle
     ? [{ key: 'idProofUrl' as const, label: 'Government ID Proof (Aadhaar / PAN / Voter ID)' }]
@@ -61,25 +152,76 @@ export default function ProfilePage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSaving(true);
+    if (!hasAnyEditableField) return;
     setMessage(null);
-    try {
-      const resp = await api.patch('/delivery/me', {
-        name: name.trim(),
-        vehicleType,
-        vehicleNumber: vehicleNumber.trim().toUpperCase(),
-        servicePincodes,
-        kycDocuments: { drivingLicenseNumber: licenseNumber.trim() },
-        bankDetails: {
-          accountHolderName: accountHolderName.trim(),
-          accountNumber: accountNumber.trim(),
-          ifscCode: ifscCode.trim().toUpperCase(),
-          upiId: upiId.trim(),
-        },
+
+    const payload: Record<string, unknown> = {};
+    if (!isNameLocked && name.trim()) payload.name = name.trim();
+    if (!isEmailLocked && email.trim()) payload.email = email.trim().toLowerCase();
+    if (!isVehicleTypeLocked && vehicleType) payload.vehicleType = vehicleType;
+    if (!isVehicleNumberLocked && vehicleNumber.trim()) {
+      payload.vehicleNumber = vehicleNumber.trim().toUpperCase();
+    }
+    if (!isServicePincodesLocked && servicePincodes.trim()) {
+      payload.servicePincodes = servicePincodes.trim();
+    }
+    if (!isLicenseNumberLocked && licenseNumber.trim()) {
+      payload.kycDocuments = { drivingLicenseNumber: licenseNumber.trim().toUpperCase() };
+    }
+
+    const bankPayload: Record<string, string> = {};
+    if (!isBankHolderLocked && accountHolderName.trim()) {
+      bankPayload.accountHolderName = accountHolderName.trim();
+    }
+    if (!isBankAccountLocked && accountNumber.trim()) {
+      bankPayload.accountNumber = accountNumber.trim();
+    }
+    if (!isIfscLocked && ifscCode.trim()) {
+      bankPayload.ifscCode = ifscCode.trim().toUpperCase();
+    }
+    if (!isUpiLocked && upiId.trim()) {
+      bankPayload.upiId = upiId.trim();
+    }
+
+    const anyBankTyped = Boolean(
+      (!isBankHolderLocked && accountHolderName.trim()) ||
+        (!isBankAccountLocked && accountNumber.trim()) ||
+        (!isIfscLocked && ifscCode.trim()),
+    );
+    const completeBank =
+      (isBankHolderLocked || Boolean(accountHolderName.trim())) &&
+      (isBankAccountLocked || Boolean(accountNumber.trim())) &&
+      (isIfscLocked || Boolean(ifscCode.trim()));
+
+    if (anyBankTyped && !completeBank) {
+      setMessage({
+        type: 'error',
+        text: 'Enter Account Holder Name, Account Number, and IFSC Code together — fields lock permanently once saved.',
       });
+      return;
+    }
+
+    if (Object.keys(bankPayload).length > 0) {
+      payload.bankDetails = bankPayload;
+    }
+
+    if (Object.keys(payload).length === 0) {
+      setMessage({
+        type: 'error',
+        text: 'Enter at least one empty field above to save.',
+      });
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const resp = await api.patch('/delivery/me', payload);
       if (resp.data?.success && resp.data.data) {
         updatePartnerProfile(resp.data.data);
-        setMessage({ type: 'success', text: 'Partner profile & bank details saved.' });
+        setMessage({
+          type: 'success',
+          text: 'Empty details saved and locked permanently. Use Support Query if changes are needed later.',
+        });
       }
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
@@ -105,12 +247,45 @@ export default function ProfilePage() {
       });
       if (resp.data?.success && resp.data.data?.partner) {
         updatePartnerProfile(resp.data.data.partner);
-        setMessage({ type: 'success', text: 'KYC document uploaded successfully.' });
+        setMessage({
+          type: 'success',
+          text:
+            kycStatus === 'rejected'
+              ? 'Corrected document uploaded. Once all blurry docs are replaced, tap Resubmit KYC below.'
+              : 'KYC document uploaded and locked.',
+        });
       }
-    } catch {
-      setMessage({ type: 'error', text: 'Could not upload document.' });
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
+      setMessage({
+        type: 'error',
+        text: axiosErr.response?.data?.error?.message || 'Could not upload document.',
+      });
     } finally {
       setUploadingField(null);
+    }
+  };
+
+  const handleResubmitKyc = async () => {
+    setIsResubmittingKyc(true);
+    setMessage(null);
+    try {
+      const resp = await api.post('/delivery/me/resubmit-kyc');
+      if (resp.data?.success && resp.data.data) {
+        updatePartnerProfile(resp.data.data);
+        setMessage({
+          type: 'success',
+          text: 'Corrected KYC documents submitted for Admin review.',
+        });
+      }
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
+      setMessage({
+        type: 'error',
+        text: axiosErr.response?.data?.error?.message || 'Could not resubmit KYC.',
+      });
+    } finally {
+      setIsResubmittingKyc(false);
     }
   };
 
@@ -121,10 +296,25 @@ export default function ProfilePage() {
     navigate('/login');
   };
 
+  const lockEndAdornment = (locked: boolean) =>
+    locked
+      ? {
+          readOnly: true,
+          endAdornment: (
+            <InputAdornment position="end">
+              <LockIcon sx={{ fontSize: 16, color: '#64748B' }} />
+            </InputAdornment>
+          ),
+        }
+      : undefined;
+
+  const lockedFieldSx = (locked: boolean) =>
+    locked ? { '& .MuiInputBase-root': { bgcolor: '#F8FAFC', color: '#334155' } } : undefined;
+
   return (
     <Box>
       <Typography variant="h5" sx={{ mb: 0.5 }}>
-        Partner Profile & KYC
+        Partner Profile &amp; KYC
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
         Rider ID: <strong>{partner?.partnerId}</strong> • Mobile: <strong>{partner?.mobileNumber}</strong>
@@ -143,31 +333,35 @@ export default function ProfilePage() {
           p: 2.25,
           mb: 2.5,
           borderRadius: 3,
-          border: `1px solid ${kycStatus === 'verified' ? '#86EFAC' : '#FDE68A'}`,
-          bgcolor: kycStatus === 'verified' ? '#F0FDF4' : '#FFFBEB',
+          border: `1px solid ${kycStatus === 'verified' ? '#86EFAC' : kycStatus === 'rejected' ? '#FCA5A5' : '#FDE68A'}`,
+          bgcolor: kycStatus === 'verified' ? '#F0FDF4' : kycStatus === 'rejected' ? '#FEF2F2' : '#FFFBEB',
         }}
       >
         <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
           <Stack direction="row" spacing={1} alignItems="center">
-            <VerifiedIcon sx={{ color: kycStatus === 'verified' ? '#16A34A' : '#D97706' }} />
+            <VerifiedIcon
+              sx={{
+                color: kycStatus === 'verified' ? '#16A34A' : kycStatus === 'rejected' ? '#DC2626' : '#D97706',
+              }}
+            />
             <Box>
               <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
                 Verification Status: {kycStatus.replace('_', ' ').toUpperCase()}
               </Typography>
               <Typography variant="caption" color="text.secondary">
                 {kycStatus === 'verified'
-                  ? 'You are fully verified and eligible to go Online with live GPS.'
+                  ? 'You are fully verified. Profile and KYC documents are permanently locked.'
                   : kycStatus === 'submitted'
-                    ? 'All required KYC documents uploaded. Waiting for Admin verification.'
+                    ? 'All required KYC documents uploaded & locked. Waiting for Admin verification.'
                     : kycStatus === 'rejected'
-                      ? `Rejected: ${partner?.kycRejectionReason || 'Re-upload valid documents below.'}`
-                      : 'Upload all required KYC documents (and save License #) so Admin can verify your account.'}
+                      ? `Rejected: ${partner?.kycRejectionReason || 'Replace blurry/invalid documents below and resubmit.'}`
+                      : 'Upload all required KYC documents (and fill empty fields) so Admin can verify your account.'}
               </Typography>
             </Box>
           </Stack>
           <Chip
             size="small"
-            label={kycStatus === 'verified' ? 'FULLY VERIFIED' : kycStatus.toUpperCase()}
+            label={kycStatus === 'verified' ? 'VERIFIED & LOCKED' : kycStatus.toUpperCase()}
             color={kycStatus === 'verified' ? 'success' : kycStatus === 'rejected' ? 'error' : 'warning'}
             sx={{ fontWeight: 800 }}
           />
@@ -176,12 +370,50 @@ export default function ProfilePage() {
 
       <Paper elevation={0} sx={{ p: { xs: 2.25, sm: 3 }, border: '1px solid #E2E8F0', borderRadius: 3, mb: 2.5 }}>
         <Box component="form" onSubmit={handleSave}>
-          <Typography variant="subtitle1" sx={{ mb: 2 }}>
-            Vehicle & Service Zone
-          </Typography>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
+            <Box>
+              <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
+                Vehicle, Contact &amp; Service Zone
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Saved details are locked for rider safety. Only blank fields can be filled once.
+              </Typography>
+            </Box>
+            <Button
+              size="small"
+              variant="text"
+              startIcon={<SupportIcon />}
+              onClick={() => navigate('/support?category=profile_kyc_change')}
+              sx={{ fontWeight: 700 }}
+            >
+              Request Change
+            </Button>
+          </Stack>
           <Grid container spacing={2}>
             <Grid item xs={12} sm={6}>
-              <TextField fullWidth label="Full Name" value={name} onChange={(e) => setName(e.target.value)} />
+              <TextField
+                fullWidth
+                label="Full Name"
+                value={name}
+                disabled={isNameLocked}
+                onChange={(e) => setName(e.target.value)}
+                InputProps={lockEndAdornment(isNameLocked)}
+                sx={lockedFieldSx(isNameLocked)}
+              />
+            </Grid>
+            <Grid item xs={12} sm={6}>
+              <TextField
+                fullWidth
+                label="Email Address"
+                type="email"
+                placeholder="name@example.com"
+                value={email}
+                disabled={isEmailLocked}
+                helperText={!isEmailLocked ? 'Empty — enter carefully, locks permanently once saved' : undefined}
+                onChange={(e) => setEmail(e.target.value)}
+                InputProps={lockEndAdornment(isEmailLocked)}
+                sx={lockedFieldSx(isEmailLocked)}
+              />
             </Grid>
             <Grid item xs={12} sm={6}>
               <TextField
@@ -189,7 +421,9 @@ export default function ProfilePage() {
                 fullWidth
                 label="Vehicle Type"
                 value={vehicleType}
+                disabled={isVehicleTypeLocked}
                 onChange={(e) => setVehicleType(e.target.value as DeliveryVehicleType)}
+                sx={lockedFieldSx(isVehicleTypeLocked)}
               >
                 <MenuItem value="bike">Motorbike</MenuItem>
                 <MenuItem value="scooter">Scooter / EV</MenuItem>
@@ -203,31 +437,44 @@ export default function ProfilePage() {
                 fullWidth
                 label="Vehicle Number"
                 value={vehicleNumber}
+                disabled={isVehicleNumberLocked}
                 onChange={(e) => setVehicleNumber(e.target.value.toUpperCase())}
+                InputProps={lockEndAdornment(isVehicleNumberLocked)}
+                sx={lockedFieldSx(isVehicleNumberLocked)}
               />
             </Grid>
             <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
-                required={!isBicycle}
                 label="Driving License Number"
                 value={licenseNumber}
+                disabled={isLicenseNumberLocked}
+                helperText={!isLicenseNumberLocked ? 'Empty — enter carefully, locks permanently once saved' : undefined}
                 onChange={(e) => setLicenseNumber(e.target.value.toUpperCase())}
+                InputProps={lockEndAdornment(isLicenseNumberLocked)}
+                sx={lockedFieldSx(isLicenseNumberLocked)}
               />
             </Grid>
-            <Grid item xs={12}>
+            <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
                 label="Serviceable Pincodes"
                 value={servicePincodes}
+                disabled={isServicePincodesLocked}
+                helperText={!isServicePincodesLocked ? 'Comma separated pincodes — locks once saved' : undefined}
                 onChange={(e) => setServicePincodes(e.target.value)}
+                InputProps={lockEndAdornment(isServicePincodesLocked)}
+                sx={lockedFieldSx(isServicePincodesLocked)}
               />
             </Grid>
           </Grid>
 
           <Divider sx={{ my: 3 }} />
-          <Typography variant="subtitle1" sx={{ mb: 2 }}>
+          <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 0.5 }}>
             Payout Bank / UPI Details
+          </Typography>
+          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 2 }}>
+            Empty bank or UPI fields can be submitted once; once saved they are locked against tampering.
           </Typography>
           <Grid container spacing={2}>
             <Grid item xs={12} sm={6}>
@@ -235,7 +482,11 @@ export default function ProfilePage() {
                 fullWidth
                 label="Account Holder Name"
                 value={accountHolderName}
+                disabled={isBankHolderLocked}
+                helperText={!isBankHolderLocked ? 'Locks after save' : undefined}
                 onChange={(e) => setAccountHolderName(e.target.value)}
+                InputProps={lockEndAdornment(isBankHolderLocked)}
+                sx={lockedFieldSx(isBankHolderLocked)}
               />
             </Grid>
             <Grid item xs={12} sm={6}>
@@ -243,7 +494,11 @@ export default function ProfilePage() {
                 fullWidth
                 label="Bank Account Number"
                 value={accountNumber}
+                disabled={isBankAccountLocked}
+                helperText={!isBankAccountLocked ? 'Locks after save' : undefined}
                 onChange={(e) => setAccountNumber(e.target.value)}
+                InputProps={lockEndAdornment(isBankAccountLocked)}
+                sx={lockedFieldSx(isBankAccountLocked)}
               />
             </Grid>
             <Grid item xs={12} sm={6}>
@@ -251,7 +506,11 @@ export default function ProfilePage() {
                 fullWidth
                 label="IFSC Code"
                 value={ifscCode}
+                disabled={isIfscLocked}
+                helperText={!isIfscLocked ? 'Locks after save' : undefined}
                 onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
+                InputProps={lockEndAdornment(isIfscLocked)}
+                sx={lockedFieldSx(isIfscLocked)}
               />
             </Grid>
             <Grid item xs={12} sm={6}>
@@ -260,30 +519,78 @@ export default function ProfilePage() {
                 label="UPI ID"
                 placeholder="name@upi"
                 value={upiId}
+                disabled={isUpiLocked}
+                helperText={!isUpiLocked ? 'Empty — locks permanently after save' : undefined}
                 onChange={(e) => setUpiId(e.target.value)}
+                InputProps={lockEndAdornment(isUpiLocked)}
+                sx={lockedFieldSx(isUpiLocked)}
               />
             </Grid>
           </Grid>
 
-          <Button
-            type="submit"
-            variant="contained"
-            disabled={isSaving}
-            startIcon={isSaving ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
-            sx={{ mt: 3 }}
-          >
-            {isSaving ? 'Saving...' : 'Save Changes'}
-          </Button>
+          {hasAnyEditableField ? (
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={isSaving}
+              startIcon={isSaving ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
+              sx={{ mt: 3 }}
+            >
+              {isSaving ? 'Saving & Locking...' : 'Save Empty Details'}
+            </Button>
+          ) : (
+            <Alert
+              severity="info"
+              icon={<LockIcon fontSize="small" />}
+              sx={{ mt: 3, borderRadius: 2 }}
+              action={
+                <Button
+                  size="small"
+                  color="inherit"
+                  sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+                  onClick={() => navigate('/support?category=profile_kyc_change')}
+                >
+                  Raise Query
+                </Button>
+              }
+            >
+              All profile &amp; payout fields are locked. Raise a Support Query if any correction is required.
+            </Alert>
+          )}
         </Box>
       </Paper>
 
       <Paper elevation={0} sx={{ p: { xs: 2.25, sm: 3 }, border: '1px solid #E2E8F0', borderRadius: 3, mb: 2.5 }}>
-        <Typography variant="subtitle1" sx={{ mb: 2 }}>
-          KYC Document Uploads
-        </Typography>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
+          <Box>
+            <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
+              KYC Document Uploads
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {kycStatus === 'verified'
+                ? 'Documents are verified and permanently locked.'
+                : kycStatus === 'rejected'
+                  ? 'Replace any rejected documents below, then tap Resubmit KYC for Review.'
+                  : 'Uploaded documents lock automatically once saved.'}
+            </Typography>
+          </Box>
+          <Button
+            size="small"
+            variant="text"
+            startIcon={<SupportIcon />}
+            onClick={() => navigate('/support?category=profile_kyc_change')}
+            sx={{ fontWeight: 700 }}
+          >
+            Need Doc Update?
+          </Button>
+        </Stack>
+
         <Stack spacing={1.5}>
           {requiredDocs.map((doc) => {
             const url = partner?.kycDocuments?.[doc.key];
+            const isUploaded = Boolean(url);
+            const canUploadOrReplace = !isUploaded ? kycStatus !== 'verified' : kycStatus === 'rejected';
+
             return (
               <Stack
                 key={doc.key}
@@ -301,8 +608,16 @@ export default function ProfilePage() {
                   <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
                     <Chip
                       size="small"
-                      label={url ? 'Uploaded' : 'Required'}
-                      color={url ? 'success' : 'warning'}
+                      label={
+                        isUploaded
+                          ? kycStatus === 'verified'
+                            ? 'Verified'
+                            : kycStatus === 'rejected'
+                              ? 'Uploaded (Editable while Rejected)'
+                              : 'Uploaded'
+                          : 'Required'
+                      }
+                      color={isUploaded ? (kycStatus === 'rejected' ? 'warning' : 'success') : 'warning'}
                       sx={{ height: 20, fontSize: '0.68rem', fontWeight: 700 }}
                     />
                     {url && (
@@ -320,24 +635,91 @@ export default function ProfilePage() {
                     )}
                   </Stack>
                 </Box>
-                <Button
-                  component="label"
-                  size="small"
-                  variant="outlined"
-                  disabled={uploadingField === doc.key}
-                  startIcon={uploadingField === doc.key ? <CircularProgress size={14} /> : <UploadIcon />}
-                >
-                  {url ? 'Replace' : 'Upload'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => handleUploadDoc(doc.key, e.target.files?.[0])}
+
+                {canUploadOrReplace ? (
+                  <Button
+                    component="label"
+                    size="small"
+                    variant="outlined"
+                    disabled={uploadingField === doc.key}
+                    startIcon={uploadingField === doc.key ? <CircularProgress size={14} /> : <UploadIcon />}
+                  >
+                    {isUploaded ? 'Replace' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={(e) => handleUploadDoc(doc.key, e.target.files?.[0])}
+                    />
+                  </Button>
+                ) : (
+                  <Chip
+                    size="small"
+                    icon={<LockIcon sx={{ fontSize: '14px !important' }} />}
+                    label={kycStatus === 'verified' ? 'Verified & Locked' : 'Locked'}
+                    sx={{
+                      bgcolor: '#E2E8F0',
+                      color: '#334155',
+                      fontWeight: 700,
+                      fontSize: '0.72rem',
+                    }}
                   />
-                </Button>
+                )}
               </Stack>
             );
           })}
+        </Stack>
+
+        {kycStatus === 'rejected' && partner?.isKycComplete && (
+          <Button
+            fullWidth
+            variant="contained"
+            color="warning"
+            disabled={isResubmittingKyc}
+            startIcon={isResubmittingKyc ? <CircularProgress size={16} color="inherit" /> : <SendIcon />}
+            onClick={handleResubmitKyc}
+            sx={{ mt: 2, fontWeight: 800 }}
+          >
+            {isResubmittingKyc ? 'Resubmitting KYC...' : 'Resubmit Corrected KYC for Review'}
+          </Button>
+        )}
+      </Paper>
+
+      {/* Rider Help & Support Queries Card */}
+      <Paper elevation={0} sx={{ p: { xs: 2.25, sm: 3 }, border: '1px solid #E2E8F0', borderRadius: 3, mb: 2.5 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5}>
+          <Box>
+            <Stack direction="row" spacing={1} alignItems="center">
+              <SupportIcon sx={{ color: '#FF7900' }} />
+              <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
+                Help &amp; Support Queries
+              </Typography>
+              {(supportMeta?.unreadCount ?? 0) > 0 && (
+                <Chip
+                  size="small"
+                  color="error"
+                  label={`${supportMeta!.unreadCount} New Reply`}
+                  sx={{ height: 20, fontSize: '0.7rem', fontWeight: 800 }}
+                />
+              )}
+            </Stack>
+            <Typography variant="caption" color="text.secondary">
+              {supportMeta?.activeCount
+                ? `${supportMeta.activeCount} active ticket(s) — report order, payout, app, or KYC change issues.`
+                : 'Raise a ticket for order issues, COD/payout disputes, app bugs, or locked profile updates.'}
+            </Typography>
+          </Box>
+          <Badge color="error" badgeContent={supportMeta?.unreadCount || 0} invisible={!supportMeta?.unreadCount}>
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<SupportIcon />}
+              onClick={() => navigate('/support')}
+              sx={{ fontWeight: 700 }}
+            >
+              Open Support
+            </Button>
+          </Badge>
         </Stack>
       </Paper>
 
@@ -384,13 +766,13 @@ export default function ProfilePage() {
                 size="small"
                 variant={updater.hasNativeUpdate || updater.isOtaStagedReady ? 'contained' : 'outlined'}
                 color={
-                  updater.downloadState.status === 'ready' || updater.isOtaStagedReady
+                  (updater.hasNativeUpdate && updater.downloadState.status === 'ready') || updater.isOtaStagedReady
                     ? 'success'
                     : 'primary'
                 }
                 startIcon={<DownloadIcon />}
                 onClick={async () => {
-                  if (updater.downloadState.status === 'ready') {
+                  if (updater.hasNativeUpdate && updater.downloadState.status === 'ready') {
                     await updater.installDownloadedUpdate();
                   } else if (updater.isOtaStagedReady) {
                     await updater.applyStagedOtaNow();
@@ -418,9 +800,9 @@ export default function ProfilePage() {
                   }
                 }}
               >
-                {updater.downloadState.status === 'ready'
+                {updater.hasNativeUpdate && updater.downloadState.status === 'ready'
                   ? 'Install Update'
-                  : updater.downloadState.status === 'downloading'
+                  : updater.hasNativeUpdate && updater.downloadState.status === 'downloading'
                     ? `Downloading ${updater.downloadState.percent}%`
                     : updater.isOtaStagedReady
                       ? 'Apply Quick Update'
@@ -441,6 +823,35 @@ export default function ProfilePage() {
             </Button>
           )}
         </Stack>
+
+        {updater.isNative && permReport?.fullScreenIntent === 'denied' && permReport.overlay === 'granted' && (
+          <Alert
+            severity="info"
+            sx={{ mt: 2, borderRadius: 2 }}
+            action={
+              <Button
+                size="small"
+                color="inherit"
+                sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+                onClick={() => {
+                  requestNativeFullScreenIntentPermission().then(() => {
+                    window.setTimeout(() => {
+                      checkAllNativePermissions()
+                        .then((r) => {
+                          if (r) setPermReport(r);
+                        })
+                        .catch(() => undefined);
+                    }, 700);
+                  });
+                }}
+              >
+                Enable (Optional)
+              </Button>
+            }
+          >
+            Lockscreen Overlay is active. Full-Screen Intent is optional for extra Android 14+ lockscreen wake-up.
+          </Alert>
+        )}
       </Paper>
 
       <Button

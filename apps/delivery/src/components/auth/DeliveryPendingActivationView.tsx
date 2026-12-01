@@ -144,6 +144,13 @@ export default function DeliveryPendingActivationView() {
             <Button
               fullWidth
               variant="outlined"
+              onClick={() => navigate('/support')}
+            >
+              Need Help? Raise Support Query
+            </Button>
+            <Button
+              fullWidth
+              variant="outlined"
               color="secondary"
               onClick={handleLogout}
               startIcon={<LogoutIcon />}

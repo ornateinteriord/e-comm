@@ -72,7 +72,7 @@ function parseServicePincodes(raw: string[] | string | undefined, fallbackPincod
   return Array.from(new Set(cleaned));
 }
 
-async function uploadImageWithFallback(
+export async function uploadImageWithFallback(
   file: Express.Multer.File,
   folder: string,
 ): Promise<{ url: string; fileId: string }> {
@@ -429,30 +429,175 @@ export async function updateDeliveryPartnerMe(req: Request, res: Response): Prom
       bankDetails,
     } = req.body || {};
 
-    if (name) partner.name = String(name).trim();
-    if (email) partner.email = String(email).trim().toLowerCase();
-    if (vehicleType && VEHICLE_TYPES.includes(vehicleType)) partner.vehicleType = vehicleType;
-    if (vehicleNumber) partner.vehicleNumber = String(vehicleNumber).trim().toUpperCase();
-    if (city) partner.city = String(city).trim();
-    if (state) partner.state = String(state).trim();
-    if (pincode) partner.pincode = String(pincode).trim();
+    const lockedAttempts: string[] = [];
+    const checkImmutableString = (
+      fieldLabel: string,
+      existingVal: string | undefined,
+      incomingVal: unknown,
+      normalize: (s: string) => string = (s) => s.trim(),
+    ): string | undefined => {
+      if (incomingVal === undefined || incomingVal === null) return undefined;
+      const incomingStr = normalize(String(incomingVal));
+      if (!incomingStr) return undefined;
+      const currentStr = normalize(String(existingVal || ''));
+      if (currentStr) {
+        if (currentStr !== incomingStr) {
+          lockedAttempts.push(fieldLabel);
+        }
+        return undefined;
+      }
+      return incomingStr;
+    };
+
+    const nextName = checkImmutableString('Full Name', partner.name, name);
+    const nextEmail = checkImmutableString('Email Address', partner.email, email, (s) =>
+      s.trim().toLowerCase(),
+    );
+    const nextVehicleType = checkImmutableString(
+      'Vehicle Type',
+      partner.vehicleType,
+      vehicleType && VEHICLE_TYPES.includes(vehicleType) ? vehicleType : undefined,
+    );
+    const nextVehicleNumber = checkImmutableString(
+      'Vehicle Number',
+      partner.vehicleNumber,
+      vehicleNumber,
+      (s) => s.trim().toUpperCase(),
+    );
+    const nextCity = checkImmutableString('City', partner.city, city);
+    const nextState = checkImmutableString('State', partner.state, state);
+    const nextPincode = checkImmutableString('Home Pincode', partner.pincode, pincode);
+
+    let nextServicePincodes: string[] | undefined;
     if (servicePincodes !== undefined) {
-      partner.servicePincodes = parseServicePincodes(servicePincodes, partner.pincode);
+      const parsed = parseServicePincodes(servicePincodes, partner.pincode);
+      const existingPincodes = Array.isArray(partner.servicePincodes) ? partner.servicePincodes : [];
+      if (existingPincodes.length > 0) {
+        const currentSorted = [...existingPincodes].sort().join(',');
+        const incomingSorted = [...parsed].sort().join(',');
+        if (currentSorted !== incomingSorted) {
+          lockedAttempts.push('Service Pincodes');
+        }
+      } else if (parsed.length > 0) {
+        nextServicePincodes = parsed;
+      }
     }
+
+    const nextDlNumber =
+      kycDocuments && typeof kycDocuments === 'object'
+        ? checkImmutableString(
+            'Driving License Number',
+            partner.kycDocuments?.drivingLicenseNumber,
+            kycDocuments.drivingLicenseNumber,
+            (s) => s.trim().toUpperCase(),
+          )
+        : undefined;
+
+    if (nextDlNumber && partner.kycStatus === 'verified') {
+      lockedAttempts.push('Driving License Number');
+    }
+
+    // Disallow arbitrary URL overwrite via JSON PATCH; documents go through POST /delivery/me/documents
     if (kycDocuments && typeof kycDocuments === 'object') {
+      for (const docField of KYC_FIELDS) {
+        const incomingDoc = kycDocuments[docField];
+        if (incomingDoc !== undefined) {
+          const existingDoc = String(partner.kycDocuments?.[docField] || '').trim();
+          const incomingStr = String(incomingDoc || '').trim();
+          if (existingDoc !== incomingStr) {
+            lockedAttempts.push(docField);
+          }
+        }
+      }
+    }
+
+    const nextBankHolder =
+      bankDetails && typeof bankDetails === 'object'
+        ? checkImmutableString(
+            'Account Holder Name',
+            partner.bankDetails?.accountHolderName,
+            bankDetails.accountHolderName,
+          )
+        : undefined;
+    const nextBankAccount =
+      bankDetails && typeof bankDetails === 'object'
+        ? checkImmutableString(
+            'Bank Account Number',
+            partner.bankDetails?.accountNumber,
+            bankDetails.accountNumber,
+            (s) => s.replace(/\s+/g, ''),
+          )
+        : undefined;
+    const nextBankIfsc =
+      bankDetails && typeof bankDetails === 'object'
+        ? checkImmutableString('IFSC Code', partner.bankDetails?.ifscCode, bankDetails.ifscCode, (s) =>
+            s.trim().toUpperCase(),
+          )
+        : undefined;
+    const nextUpiId =
+      bankDetails && typeof bankDetails === 'object'
+        ? checkImmutableString('UPI ID', partner.bankDetails?.upiId, bankDetails.upiId, (s) =>
+            s.trim().toLowerCase(),
+          )
+        : undefined;
+
+    if (lockedAttempts.length > 0) {
+      const uniqueLocked = Array.from(new Set(lockedAttempts));
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'FIELD_LOCKED',
+          fields: uniqueLocked,
+          message: `Locked field(s) cannot be edited once saved: ${uniqueLocked.join(', ')}. Raise a Support Query to request changes.`,
+        },
+      });
+      return;
+    }
+
+    // Prevent saving a half-filled bank account (all 3 bank account fields must be present together)
+    const resultingHolder = nextBankHolder ?? String(partner.bankDetails?.accountHolderName || '').trim();
+    const resultingAccount = nextBankAccount ?? String(partner.bankDetails?.accountNumber || '').trim();
+    const resultingIfsc = nextBankIfsc ?? String(partner.bankDetails?.ifscCode || '').trim();
+    const anyBankAccountStarted = Boolean(resultingHolder || resultingAccount || resultingIfsc);
+    if (anyBankAccountStarted && (!resultingHolder || !resultingAccount || !resultingIfsc)) {
+      res.status(422).json({
+        success: false,
+        error: {
+          code: 'INCOMPLETE_BANK_DETAILS',
+          message:
+            'Enter Account Holder Name, Account Number, and IFSC Code together before saving (fields lock permanently once saved).',
+        },
+      });
+      return;
+    }
+
+    if (nextName) partner.name = nextName;
+    if (nextEmail) partner.email = nextEmail;
+    if (nextVehicleType) partner.vehicleType = nextVehicleType as typeof partner.vehicleType;
+    if (nextVehicleNumber) partner.vehicleNumber = nextVehicleNumber;
+    if (nextCity) partner.city = nextCity;
+    if (nextState) partner.state = nextState;
+    if (nextPincode) partner.pincode = nextPincode;
+    if (nextServicePincodes) partner.servicePincodes = nextServicePincodes;
+
+    if (nextDlNumber) {
       partner.kycDocuments = {
         ...partner.kycDocuments,
-        ...kycDocuments,
+        drivingLicenseNumber: nextDlNumber,
       };
-      if (isPartnerKycComplete(partner) && partner.kycStatus !== 'verified') {
+      if (isPartnerKycComplete(partner) && partner.kycStatus === 'unverified') {
         partner.kycStatus = 'submitted';
         partner.kycRejectionReason = undefined;
       }
     }
-    if (bankDetails && typeof bankDetails === 'object') {
+
+    if (nextBankHolder || nextBankAccount || nextBankIfsc || nextUpiId) {
       partner.bankDetails = {
         ...partner.bankDetails,
-        ...bankDetails,
+        ...(nextBankHolder ? { accountHolderName: nextBankHolder } : {}),
+        ...(nextBankAccount ? { accountNumber: nextBankAccount } : {}),
+        ...(nextBankIfsc ? { ifscCode: nextBankIfsc } : {}),
+        ...(nextUpiId ? { upiId: nextUpiId } : {}),
       };
     }
 
@@ -469,6 +614,7 @@ export async function updateDeliveryPartnerMe(req: Request, res: Response): Prom
 /**
  * POST /api/v1/delivery/me/documents
  * Upload KYC or profile document for the authenticated delivery partner.
+ * Already-uploaded documents cannot be replaced unless KYC was explicitly rejected by Admin.
  */
 export async function uploadDeliveryPartnerDocument(req: Request, res: Response): Promise<void> {
   try {
@@ -489,6 +635,40 @@ export async function uploadDeliveryPartnerDocument(req: Request, res: Response)
       return;
     }
 
+    const partner = await DeliveryPartner.findById(req.user.userId);
+    if (!partner) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Delivery partner not found.' },
+      });
+      return;
+    }
+
+    if (partner.kycStatus === 'verified') {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'KYC_VERIFIED_LOCKED',
+          message:
+            'Your KYC is already verified. Documents cannot be replaced — raise a Support Query if a document update is required.',
+        },
+      });
+      return;
+    }
+
+    const existingDocUrl = String(partner.kycDocuments?.[docType] || '').trim();
+    if (existingDocUrl && partner.kycStatus !== 'rejected') {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'KYC_DOCUMENT_LOCKED',
+          message:
+            'This document is already uploaded and locked. Raise a Support Query if you need an Admin to replace it.',
+        },
+      });
+      return;
+    }
+
     const files = (req as unknown as { files?: Express.Multer.File[] }).files;
     const file = req.file || (Array.isArray(files) ? files[0] : undefined);
     if (!file) {
@@ -500,30 +680,20 @@ export async function uploadDeliveryPartnerDocument(req: Request, res: Response)
     }
 
     const uploaded = await uploadImageWithFallback(file, '/ornate/delivery-kyc');
-    const partner = await DeliveryPartner.findByIdAndUpdate(
-      req.user.userId,
-      {
-        $set: {
-          [`kycDocuments.${docType}`]: uploaded.url,
-          lastActiveAt: new Date(),
-        },
-      },
-      { new: true },
-    );
+    partner.kycDocuments = {
+      ...partner.kycDocuments,
+      [docType]: uploaded.url,
+    };
+    partner.lastActiveAt = new Date();
 
-    if (!partner) {
-      res.status(404).json({
-        success: false,
-        error: { code: 'NOT_FOUND', message: 'Delivery partner not found.' },
-      });
-      return;
-    }
-
-    if (isPartnerKycComplete(partner) && partner.kycStatus !== 'verified') {
+    // Only auto-submit when moving from initial unverified onboarding.
+    // While 'rejected', stay 'rejected' until all corrected docs are uploaded and rider taps Resubmit KYC.
+    if (partner.kycStatus === 'unverified' && isPartnerKycComplete(partner)) {
       partner.kycStatus = 'submitted';
       partner.kycRejectionReason = undefined;
-      await partner.save();
     }
+
+    await partner.save();
 
     res.json({
       success: true,
@@ -537,6 +707,61 @@ export async function uploadDeliveryPartnerDocument(req: Request, res: Response)
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Document upload failed.';
     res.status(500).json({ success: false, error: { code: 'UPLOAD_FAILED', message } });
+  }
+}
+
+/**
+ * POST /api/v1/delivery/me/resubmit-kyc
+ * Transitions KYC from 'rejected' (or complete 'unverified') -> 'submitted' once corrected docs are uploaded.
+ */
+export async function resubmitDeliveryPartnerKyc(req: Request, res: Response): Promise<void> {
+  try {
+    if (req.user?.role !== 'delivery_partner') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Delivery partner access required.' },
+      });
+      return;
+    }
+
+    const partner = await DeliveryPartner.findById(req.user.userId);
+    if (!partner) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Delivery partner not found.' },
+      });
+      return;
+    }
+
+    if (partner.kycStatus === 'verified') {
+      res.json({ success: true, data: partner.toJSON(), message: 'KYC is already verified.' });
+      return;
+    }
+
+    if (!isPartnerKycComplete(partner)) {
+      res.status(422).json({
+        success: false,
+        error: {
+          code: 'KYC_INCOMPLETE',
+          message: 'Please upload Driving License, Vehicle RC, and Government ID first.',
+        },
+      });
+      return;
+    }
+
+    partner.kycStatus = 'submitted';
+    partner.kycRejectionReason = undefined;
+    partner.lastActiveAt = new Date();
+    await partner.save();
+
+    res.json({
+      success: true,
+      data: partner.toJSON(),
+      message: 'KYC documents resubmitted for admin review.',
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to resubmit KYC.';
+    res.status(500).json({ success: false, error: { code: 'UPDATE_FAILED', message } });
   }
 }
 
@@ -974,6 +1199,132 @@ export async function adminUpdateDeliveryPartnerKyc(req: Request, res: Response)
     res.json({ success: true, data: partner.toJSON() });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to update KYC status.';
+    res.status(500).json({ success: false, error: { code: 'UPDATE_FAILED', message } });
+  }
+}
+
+/**
+ * PATCH /api/v1/admin/delivery-partners/:id
+ * Admin override to update locked profile details, bank info, or clear/unlock KYC docs.
+ */
+export async function adminUpdateDeliveryPartnerDetails(req: Request, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+    const partner = await DeliveryPartner.findById(id);
+    if (!partner) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Delivery partner not found.' },
+      });
+      return;
+    }
+
+    const {
+      name,
+      email,
+      mobileNumber,
+      vehicleType,
+      vehicleNumber,
+      city,
+      state,
+      pincode,
+      servicePincodes,
+      drivingLicenseNumber,
+      bankDetails,
+      clearKycDocuments,
+      kycStatus,
+      kycRejectionReason,
+    } = req.body || {};
+
+    if (typeof name === 'string' && name.trim()) partner.name = name.trim();
+    if (typeof email === 'string') partner.email = email.trim().toLowerCase();
+    if (typeof mobileNumber === 'string' && mobileNumber.trim()) {
+      const normalizedMobile = normalizeTenDigitMobile(mobileNumber);
+      if (normalizedMobile.length < 10) {
+        res.status(422).json({
+          success: false,
+          error: { code: 'INVALID_MOBILE', message: 'Valid 10-digit mobile number is required.' },
+        });
+        return;
+      }
+      partner.mobileNumber = normalizedMobile;
+    }
+    if (vehicleType && VEHICLE_TYPES.includes(vehicleType)) {
+      partner.vehicleType = vehicleType;
+    }
+    if (typeof vehicleNumber === 'string' && vehicleNumber.trim()) {
+      partner.vehicleNumber = vehicleNumber.trim().toUpperCase();
+    }
+    if (typeof city === 'string' && city.trim()) partner.city = city.trim();
+    if (typeof state === 'string' && state.trim()) partner.state = state.trim();
+    if (typeof pincode === 'string' && pincode.trim()) partner.pincode = pincode.trim();
+    if (servicePincodes !== undefined) {
+      partner.servicePincodes = parseServicePincodes(servicePincodes, partner.pincode);
+    }
+
+    if (drivingLicenseNumber !== undefined) {
+      partner.kycDocuments = {
+        ...partner.kycDocuments,
+        drivingLicenseNumber: String(drivingLicenseNumber || '').trim().toUpperCase(),
+      };
+    }
+
+    if (Array.isArray(clearKycDocuments) && clearKycDocuments.length > 0) {
+      const nextDocs = { ...(partner.kycDocuments || {}) };
+      for (const field of clearKycDocuments) {
+        if (KYC_FIELDS.includes(field as (typeof KYC_FIELDS)[number])) {
+          delete nextDocs[field as (typeof KYC_FIELDS)[number]];
+        }
+      }
+      partner.kycDocuments = nextDocs;
+      if (!kycStatus && partner.kycStatus === 'verified') {
+        partner.kycStatus = 'rejected';
+        partner.kycVerifiedAt = undefined;
+        partner.availabilityStatus = 'offline';
+        partner.kycRejectionReason =
+          String(kycRejectionReason || '').trim() || 'Document unlocked by admin for re-upload.';
+      }
+    }
+
+    if (bankDetails && typeof bankDetails === 'object') {
+      partner.bankDetails = {
+        ...partner.bankDetails,
+        ...(bankDetails.accountHolderName !== undefined
+          ? { accountHolderName: String(bankDetails.accountHolderName || '').trim() }
+          : {}),
+        ...(bankDetails.accountNumber !== undefined
+          ? { accountNumber: String(bankDetails.accountNumber || '').replace(/\s+/g, '') }
+          : {}),
+        ...(bankDetails.ifscCode !== undefined
+          ? { ifscCode: String(bankDetails.ifscCode || '').trim().toUpperCase() }
+          : {}),
+        ...(bankDetails.upiId !== undefined
+          ? { upiId: String(bankDetails.upiId || '').trim().toLowerCase() }
+          : {}),
+      };
+    }
+
+    if (kycStatus && ['unverified', 'submitted', 'verified', 'rejected'].includes(kycStatus)) {
+      partner.kycStatus = kycStatus;
+      if (kycStatus === 'verified') {
+        partner.kycVerifiedAt = new Date();
+        partner.kycRejectionReason = undefined;
+      } else {
+        partner.kycVerifiedAt = undefined;
+        partner.availabilityStatus = 'offline';
+        partner.kycRejectionReason =
+          kycStatus === 'rejected' ? String(kycRejectionReason || '').trim() : undefined;
+      }
+    }
+
+    await partner.save();
+    res.json({
+      success: true,
+      data: partner.toJSON(),
+      message: 'Partner profile updated by admin.',
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to update partner details.';
     res.status(500).json({ success: false, error: { code: 'UPDATE_FAILED', message } });
   }
 }

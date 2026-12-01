@@ -936,3 +936,84 @@ export interface DeliveryEarningsSummary {
     createdAt: string;
   }>;
 }
+
+// ---- Rider Support / Query System ----
+export type RiderSupportCategory =
+  | 'order_delivery'
+  | 'payout_cod'
+  | 'profile_kyc_change'
+  | 'app_technical'
+  | 'safety_incident'
+  | 'general';
+
+export type RiderSupportPriority = 'low' | 'normal' | 'high' | 'urgent';
+
+export type RiderSupportStatus =
+  | 'open'
+  | 'in_progress'
+  | 'waiting_on_rider'
+  | 'resolved'
+  | 'closed';
+
+export interface RiderSupportAttachment {
+  url: string;
+  fileId?: string;
+  name?: string;
+}
+
+export interface RiderSupportMessage {
+  id?: string;
+  _id?: string;
+  senderRole: 'rider' | 'admin' | 'system';
+  senderId?: string;
+  senderName: string;
+  message: string;
+  attachments?: RiderSupportAttachment[];
+  createdAt: string;
+}
+
+export interface RiderSupportFieldChange {
+  fieldGroup?: string;
+  currentValue?: string;
+  requestedValue?: string;
+}
+
+export interface RiderSupportTicket {
+  id: string;
+  ticketNumber: string;
+  partnerId: string;
+  partnerCode: string;
+  partnerName: string;
+  partnerMobile: string;
+  category: RiderSupportCategory;
+  priority: RiderSupportPriority;
+  status: RiderSupportStatus;
+  subject: string;
+  relatedOrderNumber?: string;
+  relatedAssignmentId?: string;
+  requestedFieldChange?: RiderSupportFieldChange;
+  messages: RiderSupportMessage[];
+  lastMessagePreview?: string;
+  lastMessageBy?: 'rider' | 'admin' | 'system';
+  lastMessageAt: string;
+  assignedAdminId?: string;
+  assignedAdminName?: string;
+  resolutionNote?: string;
+  resolvedAt?: string;
+  closedAt?: string;
+  hasUnreadAdminReply: boolean;
+  hasUnreadRiderMessage: boolean;
+  createdAt: string;
+  updatedAt: string;
+  partnerSnapshot?: DeliveryPartnerProfile | null;
+}
+
+export interface RiderSupportCounts {
+  total: number;
+  open: number;
+  in_progress: number;
+  waiting_on_rider: number;
+  resolved: number;
+  closed: number;
+  unread: number;
+}

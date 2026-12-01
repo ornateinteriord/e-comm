@@ -7,6 +7,7 @@ import {
   Alert,
   AppBar,
   Avatar,
+  Badge,
   BottomNavigation,
   BottomNavigationAction,
   Box,
@@ -19,6 +20,7 @@ import {
   DialogTitle,
   Divider,
   Drawer,
+  IconButton,
   List,
   ListItem,
   ListItemButton,
@@ -43,6 +45,7 @@ import {
   Inventory2 as OrdersIcon,
   Logout as LogoutIcon,
   Person as ProfileIcon,
+  SupportAgent as SupportIcon,
   SystemUpdateAlt as UpdateIcon,
   VerifiedUser as KycIcon,
   WifiOff as OfflineIcon,
@@ -60,6 +63,7 @@ import {
   checkAllNativePermissions,
   consumePendingNativeLaunchRoute,
   isAllNativePermissionsGranted,
+  openDeviceLocationSettings,
   requestOrderAlertPermission,
   resolveNextPendingAlert,
   startNativeOrderMonitor,
@@ -147,6 +151,32 @@ export default function DeliveryLayout() {
 
   const primaryActiveAssignment = activeAssignments?.[0];
   const geo = useGeolocationSync(primaryActiveAssignment?.id || null);
+
+  const { data: supportSummary } = useQuery<{ unreadCount: number; activeCount: number }>({
+    queryKey: ['delivery-support-summary'],
+    queryFn: async () => {
+      const resp = await api.get('/delivery/support');
+      return {
+        unreadCount: Number(resp.data?.data?.unreadCount || 0),
+        activeCount: Number(resp.data?.data?.activeCount || 0),
+      };
+    },
+    enabled: isAuthenticated,
+    refetchInterval: 45_000,
+  });
+
+  const handleEnableGps = useCallback(async () => {
+    geo.pingNow();
+    if (isNative) {
+      const report = await checkAllNativePermissions().catch(() => null);
+      if (report) {
+        setPermissionsReport(report);
+        if (!report.gpsEnabled) {
+          await openDeviceLocationSettings();
+        }
+      }
+    }
+  }, [geo, isNative]);
 
   const isKycVerified = partner?.kycStatus === 'verified';
   const isFullyVerified =
@@ -337,14 +367,11 @@ export default function DeliveryLayout() {
     navigate('/login');
   };
 
-  const activeNavIndex = Math.max(
-    0,
-    NAV_ITEMS.findIndex((item) =>
-      item.path === '/'
-        ? location.pathname === '/'
-        : location.pathname.startsWith(item.path) ||
-          (item.path === '/active' && location.pathname.startsWith('/deliveries/')),
-    ),
+  const activeNavIndex = NAV_ITEMS.findIndex((item) =>
+    item.path === '/'
+      ? location.pathname === '/'
+      : location.pathname.startsWith(item.path) ||
+        (item.path === '/active' && location.pathname.startsWith('/deliveries/')),
   );
 
   const drawerContent = (
@@ -421,6 +448,42 @@ export default function DeliveryLayout() {
             </ListItem>
           );
         })}
+
+        {/* Rider Support & Queries Link */}
+        <ListItem disablePadding sx={{ mb: 0.75 }}>
+          <ListItemButton
+            component={RouterLink}
+            to="/support"
+            sx={{
+              borderRadius: 2,
+              py: 1.25,
+              bgcolor: location.pathname.startsWith('/support') ? '#FF7900' : 'transparent',
+              color: location.pathname.startsWith('/support') ? '#FFFFFF' : '#CBD5E1',
+              '&:hover': {
+                bgcolor: location.pathname.startsWith('/support') ? '#E85D04' : 'rgba(255,255,255,0.08)',
+                color: '#FFFFFF',
+              },
+            }}
+          >
+            <ListItemIcon
+              sx={{
+                color: location.pathname.startsWith('/support') ? '#FFFFFF' : '#94A3B8',
+                minWidth: 38,
+              }}
+            >
+              <Badge color="error" badgeContent={supportSummary?.unreadCount || 0} invisible={!supportSummary?.unreadCount}>
+                <SupportIcon />
+              </Badge>
+            </ListItemIcon>
+            <ListItemText
+              primary="Support & Queries"
+              primaryTypographyProps={{
+                fontWeight: location.pathname.startsWith('/support') ? 800 : 600,
+                fontSize: '0.9rem',
+              }}
+            />
+          </ListItemButton>
+        </ListItem>
       </List>
 
       <Divider sx={{ borderColor: '#1E293B' }} />
@@ -517,7 +580,7 @@ export default function DeliveryLayout() {
                         ? 'GPS Live'
                         : 'GPS Off'
                   }
-                  onClick={() => geo.pingNow()}
+                  onClick={handleEnableGps}
                   sx={{
                     fontWeight: 700,
                     fontSize: '0.7rem',
@@ -529,8 +592,29 @@ export default function DeliveryLayout() {
               </Tooltip>
             </Stack>
 
-            {/* Duty Toggle — locked unless KYC verified AND GPS is live */}
+            {/* Support Shortcut + Duty Toggle — locked unless KYC verified AND GPS is live */}
             <Stack direction="row" alignItems="center" spacing={1}>
+              <Tooltip title="Rider Support & Queries">
+                <IconButton
+                  size="small"
+                  onClick={() => navigate('/support')}
+                  aria-label="Rider Support"
+                  sx={{
+                    border: '1px solid #E2E8F0',
+                    bgcolor: location.pathname.startsWith('/support') ? '#FFF7ED' : '#F8FAFC',
+                    color: location.pathname.startsWith('/support') ? '#FF7900' : '#475569',
+                  }}
+                >
+                  <Badge
+                    color="error"
+                    badgeContent={supportSummary?.unreadCount || 0}
+                    invisible={!supportSummary?.unreadCount}
+                  >
+                    <SupportIcon fontSize="small" />
+                  </Badge>
+                </IconButton>
+              </Tooltip>
+
               <Tooltip title={toggleDisabledReason || (isOnDuty ? 'Switch Offline' : 'Go Online')}>
                 <Box
                   sx={{
@@ -653,7 +737,7 @@ export default function DeliveryLayout() {
                 size="small"
                 variant="contained"
                 color="error"
-                onClick={() => geo.pingNow()}
+                onClick={handleEnableGps}
                 sx={{ whiteSpace: 'nowrap' }}
               >
                 Enable GPS

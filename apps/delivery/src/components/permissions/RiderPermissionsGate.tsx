@@ -151,8 +151,13 @@ export default function RiderPermissionsGate({
           {
             key: 'fullscreen_intent',
             title: 'Full-Screen Lockscreen Alerts',
-            description: 'Required on Android 14+ to wake and open order bell screen while phone is locked.',
-            granted: report.fullScreenIntent === 'granted',
+            description:
+              report.fullScreenIntent === 'granted'
+                ? 'Allows full-screen order bell alerts while phone is locked.'
+                : report.overlay === 'granted'
+                  ? 'Optional — Display Over Other Apps is active and handles lockscreen popups across updates.'
+                  : 'Required on Android 14+ (or enable Overlay above) to wake and open order bell screen while phone is locked.',
+            granted: report.fullScreenIntent === 'granted' || report.overlay === 'granted',
             icon: <NotificationIcon fontSize="small" />,
             actionLabel: 'Allow',
             onAction: handleFullScreenIntent,

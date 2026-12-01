@@ -301,12 +301,14 @@ const serviceRoutes: Array<{ path: string; target: string }> = [
   { path: '/api/v1/admin/stores', target: authTarget },
   { path: '/api/v1/admin/delivery-partners', target: authTarget },
   { path: '/api/v1/admin/delivery-app-release', target: authTarget },
+  { path: '/api/v1/admin/delivery-support', target: authTarget },
 
-  // Delivery Partner Auth, Profile, KYC, APK Release & POD Uploads (auth-service)
+  // Delivery Partner Auth, Profile, KYC, Support, APK Release & POD Uploads (auth-service)
   { path: '/api/v1/delivery/register', target: authTarget },
   { path: '/api/v1/delivery/login', target: authTarget },
   { path: '/api/v1/delivery/refresh', target: authTarget },
   { path: '/api/v1/delivery/me', target: authTarget },
+  { path: '/api/v1/delivery/support', target: authTarget },
   { path: '/api/v1/delivery/upload-pod', target: authTarget },
   { path: '/api/v1/delivery/app-release', target: authTarget },
   { path: '/api/v1/delivery/app-download', target: authTarget },

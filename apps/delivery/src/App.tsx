@@ -16,6 +16,8 @@ import ActiveDeliveryPage from './pages/ActiveDeliveryPage';
 import IncomingOrderPage from './pages/IncomingOrderPage';
 import EarningsPage from './pages/EarningsPage';
 import ProfilePage from './pages/ProfilePage';
+import SupportPage from './pages/SupportPage';
+import SupportTicketDetailPage from './pages/SupportTicketDetailPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -78,6 +80,8 @@ export default function App() {
               <Route path="deliveries/:id" element={<ActiveDeliveryPage />} />
               <Route path="earnings" element={<EarningsPage />} />
               <Route path="profile" element={<ProfilePage />} />
+              <Route path="support" element={<SupportPage />} />
+              <Route path="support/:id" element={<SupportTicketDetailPage />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

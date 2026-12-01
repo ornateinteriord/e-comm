@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   Alert,
   Box,
@@ -10,6 +11,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   FormControlLabel,
   Grid,
   IconButton,
@@ -38,6 +40,7 @@ import {
   CheckCircle as ActiveIcon,
   CurrencyRupee as SettleIcon,
   Delete as DeleteIcon,
+  Edit as EditIcon,
   HourglassTop as PendingIcon,
   Map as MapViewIcon,
   OpenInNew as OpenIcon,
@@ -51,9 +54,10 @@ import type { DeliveryAppReleaseInfo, DeliveryPartnerProfile, DeliveryVehicleTyp
 import api from '../api/client';
 
 export default function DeliveryPartnersPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [partners, setPartners] = useState<DeliveryPartnerProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => searchParams.get('partnerId') || '');
   const [statusFilter, setStatusFilter] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'map'>('table');
   const [toast, setToast] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
@@ -83,6 +87,28 @@ export default function DeliveryPartnersPage() {
   const [kycPartner, setKycPartner] = useState<DeliveryPartnerProfile | null>(null);
   const [kycRejectReason, setKycRejectReason] = useState('');
   const [isUpdatingKyc, setIsUpdatingKyc] = useState(false);
+
+  // Admin Edit Locked Profile & KYC Override Dialog
+  const [editPartner, setEditPartner] = useState<DeliveryPartnerProfile | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    mobileNumber: '',
+    email: '',
+    vehicleType: 'bike' as DeliveryVehicleType,
+    vehicleNumber: '',
+    city: '',
+    state: '',
+    pincode: '',
+    servicePincodes: '',
+    drivingLicenseNumber: '',
+    accountHolderName: '',
+    accountNumber: '',
+    ifscCode: '',
+    upiId: '',
+    clearDocs: [] as Array<'drivingLicenseUrl' | 'vehicleRcUrl' | 'idProofUrl'>,
+    unlockReason: '',
+  });
 
   // Android APK Release Settings Dialog
   const [openReleaseModal, setOpenReleaseModal] = useState(false);
@@ -118,8 +144,83 @@ export default function DeliveryPartnersPage() {
   };
 
   useEffect(() => {
+    const partnerParam = searchParams.get('partnerId');
+    if (partnerParam) {
+      setSearch(partnerParam);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
     loadPartners();
   }, [search, statusFilter]);
+
+  const openEditPartnerModal = (p: DeliveryPartnerProfile) => {
+    setEditPartner(p);
+    setEditForm({
+      name: p.name || '',
+      mobileNumber: p.mobileNumber || '',
+      email: p.email || '',
+      vehicleType: p.vehicleType || 'bike',
+      vehicleNumber: p.vehicleNumber || '',
+      city: p.city || '',
+      state: p.state || '',
+      pincode: p.pincode || '',
+      servicePincodes: (p.servicePincodes || []).join(', '),
+      drivingLicenseNumber: p.kycDocuments?.drivingLicenseNumber || '',
+      accountHolderName: p.bankDetails?.accountHolderName || '',
+      accountNumber: p.bankDetails?.accountNumber || '',
+      ifscCode: p.bankDetails?.ifscCode || '',
+      upiId: p.bankDetails?.upiId || '',
+      clearDocs: [],
+      unlockReason: '',
+    });
+  };
+
+  const handleSavePartnerEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editPartner) return;
+    setIsSavingEdit(true);
+    try {
+      const resp = await api.patch(`/admin/delivery-partners/${editPartner.id}`, {
+        name: editForm.name,
+        mobileNumber: editForm.mobileNumber,
+        email: editForm.email,
+        vehicleType: editForm.vehicleType,
+        vehicleNumber: editForm.vehicleNumber,
+        city: editForm.city,
+        state: editForm.state,
+        pincode: editForm.pincode,
+        servicePincodes: editForm.servicePincodes,
+        drivingLicenseNumber: editForm.drivingLicenseNumber,
+        bankDetails: {
+          accountHolderName: editForm.accountHolderName,
+          accountNumber: editForm.accountNumber,
+          ifscCode: editForm.ifscCode,
+          upiId: editForm.upiId,
+        },
+        ...(editForm.clearDocs.length > 0
+          ? {
+              clearKycDocuments: editForm.clearDocs,
+              kycRejectionReason: editForm.unlockReason.trim() || undefined,
+            }
+          : {}),
+      });
+      if (resp.data?.success) {
+        setToast({ open: true, message: 'Rider details updated by Admin.', severity: 'success' });
+        setEditPartner(null);
+        loadPartners();
+      }
+    } catch (err: any) {
+      setToast({
+        open: true,
+        message: err?.response?.data?.error?.message || 'Failed to update partner details.',
+        severity: 'error',
+      });
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
 
   useEffect(() => {
     if (viewMode !== 'map' || !mapContainerRef.current) return;
@@ -568,6 +669,11 @@ export default function DeliveryPartnersPage() {
                         </TableCell>
                         <TableCell sx={{ textAlign: 'right' }}>
                           <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                            <Tooltip title="Edit Locked Profile / Bank / Unlock KYC">
+                              <IconButton size="small" color="primary" onClick={() => openEditPartnerModal(p)}>
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
                             <Button
                               size="small"
                               variant="outlined"
@@ -693,6 +799,216 @@ export default function DeliveryPartnersPage() {
             Verify KYC
           </Button>
         </DialogActions>
+      </Dialog>
+
+      {/* Admin Override Edit Partner Details Modal */}
+      <Dialog open={Boolean(editPartner)} onClose={() => !isSavingEdit && setEditPartner(null)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 1 }}>
+          <EditIcon color="primary" />
+          Edit Partner Details — {editPartner?.name} ({editPartner?.partnerId})
+        </DialogTitle>
+        <Box component="form" onSubmit={handleSavePartnerEdit}>
+          <DialogContent dividers>
+            <Stack spacing={2}>
+              <Alert severity="info">
+                Use this panel to fulfill approved rider Support Queries (profile, bank details, or unlocking a locked KYC photo for re-upload).
+              </Alert>
+              <Grid container spacing={1.5}>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    required
+                    label="Full Name"
+                    value={editForm.name}
+                    onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    required
+                    label="Mobile Number"
+                    value={editForm.mobileNumber}
+                    onChange={(e) => setEditForm((f) => ({ ...f, mobileNumber: e.target.value }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Email"
+                    value={editForm.email}
+                    onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    select
+                    fullWidth
+                    size="small"
+                    label="Vehicle Type"
+                    value={editForm.vehicleType}
+                    onChange={(e) => setEditForm((f) => ({ ...f, vehicleType: e.target.value as DeliveryVehicleType }))}
+                  >
+                    <MenuItem value="bike">Motorbike</MenuItem>
+                    <MenuItem value="scooter">Scooter / EV</MenuItem>
+                    <MenuItem value="bicycle">Bicycle</MenuItem>
+                    <MenuItem value="car">Car</MenuItem>
+                    <MenuItem value="van">Delivery Van</MenuItem>
+                  </TextField>
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Vehicle Number"
+                    value={editForm.vehicleNumber}
+                    onChange={(e) => setEditForm((f) => ({ ...f, vehicleNumber: e.target.value.toUpperCase() }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Driving License #"
+                    value={editForm.drivingLicenseNumber}
+                    onChange={(e) => setEditForm((f) => ({ ...f, drivingLicenseNumber: e.target.value.toUpperCase() }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="City"
+                    value={editForm.city}
+                    onChange={(e) => setEditForm((f) => ({ ...f, city: e.target.value }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="State"
+                    value={editForm.state}
+                    onChange={(e) => setEditForm((f) => ({ ...f, state: e.target.value }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Home Pincode"
+                    value={editForm.pincode}
+                    onChange={(e) => setEditForm((f) => ({ ...f, pincode: e.target.value }))}
+                  />
+                </Grid>
+                <Grid item xs={12}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Service Pincodes (comma separated)"
+                    value={editForm.servicePincodes}
+                    onChange={(e) => setEditForm((f) => ({ ...f, servicePincodes: e.target.value }))}
+                  />
+                </Grid>
+              </Grid>
+
+              <Divider />
+              <Typography variant="caption" fontWeight={800} color="text.secondary">
+                BANK &amp; UPI DETAILS
+              </Typography>
+              <Grid container spacing={1.5}>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Account Holder Name"
+                    value={editForm.accountHolderName}
+                    onChange={(e) => setEditForm((f) => ({ ...f, accountHolderName: e.target.value }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Account Number"
+                    value={editForm.accountNumber}
+                    onChange={(e) => setEditForm((f) => ({ ...f, accountNumber: e.target.value }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="IFSC Code"
+                    value={editForm.ifscCode}
+                    onChange={(e) => setEditForm((f) => ({ ...f, ifscCode: e.target.value.toUpperCase() }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="UPI ID"
+                    value={editForm.upiId}
+                    onChange={(e) => setEditForm((f) => ({ ...f, upiId: e.target.value }))}
+                  />
+                </Grid>
+              </Grid>
+
+              <Divider />
+              <Typography variant="caption" fontWeight={800} color="text.secondary">
+                CLEAR / UNLOCK UPLOADED KYC DOCUMENTS FOR RE-UPLOAD
+              </Typography>
+              <Stack direction="row" spacing={1} flexWrap="wrap">
+                {[
+                  { key: 'drivingLicenseUrl' as const, label: 'Driving License Photo' },
+                  { key: 'vehicleRcUrl' as const, label: 'Vehicle RC Photo' },
+                  { key: 'idProofUrl' as const, label: 'Gov ID Proof' },
+                ].map((doc) => (
+                  <FormControlLabel
+                    key={doc.key}
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={editForm.clearDocs.includes(doc.key)}
+                        onChange={(e) => {
+                          setEditForm((f) => ({
+                            ...f,
+                            clearDocs: e.target.checked
+                              ? [...f.clearDocs, doc.key]
+                              : f.clearDocs.filter((x) => x !== doc.key),
+                          }));
+                        }}
+                      />
+                    }
+                    label={<Typography variant="caption">{doc.label}</Typography>}
+                  />
+                ))}
+              </Stack>
+              {editForm.clearDocs.length > 0 && (
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Note shown to rider (optional)"
+                  placeholder="e.g. Uploaded wrong RC photo — cleared for re-upload"
+                  value={editForm.unlockReason}
+                  onChange={(e) => setEditForm((f) => ({ ...f, unlockReason: e.target.value }))}
+                />
+              )}
+            </Stack>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, py: 2 }}>
+            <Button onClick={() => setEditPartner(null)} disabled={isSavingEdit}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="contained" disabled={isSavingEdit} sx={{ fontWeight: 800 }}>
+              {isSavingEdit ? 'Saving...' : 'Save Admin Override'}
+            </Button>
+          </DialogActions>
+        </Box>
       </Dialog>
 
       {/* Android APK Release Link Modal */}

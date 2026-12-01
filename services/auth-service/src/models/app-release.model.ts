@@ -312,8 +312,13 @@ export async function syncGitHubReleasesToHistory(force = false): Promise<LeanAp
   let bestNewOta: ParsedGitHubReleaseEntry | undefined;
   const knownHighestApk = Number(doc?.highestSyncedApkCode ?? doc?.versionCode ?? 0);
   const knownHighestOta = Number(doc?.highestSyncedOtaBuild ?? doc?.webBuild ?? 0);
+  const currentMinNative = Number(doc?.minNativeVersionCode ?? doc?.versionCode ?? 0);
+  const existingKeys = new Set(
+    (await AppReleaseHistory.find({}).select('releaseKey').lean()).map((r) => r.releaseKey),
+  );
 
   for (const entry of ghEntries) {
+    const isUnseenRelease = !existingKeys.has(entry.releaseKey);
     await AppReleaseHistory.findOneAndUpdate(
       { releaseKey: entry.releaseKey },
       {
@@ -343,8 +348,18 @@ export async function syncGitHubReleasesToHistory(force = false): Promise<LeanAp
         bestNewApk = entry;
       }
     }
-    if (entry.kind === 'ota' && entry.webBuild > knownHighestOta) {
-      if (!bestNewOta || entry.webBuild > bestNewOta.webBuild) {
+    const otaIsForNewerNative =
+      entry.kind === 'ota' && entry.minNativeVersionCode > Math.max(currentMinNative, knownHighestApk);
+    const otaIsBrandNew =
+      entry.kind === 'ota' &&
+      isUnseenRelease &&
+      entry.minNativeVersionCode >= Math.max(currentMinNative, knownHighestApk);
+    if (entry.kind === 'ota' && (entry.webBuild > knownHighestOta || otaIsForNewerNative || otaIsBrandNew)) {
+      if (
+        !bestNewOta ||
+        entry.minNativeVersionCode > bestNewOta.minNativeVersionCode ||
+        (entry.minNativeVersionCode === bestNewOta.minNativeVersionCode && entry.webBuild > bestNewOta.webBuild)
+      ) {
         bestNewOta = entry;
       }
     }
@@ -365,6 +380,7 @@ export async function syncGitHubReleasesToHistory(force = false): Promise<LeanAp
       updates.webVersion = '';
       updates.webBundleUrl = '';
       updates.minNativeVersionCode = bestNewApk.versionCode;
+      updates.highestSyncedOtaBuild = 0;
     }
   }
 

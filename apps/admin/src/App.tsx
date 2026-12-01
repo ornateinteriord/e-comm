@@ -10,6 +10,7 @@ const ProductsPage = React.lazy(() => import('./pages/ProductsPage.tsx'));
 const CategoriesPage = React.lazy(() => import('./pages/CategoriesPage.tsx'));
 const SellersPage = React.lazy(() => import('./pages/SellersPage.tsx'));
 const DeliveryPartnersPage = React.lazy(() => import('./pages/DeliveryPartnersPage.tsx'));
+const RiderSupportPage = React.lazy(() => import('./pages/RiderSupportPage.tsx'));
 const RiderApkPage = React.lazy(() => import('./pages/RiderApkPage.tsx'));
 const StoresPage = React.lazy(() => import('./pages/StoresPage.tsx'));
 const OrdersPage = React.lazy(() => import('./pages/OrdersPage.tsx'));
@@ -83,6 +84,7 @@ export default function App() {
             <Route path="categories" element={<CategoriesPage />} />
             <Route path="sellers" element={<SellersPage />} />
             <Route path="delivery-partners" element={<DeliveryPartnersPage />} />
+            <Route path="rider-support" element={<RiderSupportPage />} />
             <Route path="rider-apk" element={<RiderApkPage />} />
             <Route path="rider-test" element={<RiderTestPage />} />
             <Route path="stores" element={<Navigate to="/sellers" replace />} />
