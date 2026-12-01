@@ -1139,6 +1139,7 @@ export async function adminUpdateDeliveryAppRelease(req: Request, res: Response)
           releaseNotes: nextNotes,
           forceUpdate: nextForce,
           publishedBy: req.user?.email || 'Admin',
+          publishedAt: new Date(),
         },
       },
       { upsert: true },

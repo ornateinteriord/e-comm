@@ -41,6 +41,7 @@ export interface IAppReleaseHistory extends Document {
   githubTag?: string;
   publishedBy?: string;
   sourceReleaseKey?: string;
+  publishedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -249,11 +250,12 @@ const appReleaseHistorySchema = new Schema<IAppReleaseHistory>(
     githubTag: { type: String, default: '' },
     publishedBy: { type: String, default: 'github-auto-sync' },
     sourceReleaseKey: { type: String, default: '' },
+    publishedAt: { type: Date },
   },
   { timestamps: true, collection: 'app_release_history' },
 );
 
-appReleaseHistorySchema.index({ createdAt: -1 });
+appReleaseHistorySchema.index({ publishedAt: -1, versionCode: -1, webBuild: -1 });
 
 export const AppRelease = mongoose.model<IAppRelease>('AppRelease', appReleaseSchema, 'app_releases');
 export const AppReleaseHistory = mongoose.model<IAppReleaseHistory>(
@@ -292,8 +294,11 @@ export async function syncGitHubReleasesToHistory(force = false): Promise<LeanAp
     doc = await AppRelease.findOne({ key: 'delivery_android' }).lean<LeanAppRelease>().catch(() => null);
   }
 
+  const needsBackfill = Boolean(
+    await AppReleaseHistory.exists({ publishedAt: { $exists: false } }).catch(() => null),
+  );
   const now = Date.now();
-  if (!force && now - lastGitHubSyncAt <= GITHUB_SYNC_TTL_MS) {
+  if (!force && !needsBackfill && now - lastGitHubSyncAt <= GITHUB_SYNC_TTL_MS) {
     return doc;
   }
   lastGitHubSyncAt = now;
@@ -327,8 +332,8 @@ export async function syncGitHubReleasesToHistory(force = false): Promise<LeanAp
           forceUpdate: false,
           githubTag: entry.githubTag,
           publishedBy: 'github-auto-sync',
-          ...(entry.publishedAt ? { createdAt: entry.publishedAt } : {}),
         },
+        ...(entry.publishedAt ? { $set: { publishedAt: entry.publishedAt } } : {}),
       },
       { upsert: true },
     ).catch(() => undefined);
@@ -437,7 +442,18 @@ export async function getDeliveryAppReleaseHistory(
   forceSync = false,
 ): Promise<{ current: DeliveryAppReleaseInfo; history: DeliveryAppReleaseHistoryItem[] }> {
   const currentDoc = await syncGitHubReleasesToHistory(forceSync);
-  const rows = await AppReleaseHistory.find({}).sort({ createdAt: -1 }).limit(50).lean();
+  const rawRows = await AppReleaseHistory.find({}).limit(100).lean();
+
+  // Sort newest first:
+  // 1) Actual publishedAt timestamp (if present and distinct)
+  // 2) Higher APK versionCode, then higher OTA webBuild (1.0.4+2 > 1.0.4+1 > v1.0.4 > v1.0.3 > v1.0.2 > v1.0.1)
+  const rows = [...rawRows].sort((a, b) => {
+    const timeA = new Date(a.publishedAt || a.createdAt).getTime();
+    const timeB = new Date(b.publishedAt || b.createdAt).getTime();
+    if (timeA !== timeB) return timeB - timeA;
+    if (b.versionCode !== a.versionCode) return b.versionCode - a.versionCode;
+    return Number(b.webBuild ?? 0) - Number(a.webBuild ?? 0);
+  });
 
   const currentWebUrl = (currentDoc?.webBundleUrl || '').trim();
   const currentWebVer = (currentDoc?.webVersion || '').trim();
@@ -451,6 +467,7 @@ export async function getDeliveryAppReleaseHistory(
         ? row.webBundleUrl === currentWebUrl && row.webVersion === currentWebVer
         : row.kind === 'apk' && row.versionCode === currentApkCode;
 
+    const displayDate = row.publishedAt || row.createdAt;
     return {
       id: String(row._id),
       releaseKey: row.releaseKey,
@@ -470,7 +487,7 @@ export async function getDeliveryAppReleaseHistory(
       publishedBy: row.publishedBy || undefined,
       sourceReleaseKey: row.sourceReleaseKey || undefined,
       isCurrentActive,
-      createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : new Date().toISOString(),
+      createdAt: displayDate ? new Date(displayDate).toISOString() : new Date().toISOString(),
     };
   });
 
@@ -543,6 +560,7 @@ export async function rollbackDeliveryAppRelease(params: {
       forceUpdate: false,
       publishedBy: params.actorEmail || 'Admin',
       sourceReleaseKey: rollbackTargetKey,
+      publishedAt: new Date(),
     });
 
     summary = `Rolled back OTA to ${labelVersion} (dispatched as monotonic build #${nextWebBuild} so active phones update automatically).`;
@@ -571,6 +589,7 @@ export async function rollbackDeliveryAppRelease(params: {
       forceUpdate: Boolean(target.forceUpdate),
       publishedBy: params.actorEmail || 'Admin',
       sourceReleaseKey: rollbackTargetKey,
+      publishedAt: new Date(),
     });
 
     summary = `Rolled back active APK target to v${target.versionName} (Build ${target.versionCode}).`;
