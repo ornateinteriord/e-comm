@@ -32,10 +32,11 @@ import {
 } from '@mui/icons-material';
 import type { DeliveryAssignment, DeliveryAssignmentStatus } from '@ornate/types';
 import api from '../api/client';
-import React, { lazy, Suspense } from 'react';
+import React, { Suspense } from 'react';
 import { useDeliveryAuthStore } from '../store/auth.store';
 import type { GeolocationSyncState } from '../hooks/useGeolocationSync';
-const DeliveryRouteMap = lazy(() => import('../components/map/DeliveryRouteMap'));
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+const DeliveryRouteMap = lazyWithRetry(() => import('../components/map/DeliveryRouteMap'));
 import ProofOfDeliveryDialog from '../components/delivery/ProofOfDeliveryDialog';
 import DeliveryFailureDialog from '../components/delivery/DeliveryFailureDialog';
 import SwipeToConfirmButton from '../components/delivery/SwipeToConfirmButton';

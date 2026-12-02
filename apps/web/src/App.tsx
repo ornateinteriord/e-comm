@@ -7,29 +7,30 @@ import ScrollToTop from './components/ScrollToTop.tsx';
 import GuestRoute from './components/GuestRoute.tsx';
 import ProtectedRoute from './components/ProtectedRoute.tsx';
 import { useAppReleaseStore } from './store/appRelease.store.ts';
+import { lazyWithRetry } from './utils/lazyWithRetry.ts';
 
 // Lazy-loaded pages for code splitting
-const HomePage = React.lazy(() => import('./pages/HomePage.tsx'));
-const SearchPage = React.lazy(() => import('./pages/SearchPage.tsx'));
-const CategoryPage = React.lazy(() => import('./pages/CategoryPage.tsx'));
-const ProductDetailPage = React.lazy(() => import('./pages/ProductDetailPage.tsx'));
-const CartPage = React.lazy(() => import('./pages/CartPage.tsx'));
-const CheckoutPage = React.lazy(() => import('./pages/CheckoutPage.tsx'));
-const PaymentReturnPage = React.lazy(() => import('./pages/PaymentReturnPage.tsx'));
-const OrdersPage = React.lazy(() => import('./pages/OrdersPage.tsx'));
-const OrderDetailPage = React.lazy(() => import('./pages/OrderDetailPage.tsx'));
-const WishlistPage = React.lazy(() => import('./pages/WishlistPage.tsx'));
-const WalletPage = React.lazy(() => import('./pages/WalletPage.tsx'));
-const AccountPage = React.lazy(() => import('./pages/AccountPage.tsx'));
-const LoginPage = React.lazy(() => import('./pages/LoginPage.tsx'));
-const RegisterPage = React.lazy(() => import('./pages/RegisterPage.tsx'));
-const PrivacyPolicyPage = React.lazy(() => import('./pages/PrivacyPolicyPage.tsx'));
-const TermsPage = React.lazy(() => import('./pages/TermsPage.tsx'));
-const ContactPage = React.lazy(() => import('./pages/ContactPage.tsx'));
-const DeliveryPartnerPage = React.lazy(() => import('./pages/DeliveryPartnerPage.tsx'));
-const DataDeletionInstructionsPage = React.lazy(() => import('./pages/DataDeletionInstructionsPage.tsx'));
-const WhatsAppTestPage = React.lazy(() => import('./pages/WhatsAppTestPage.tsx'));
-const NotFoundPage = React.lazy(() => import('./pages/NotFoundPage.tsx'));
+const HomePage = lazyWithRetry(() => import('./pages/HomePage.tsx'));
+const SearchPage = lazyWithRetry(() => import('./pages/SearchPage.tsx'));
+const CategoryPage = lazyWithRetry(() => import('./pages/CategoryPage.tsx'));
+const ProductDetailPage = lazyWithRetry(() => import('./pages/ProductDetailPage.tsx'));
+const CartPage = lazyWithRetry(() => import('./pages/CartPage.tsx'));
+const CheckoutPage = lazyWithRetry(() => import('./pages/CheckoutPage.tsx'));
+const PaymentReturnPage = lazyWithRetry(() => import('./pages/PaymentReturnPage.tsx'));
+const OrdersPage = lazyWithRetry(() => import('./pages/OrdersPage.tsx'));
+const OrderDetailPage = lazyWithRetry(() => import('./pages/OrderDetailPage.tsx'));
+const WishlistPage = lazyWithRetry(() => import('./pages/WishlistPage.tsx'));
+const WalletPage = lazyWithRetry(() => import('./pages/WalletPage.tsx'));
+const AccountPage = lazyWithRetry(() => import('./pages/AccountPage.tsx'));
+const LoginPage = lazyWithRetry(() => import('./pages/LoginPage.tsx'));
+const RegisterPage = lazyWithRetry(() => import('./pages/RegisterPage.tsx'));
+const PrivacyPolicyPage = lazyWithRetry(() => import('./pages/PrivacyPolicyPage.tsx'));
+const TermsPage = lazyWithRetry(() => import('./pages/TermsPage.tsx'));
+const ContactPage = lazyWithRetry(() => import('./pages/ContactPage.tsx'));
+const DeliveryPartnerPage = lazyWithRetry(() => import('./pages/DeliveryPartnerPage.tsx'));
+const DataDeletionInstructionsPage = lazyWithRetry(() => import('./pages/DataDeletionInstructionsPage.tsx'));
+const WhatsAppTestPage = lazyWithRetry(() => import('./pages/WhatsAppTestPage.tsx'));
+const NotFoundPage = lazyWithRetry(() => import('./pages/NotFoundPage.tsx'));
 
 function PageLoader() {
   return (

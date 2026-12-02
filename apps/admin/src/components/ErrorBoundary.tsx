@@ -13,6 +13,7 @@ import {
   ExpandLess as ExpandLessIcon,
 } from '@mui/icons-material';
 import { useAdminAuthStore } from '../store/auth.store';
+import { clearChunkReloadGuard, isChunkLoadError } from '../utils/lazyWithRetry';
 
 interface Props {
   children: ReactNode;
@@ -48,6 +49,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private handleReset = () => {
+    clearChunkReloadGuard();
     this.setState({ hasError: false, error: null, errorInfo: null });
     window.location.reload();
   };
@@ -74,6 +76,7 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       const { error, errorInfo, showDetails } = this.state;
+      const chunkError = isChunkLoadError(error);
 
       return (
         <Box
@@ -127,7 +130,9 @@ export class ErrorBoundary extends Component<Props, State> {
                   mb: 1.5,
                 }}
               >
-                Something went wrong in the Admin Console
+                {chunkError
+                  ? 'A new version of the Admin Console is available'
+                  : 'Something went wrong in the Admin Console'}
               </Typography>
 
               <Typography
@@ -138,7 +143,9 @@ export class ErrorBoundary extends Component<Props, State> {
                   mb: 3,
                 }}
               >
-                An unexpected runtime error caused this view to crash safely. Your database and backend services are safe. You can reload this view, return to the dashboard, or sign out.
+                {chunkError
+                  ? 'Your browser tried to load an outdated page module after a recent deployment. Click Reload Console to fetch the latest version.'
+                  : 'An unexpected runtime error caused this view to crash safely. Your database and backend services are safe. You can reload this view, return to the dashboard, or sign out.'}
               </Typography>
 
               {/* Action Buttons */}

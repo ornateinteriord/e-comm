@@ -9,7 +9,13 @@ import App from './App.tsx';
 import { useMemo } from 'react';
 import { useThemeStore } from './store/theme.store.ts';
 import { getTheme } from './styles/theme.ts';
+import { reloadOnceForChunkError } from './utils/lazyWithRetry.ts';
 import './index.css';
+
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  reloadOnceForChunkError();
+});
 
 const queryClient = new QueryClient({
   defaultOptions: {

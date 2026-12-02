@@ -7,7 +7,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router';
 import App from './App.tsx';
 import { adminTheme } from './styles/theme.ts';
+import { reloadOnceForChunkError } from './utils/lazyWithRetry.ts';
 import './index.css';
+
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  reloadOnceForChunkError();
+});
 
 const queryClient = new QueryClient({
   defaultOptions: {

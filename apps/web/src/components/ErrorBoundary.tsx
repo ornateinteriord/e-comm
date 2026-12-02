@@ -13,6 +13,7 @@ import {
   ExpandLess as ExpandLessIcon,
 } from '@mui/icons-material';
 import { useAuthStore } from '../store/auth.store';
+import { clearChunkReloadGuard, isChunkLoadError } from '../utils/lazyWithRetry';
 
 interface Props {
   children: ReactNode;
@@ -48,6 +49,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private handleReset = () => {
+    clearChunkReloadGuard();
     this.setState({ hasError: false, error: null, errorInfo: null });
     window.location.reload();
   };
@@ -73,6 +75,7 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       const { error, errorInfo, showDetails } = this.state;
+      const chunkError = isChunkLoadError(error);
 
       return (
         <Box
@@ -126,7 +129,9 @@ export class ErrorBoundary extends Component<Props, State> {
                   mb: 1.5,
                 }}
               >
-                Something went unexpectedly wrong
+                {chunkError
+                  ? 'A new version of E-Shopy is available'
+                  : 'Something went unexpectedly wrong'}
               </Typography>
 
               <Typography
@@ -137,7 +142,9 @@ export class ErrorBoundary extends Component<Props, State> {
                   mb: 3.5,
                 }}
               >
-                We encountered an unexpected problem rendering this page. You can reload the page, return to the storefront home, or sign out to reset your session.
+                {chunkError
+                  ? 'Your browser tried to load an outdated page module after a recent update. Click Reload Page to load the latest version.'
+                  : 'We encountered an unexpected problem rendering this page. You can reload the page, return to the storefront home, or sign out to reset your session.'}
               </Typography>
 
               {/* Action Buttons */}
