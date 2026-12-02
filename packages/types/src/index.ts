@@ -1017,3 +1017,253 @@ export interface RiderSupportCounts {
   closed: number;
   unread: number;
 }
+
+// ---- Members Overview (Level & Token + Commission Trees) ----
+export interface MemberOverviewReferrer {
+  id?: string;
+  code: string;
+  name: string;
+  type: 'customer' | 'vendor';
+  firmName?: string;
+  mobileNumber?: string;
+  email?: string;
+  liveLevel: number | null;
+  liveToken: number | null;
+}
+
+export interface MemberOverviewVendor {
+  vendorId: string;
+  vendorName: string;
+  firmName?: string;
+  mobileNumber?: string;
+  email?: string;
+  liveToken: number | null;
+  introducerCount?: number;
+  introducerHierarchy?: string[];
+}
+
+export interface MemberOverviewItem {
+  id: string;
+  userId: string;
+  customerId: string;
+  name: string;
+  email: string;
+  mobileNumber?: string | null;
+  username?: string | null;
+  role: UserRole;
+  level: number;
+  token: number;
+  walletBalance: number;
+  totalOrders: number;
+  totalSpent: number;
+  referralCode?: string | null;
+  referralName?: string | null;
+  referralType?: 'vendor' | 'customer' | string | null;
+  vendorId?: string | null;
+  vendorName?: string | null;
+  referrer: MemberOverviewReferrer | null;
+  vendor: MemberOverviewVendor | null;
+  directReferralsCount: number;
+  rewardEventSummary: {
+    hasRecordedSnapshot: boolean;
+    totalTokensDistributed: number;
+    customerStepsCount: number;
+    vendorStepsCount: number;
+    cappedAtMax: boolean;
+  } | null;
+  isActive: boolean;
+  emailVerified: boolean;
+  createdAt: string;
+}
+
+export interface MemberRewardTreeNode {
+  stepOrder: number;
+  entityType: 'customer' | 'vendor';
+  entityId: string;
+  displayCode: string;
+  name: string;
+  firmName?: string;
+  mobileNumber?: string;
+  email?: string;
+  relation: string;
+  levelBefore: number | null;
+  levelAfter: number | null;
+  levelDelta: number;
+  tokenBefore: number;
+  tokenAfter: number;
+  tokenDelta: number;
+  liveLevel: number | null;
+  liveToken: number;
+  reconstructionNote?: string;
+}
+
+export interface MemberRewardTreeResponse {
+  member: {
+    id: string;
+    userId: string;
+    customerId: string;
+    name: string;
+    email: string;
+    mobileNumber?: string | null;
+    level: number;
+    token: number;
+    referralCode?: string | null;
+    referralName?: string | null;
+    referralType?: string | null;
+    vendorId?: string | null;
+    vendorName?: string | null;
+    createdAt: string;
+  };
+  referrer: MemberOverviewReferrer | null;
+  vendor: MemberOverviewVendor | null;
+  snapshotMode: 'recorded' | 'reconstructed';
+  maxCap: number;
+  totalTokensDistributed: number;
+  cappedAtMax: boolean;
+  stoppedReason: string;
+  customerSteps: MemberRewardTreeNode[];
+  vendorSteps: MemberRewardTreeNode[];
+  cappedNodes: Array<{
+    entityType: 'customer' | 'vendor';
+    code: string;
+    name: string;
+    reason: string;
+  }>;
+  downlineReferrals: Array<{
+    id: string;
+    customerId: string;
+    name: string;
+    email: string;
+    mobileNumber?: string | null;
+    level: number;
+    token: number;
+    createdAt: string;
+  }>;
+}
+
+export interface CommissionProductWaterfall {
+  productId: string;
+  sku: string;
+  name: string;
+  image?: string;
+  sellerName?: string;
+  quantity: number;
+  mrpPaise: number;
+  mrpRupees: number;
+  baseSellingPricePaise: number;
+  baseSellingPriceRupees: number;
+  gstRate: number;
+  gstAmountPerUnitPaise: number;
+  gstAmountPerUnitRupees: number;
+  unitSellingPricePaise: number;
+  unitSellingPriceRupees: number;
+  unitApplicablePricePaise: number;
+  unitApplicablePriceRupees: number;
+  discountPerUnitPaise: number;
+  discountPerUnitRupees: number;
+  lineTotalPaise: number;
+  lineTotalRupees: number;
+  inwardPricePaise: number;
+  inwardPriceRupees: number;
+  totalInwardCostPaise: number;
+  totalInwardCostRupees: number;
+  marginPerUnitPaise: number;
+  marginPerUnitRupees: number;
+  totalItemMarginPaise: number;
+  totalItemMarginRupees: number;
+  marginPercent: number;
+  hasInwardPrice: boolean;
+}
+
+export type CommissionOverviewNodeStatus =
+  | 'CREDITED'
+  | 'SKIPPED'
+  | 'PROJECTED_CREDIT'
+  | 'PROJECTED_SKIP'
+  | 'ZERO_MARGIN';
+
+export interface CommissionOverviewNode {
+  slotKey: string;
+  level: number;
+  tierLabel: string;
+  category: 'direct_vendor' | 'direct_referrer' | 'upline';
+  beneficiaryId: string;
+  beneficiaryName: string;
+  beneficiaryType: 'customer' | 'vendor';
+  mobileNumber?: string;
+  email?: string;
+  rate: number;
+  amount: number;
+  potentialAmount: number;
+  status: CommissionOverviewNodeStatus;
+  userLevel: number | null;
+  requiredLevel: number | null;
+  levelMatched: boolean;
+  reason: string;
+  commissionId?: string;
+  creditedAt?: string | null;
+  isSameAsDirectReferrer?: boolean;
+}
+
+export interface CommissionOverviewOrderItem {
+  id: string;
+  orderNumber: string;
+  createdAt: string;
+  paymentStatus: PaymentStatus;
+  fulfilmentStatus: FulfilmentStatus;
+  paymentMethod: string;
+  commissionProcessed: boolean;
+  customer: {
+    id: string;
+    customerId: string;
+    name: string;
+    email: string;
+    mobileNumber?: string | null;
+    level: number | null;
+    token: number | null;
+    referralCode?: string | null;
+    referralName?: string | null;
+    referralType?: string | null;
+    vendorId?: string | null;
+    vendorName?: string | null;
+  };
+  pricing: {
+    subtotalRupees: number;
+    couponDiscountRupees: number;
+    shippingChargeRupees: number;
+    taxRupees: number;
+    grandTotalRupees: number;
+    walletAmountPaidRupees: number;
+    gatewayAmountRupees: number;
+  };
+  items: CommissionProductWaterfall[];
+  marginRupees: number;
+  totalDistributedRupees: number;
+  creditedCount: number;
+  skippedCount: number | null;
+}
+
+export interface CommissionOverviewTreeResponse {
+  order: {
+    id: string;
+    orderNumber: string;
+    createdAt: string;
+    paymentStatus: PaymentStatus;
+    fulfilmentStatus: FulfilmentStatus;
+    paymentMethod: string;
+    commissionProcessed: boolean;
+    pricing: CommissionOverviewOrderItem['pricing'];
+  };
+  customer: CommissionOverviewOrderItem['customer'];
+  products: CommissionProductWaterfall[];
+  marginSummary: {
+    marginRupees: number;
+    totalCreditedRupees: number;
+    totalSkippedRupees: number;
+    platformRetainedRupees: number;
+    creditedCount: number;
+    skippedCount: number;
+    distributionPercent: number;
+  };
+  nodes: CommissionOverviewNode[];
+}

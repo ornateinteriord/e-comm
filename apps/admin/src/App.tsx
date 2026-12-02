@@ -18,6 +18,7 @@ const OrdersPage = lazyWithRetry(() => import('./pages/OrdersPage.tsx'));
 const InventoryPage = lazyWithRetry(() => import('./pages/InventoryPage.tsx'));
 const InvoicesPage = lazyWithRetry(() => import('./pages/InvoicesPage.tsx'));
 const CustomersPage = lazyWithRetry(() => import('./pages/CustomersPage.tsx'));
+const MembersOverviewPage = lazyWithRetry(() => import('./pages/MembersOverviewPage.tsx'));
 const DataDeletionRequestsPage = lazyWithRetry(() => import('./pages/DataDeletionRequestsPage.tsx'));
 const ContactMessagesPage = lazyWithRetry(() => import('./pages/ContactMessagesPage.tsx'));
 const CouponsPage = lazyWithRetry(() => import('./pages/CouponsPage.tsx'));
@@ -93,6 +94,7 @@ export default function App() {
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="invoices" element={<InvoicesPage />} />
             <Route path="customers" element={<CustomersPage />} />
+            <Route path="members-overview" element={<MembersOverviewPage />} />
             <Route path="data-deletion-requests" element={<DataDeletionRequestsPage />} />
             <Route path="contact-messages" element={<ContactMessagesPage />} />
             <Route path="coupons" element={<CouponsPage />} />

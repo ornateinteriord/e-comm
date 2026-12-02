@@ -1,5 +1,6 @@
 import { mongoose } from '@ornate/db';
 import { Customer } from '../models/customer.model.js';
+import { ReferralRewardEvent, type IReferralRewardStep } from '../models/referral-reward-event.model.js';
 
 export interface ReferralLookupResult {
   valid: boolean;
@@ -336,6 +337,52 @@ export interface ReferralRewardResult {
   vendorIds?: string[];
   customerUpdated: boolean;
   customerIds?: string[];
+  steps?: IReferralRewardStep[];
+  totalTokensDistributed?: number;
+}
+
+function getVendorDisplayCode(vendorDoc: any, fallback: string): string {
+  return String(
+    vendorDoc.member_code ||
+      vendorDoc.Member_Code ||
+      vendorDoc.Member_code ||
+      vendorDoc.member_Code ||
+      vendorDoc.Member_id ||
+      vendorDoc.member_id ||
+      fallback,
+  ).trim();
+}
+
+function getVendorDisplayName(vendorDoc: any): string {
+  return String(
+    vendorDoc.Name ||
+      vendorDoc.name ||
+      vendorDoc.firm_name ||
+      vendorDoc.Firm_name ||
+      vendorDoc.shop_name ||
+      vendorDoc.Shop_name ||
+      vendorDoc.business_name ||
+      'Vendor',
+  ).trim();
+}
+
+function getVendorMobile(vendorDoc: any): string | undefined {
+  const m =
+    vendorDoc.mobileno ||
+    vendorDoc.MobileNo ||
+    vendorDoc.contactno ||
+    vendorDoc.ContactNo;
+  return m ? String(m).trim() : undefined;
+}
+
+function getVendorEmail(vendorDoc: any): string | undefined {
+  const e =
+    vendorDoc.email ||
+    vendorDoc.Email ||
+    vendorDoc.emailid ||
+    vendorDoc.EmailId ||
+    vendorDoc.email_id;
+  return e ? String(e).trim() : undefined;
 }
 
 /**
@@ -349,11 +396,15 @@ async function rewardVendorHierarchyWithBudget(
   ecashDb: any,
   visitedVendors: Set<string>,
   maxTokensRemaining: number,
-): Promise<{ updatedVendors: string[]; tokensGiven: number }> {
+  startingStepOrder = 1,
+  initialRelation = 'Attributed Vendor',
+): Promise<{ updatedVendors: string[]; tokensGiven: number; steps: IReferralRewardStep[] }> {
   const updatedVendors: string[] = [];
+  const steps: IReferralRewardStep[] = [];
   let tokensGiven = 0;
+  let stepOrder = startingStepOrder;
   if (!startVendorId || !ecashDb || maxTokensRemaining <= 0) {
-    return { updatedVendors, tokensGiven };
+    return { updatedVendors, tokensGiven, steps };
   }
 
   const queue: string[] = [String(startVendorId).trim()];
@@ -377,25 +428,43 @@ async function rewardVendorHierarchyWithBudget(
         if (vendorDoc.mobileno) visitedVendors.add(String(vendorDoc.mobileno).toLowerCase());
         if (vendorDoc.MobileNo) visitedVendors.add(String(vendorDoc.MobileNo).toLowerCase());
 
+        const prevTokens = Math.max(Number(vendorDoc.tokens ?? 0), Number(vendorDoc.token ?? 0));
+
         // Increment both token and tokens fields so all interfaces reflect the reward
-        await ecashDb.collection('vendor_tbl').updateOne(
+        const updateRes = await ecashDb.collection('vendor_tbl').findOneAndUpdate(
           { _id: vendorDoc._id },
           {
             $inc: { token: 1, tokens: 1 },
             $set: { updatedAt: new Date() },
           },
+          { returnDocument: 'after' },
         );
 
-        const canonicalCode = String(
-          vendorDoc.member_code ||
-          vendorDoc.Member_Code ||
-          vendorDoc.Member_code ||
-          vendorDoc.member_Code ||
-          vendorDoc.Member_id ||
-          vendorDoc.member_id ||
-          vId
-        );
+        const afterDoc = (updateRes && (updateRes.value ?? updateRes)) || null;
+        const afterTokens = afterDoc
+          ? Math.max(Number(afterDoc.tokens ?? 0), Number(afterDoc.token ?? 0), prevTokens + 1)
+          : prevTokens + 1;
+        const beforeTokens = Math.max(0, afterTokens - 1);
+
+        const canonicalCode = getVendorDisplayCode(vendorDoc, vId);
         updatedVendors.push(canonicalCode);
+        steps.push({
+          stepOrder,
+          entityType: 'vendor',
+          entityId: String(vendorDoc._id),
+          displayCode: canonicalCode,
+          name: getVendorDisplayName(vendorDoc),
+          mobileNumber: getVendorMobile(vendorDoc),
+          email: getVendorEmail(vendorDoc),
+          relation: tokensGiven === 0 ? initialRelation : `Upline Vendor (Level ${tokensGiven + 1})`,
+          levelBefore: null,
+          levelAfter: null,
+          levelDelta: 0,
+          tokenBefore: beforeTokens,
+          tokenAfter: afterTokens,
+          tokenDelta: 1,
+        });
+        stepOrder++;
         tokensGiven++;
 
         if (tokensGiven >= maxTokensRemaining) {
@@ -425,7 +494,7 @@ async function rewardVendorHierarchyWithBudget(
     }
   }
 
-  return { updatedVendors, tokensGiven };
+  return { updatedVendors, tokensGiven, steps };
 }
 
 /**
@@ -443,18 +512,27 @@ async function rewardVendorHierarchyWithBudget(
 export async function applyReferralRewards(params: {
   referralType?: 'vendor' | 'customer' | string | null;
   referralCode?: string | null;
+  referralName?: string | null;
   vendor_id?: string | null;
+  vendor_name?: string | null;
   newCustomerId?: string | null;
+  newCustomerCode?: string | null;
+  newCustomerName?: string | null;
+  newCustomerEmail?: string | null;
+  newCustomerMobile?: string | null;
 }): Promise<ReferralRewardResult> {
   const result: ReferralRewardResult = {
     vendorUpdated: false,
     vendorIds: [],
     customerUpdated: false,
     customerIds: [],
+    steps: [],
+    totalTokensDistributed: 0,
   };
 
   const MAX_TOTAL_TOKENS = 20;
   let tokensDistributed = 0;
+  const allSteps: IReferralRewardStep[] = [];
 
   try {
     const client =
@@ -475,13 +553,16 @@ export async function applyReferralRewards(params: {
       const vendorId = params.vendor_id || params.referralCode;
       if (vendorId && ecashDb) {
         // Direct vendor referral: vendor & upstream vendors in introducer_hierarchy get token: +1 up to 20 tokens
-        const { updatedVendors, tokensGiven } = await rewardVendorHierarchyWithBudget(
+        const { updatedVendors, tokensGiven, steps } = await rewardVendorHierarchyWithBudget(
           vendorId,
           ecashDb,
           visitedVendors,
           MAX_TOTAL_TOKENS - tokensDistributed,
+          1,
+          'Direct Vendor Referrer',
         );
         tokensDistributed += tokensGiven;
+        allSteps.push(...steps);
         if (updatedVendors.length > 0) {
           result.vendorUpdated = true;
           result.vendorIds = updatedVendors;
@@ -491,6 +572,7 @@ export async function applyReferralRewards(params: {
       // Referred by customer (e.g. Customer X refers Customer Y)
       let currentCode = params.referralCode;
       let reachedVendorId: string | null = null;
+      let customerHop = 0;
 
       while (currentCode && tokensDistributed < MAX_TOTAL_TOKENS) {
         const custId = String(currentCode).trim();
@@ -514,18 +596,46 @@ export async function applyReferralRewards(params: {
           if (customerDoc.phone) visitedCustomers.add(String(customerDoc.phone).toLowerCase());
           if (customerDoc.email) visitedCustomers.add(String(customerDoc.email).toLowerCase());
 
+          const prevLevel = Number(customerDoc.level ?? 0);
+          const prevToken = Number(customerDoc.token ?? 0);
+
           // Increment Customer: level: +1 AND token: +1
-          await Customer.updateOne(
+          const updatedCust = await Customer.findOneAndUpdate(
             { _id: customerDoc._id },
             {
               $inc: { level: 1, token: 1 },
               $set: { updatedAt: new Date() },
             },
+            { new: true },
           );
+
+          const afterLevel = Number(updatedCust?.level ?? (prevLevel + 1));
+          const afterToken = Number(updatedCust?.token ?? (prevToken + 1));
+          const beforeLevel = Math.max(0, afterLevel - 1);
+          const beforeToken = Math.max(0, afterToken - 1);
+
+          customerHop++;
           tokensDistributed++;
           result.customerUpdated = true;
           const canonicalCustId = String(customerDoc.customerId || customerDoc.customer_id || custId);
           result.customerIds?.push(canonicalCustId);
+
+          allSteps.push({
+            stepOrder: allSteps.length + 1,
+            entityType: 'customer',
+            entityId: String(customerDoc._id),
+            displayCode: canonicalCustId,
+            name: customerDoc.fullName || customerDoc.name || 'Customer',
+            mobileNumber: customerDoc.mobileNumber || customerDoc.phone,
+            email: customerDoc.email,
+            relation: customerHop === 1 ? 'Direct Referrer' : `Upline Member (Hop ${customerHop})`,
+            levelBefore: beforeLevel,
+            levelAfter: afterLevel,
+            levelDelta: 1,
+            tokenBefore: beforeToken,
+            tokenAfter: afterToken,
+            tokenDelta: 1,
+          });
 
           if (tokensDistributed >= MAX_TOTAL_TOKENS) {
             break; // 20 tokens cap reached
@@ -562,15 +672,7 @@ export async function applyReferralRewards(params: {
           try {
             const vDoc = await ecashDb?.collection('vendor_tbl').findOne(buildVendorQuery(custId));
             if (vDoc) {
-              reachedVendorId = String(
-                vDoc.member_code ||
-                vDoc.Member_Code ||
-                vDoc.Member_code ||
-                vDoc.member_Code ||
-                vDoc.Member_id ||
-                vDoc.member_id ||
-                custId
-              );
+              reachedVendorId = getVendorDisplayCode(vDoc, custId);
             } else {
               reachedVendorId = custId;
             }
@@ -584,18 +686,56 @@ export async function applyReferralRewards(params: {
       // If referral chain reached a Vendor and total tokens < 20:
       const targetVendor = reachedVendorId || params.vendor_id;
       if (targetVendor && tokensDistributed < MAX_TOTAL_TOKENS && ecashDb) {
-        const { updatedVendors, tokensGiven } = await rewardVendorHierarchyWithBudget(
+        const { updatedVendors, tokensGiven, steps } = await rewardVendorHierarchyWithBudget(
           targetVendor,
           ecashDb,
           visitedVendors,
           MAX_TOTAL_TOKENS - tokensDistributed,
+          allSteps.length + 1,
+          'Attributed Vendor',
         );
         tokensDistributed += tokensGiven;
+        allSteps.push(...steps);
         if (updatedVendors.length > 0) {
           result.vendorUpdated = true;
           result.vendorIds = [...(result.vendorIds || []), ...updatedVendors];
         }
       }
+    }
+
+    result.steps = allSteps;
+    result.totalTokensDistributed = tokensDistributed;
+
+    // Persist immutable reward propagation snapshot for admin Members Overview
+    if (params.newCustomerId) {
+      const customerStepsCount = allSteps.filter((s) => s.entityType === 'customer').length;
+      const vendorStepsCount = allSteps.filter((s) => s.entityType === 'vendor').length;
+      await ReferralRewardEvent.findOneAndUpdate(
+        { newCustomerId: String(params.newCustomerId) },
+        {
+          $setOnInsert: {
+            newCustomerId: String(params.newCustomerId),
+            customerCode: String(params.newCustomerCode || params.newCustomerId),
+            customerName: String(params.newCustomerName || 'Customer'),
+            customerEmail: params.newCustomerEmail || undefined,
+            customerMobile: params.newCustomerMobile || undefined,
+            referralCode: params.referralCode || null,
+            referralName: params.referralName || null,
+            referralType: params.referralType || null,
+            vendorId: params.vendor_id || null,
+            vendorName: params.vendor_name || null,
+            maxCap: MAX_TOTAL_TOKENS,
+            totalTokensDistributed: tokensDistributed,
+            customerStepsCount,
+            vendorStepsCount,
+            cappedAtMax: tokensDistributed >= MAX_TOTAL_TOKENS,
+            steps: allSteps,
+          },
+        },
+        { upsert: true, new: true },
+      ).catch((err) => {
+        console.warn('Could not persist ReferralRewardEvent snapshot:', err);
+      });
     }
   } catch (err) {
     console.error('Failed to apply referral rewards to vendor/customer hierarchy:', err);

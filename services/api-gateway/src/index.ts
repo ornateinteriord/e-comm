@@ -297,6 +297,7 @@ const serviceRoutes: Array<{ path: string; target: string }> = [
   { path: '/api/v1/admin/privacy', target: authTarget },
   { path: '/api/v1/admin/contact', target: authTarget },
   { path: '/api/v1/admin/customers', target: authTarget },
+  { path: '/api/v1/admin/members-overview', target: authTarget },
   { path: '/api/v1/admin/users', target: authTarget },
   { path: '/api/v1/admin/audit-logs', target: authTarget },
   { path: '/api/v1/admin/sellers', target: authTarget },
@@ -347,6 +348,7 @@ const serviceRoutes: Array<{ path: string; target: string }> = [
   { path: '/api/v1/orders', target: orderTarget },
   { path: '/api/v1/webhooks/shadowfax', target: orderTarget },
   { path: '/api/v1/admin/orders', target: orderTarget },
+  { path: '/api/v1/admin/commissions-overview', target: orderTarget },
   { path: '/api/v1/admin/dashboard', target: orderTarget },
   { path: '/api/v1/admin/coupons', target: orderTarget },
 

@@ -50,6 +50,19 @@ export interface IOrder extends Document {
     rate: number;
     amount: number;
     commissionId: string;
+    userLevel?: number;
+  }>;
+  commissionSkipped?: Array<{
+    level: number;
+    role: string;
+    beneficiaryId: string;
+    beneficiaryName?: string;
+    beneficiaryType: 'customer' | 'vendor';
+    userLevel: number;
+    requiredLevel: number;
+    rate: number;
+    skippedAmount: number;
+    reason: string;
   }>;
   createdAt: Date;
   updatedAt: Date;
@@ -177,6 +190,7 @@ const orderSchema = new Schema<IOrder>(
     commissionMargin: { type: Number, default: 0 },
     commissionTotal: { type: Number, default: 0 },
     commissionBreakdown: { type: Array, default: [] },
+    commissionSkipped: { type: Array, default: [] },
   },
   { timestamps: true },
 );

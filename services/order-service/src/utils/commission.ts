@@ -39,6 +39,20 @@ export interface CommissionEntryBreakdown {
   rate: number;
   amount: number;
   commissionId: string;
+  userLevel?: number;
+}
+
+export interface CommissionSkippedBreakdown {
+  level: number;
+  role: string;
+  beneficiaryId: string;
+  beneficiaryName?: string;
+  beneficiaryType: 'customer' | 'vendor';
+  userLevel: number;
+  requiredLevel: number;
+  rate: number;
+  skippedAmount: number;
+  reason: string;
 }
 
 export interface CommissionDistributionSummary {
@@ -47,12 +61,13 @@ export interface CommissionDistributionSummary {
   totalCommissionsDistributed: number;
   recordsCount: number;
   breakdown: CommissionEntryBreakdown[];
+  skipped?: CommissionSkippedBreakdown[];
 }
 
 /**
  * Returns a handle to a MongoDB database through the active mongoose connection.
  */
-function getDb(dbName: string): any {
+export function getDb(dbName: string): any {
   const client =
     typeof (mongoose.connection as any).getClient === 'function'
       ? (mongoose.connection as any).getClient()
@@ -160,7 +175,7 @@ function getSearchVariants(raw: string) {
   return { strings: Array.from(strSet), numbers, regexes };
 }
 
-function buildVendorQuery(code: string): { $or: any[] } {
+export function buildVendorQuery(code: string): { $or: any[] } {
   const { strings, numbers, regexes } = getSearchVariants(code);
   const conditions: any[] = [];
 
@@ -199,7 +214,7 @@ function buildVendorQuery(code: string): { $or: any[] } {
   return { $or: conditions.length > 0 ? conditions : [{ Member_id: code }] };
 }
 
-function buildCustomerQuery(code: string): { $or: any[] } {
+export function buildCustomerQuery(code: string): { $or: any[] } {
   const { strings, numbers, regexes } = getSearchVariants(code);
   const conditions: any[] = [];
 
@@ -239,7 +254,7 @@ function buildCustomerQuery(code: string): { $or: any[] } {
 /**
  * Finds customer document from ornate_auth.customers matching the order's user identifier.
  */
-export async function findCustomerForOrder(order: IOrder, authDb: any): Promise<any | null> {
+export async function findCustomerForOrder(order: any, authDb: any): Promise<any | null> {
   const query: any[] = [];
   if (mongoose.Types.ObjectId.isValid(order.userId)) {
     query.push({ _id: new mongoose.Types.ObjectId(order.userId) });
@@ -552,6 +567,7 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
 
   const records: any[] = [];
   const breakdown: CommissionEntryBreakdown[] = [];
+  const skippedBreakdown: CommissionSkippedBreakdown[] = [];
   const now = new Date();
   let totalDistributed = 0;
 
@@ -647,6 +663,22 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
 
     // Verify user's level matches the upline level number (e.g., Level 7 commission requires user level === 7)
     if (userLevel !== levelNumber) {
+      const skippedRole =
+        levelNumber === 2
+          ? `Level 2 Sponsor (${member.type})`
+          : `Level ${levelNumber} Network (${member.type})`;
+      skippedBreakdown.push({
+        level: levelNumber,
+        role: skippedRole,
+        beneficiaryId: member.id,
+        beneficiaryName: member.name,
+        beneficiaryType: member.type,
+        userLevel,
+        requiredLevel: levelNumber,
+        rate: member.rate,
+        skippedAmount: Number(((marginRupees * member.rate) / 100).toFixed(2)),
+        reason: `User level (${userLevel}) did not match required level (${levelNumber})`,
+      });
       log.info(
         {
           orderNumber,
@@ -709,6 +741,7 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
         rate,
         amount: levelAmount,
         commissionId: commId,
+        userLevel,
       });
       totalDistributed += levelAmount;
     }
@@ -828,6 +861,7 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
         commissionMargin: marginRupees,
         commissionTotal: Number(totalDistributed.toFixed(2)),
         commissionBreakdown: breakdown,
+        commissionSkipped: skippedBreakdown,
       },
     },
   ).catch((err) => {
@@ -882,5 +916,6 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
     totalCommissionsDistributed: Number(totalDistributed.toFixed(2)),
     recordsCount: records.length,
     breakdown,
+    skipped: skippedBreakdown,
   };
 }

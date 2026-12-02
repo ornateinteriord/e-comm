@@ -30,6 +30,10 @@ import {
   removeFromWishlist,
   adminListCustomers,
 } from './controllers/user.controller.js';
+import {
+  adminListMembersOverview,
+  adminGetMemberOverviewTree,
+} from './controllers/members-overview.controller.js';
 
 const log = createLogger('auth-service');
 const app: Express = express();
@@ -203,6 +207,10 @@ app.post('/api/v1/wishlist', requireAuth, addToWishlist);
 app.delete('/api/v1/wishlist/:productId', requireAuth, removeFromWishlist);
 
 app.get('/api/v1/admin/customers', requireAuth, requireRole('support', 'admin', 'super_admin'), adminListCustomers);
+app.get('/api/v1/admin/customers/members-overview', requireAuth, requireRole('support', 'admin', 'super_admin'), adminListMembersOverview);
+app.get('/api/v1/admin/customers/members-overview/:id/tree', requireAuth, requireRole('support', 'admin', 'super_admin'), adminGetMemberOverviewTree);
+app.get('/api/v1/admin/members-overview', requireAuth, requireRole('support', 'admin', 'super_admin'), adminListMembersOverview);
+app.get('/api/v1/admin/members-overview/:id/tree', requireAuth, requireRole('support', 'admin', 'super_admin'), adminGetMemberOverviewTree);
 
 // Contact Us Inquiries (public submission & admin management)
 app.use(contactRoutes);

@@ -24,6 +24,10 @@ import {
   shadowfaxWebhook,
 } from './controllers/order.controller.js';
 import {
+  adminListCommissionsOverview,
+  adminGetCommissionOverviewTree,
+} from './controllers/commission-overview.controller.js';
+import {
   adminListCoupons,
   adminCreateCoupon,
   adminUpdateCoupon,
@@ -204,6 +208,10 @@ app.get('/api/v1/orders/:id', getOrderById);
 app.post('/api/v1/orders/:id/cancel', requireAuth, cancelOrder);
 app.patch('/api/v1/orders/:id/payment-confirmation', confirmOrderPayment);
 
+app.get('/api/v1/admin/orders/commissions-overview', requireAuth, requireRole('support', 'order_manager', 'finance_manager', 'admin', 'super_admin'), adminListCommissionsOverview);
+app.get('/api/v1/admin/orders/commissions-overview/:id/tree', requireAuth, requireRole('support', 'order_manager', 'finance_manager', 'admin', 'super_admin'), adminGetCommissionOverviewTree);
+app.get('/api/v1/admin/commissions-overview', requireAuth, requireRole('support', 'order_manager', 'finance_manager', 'admin', 'super_admin'), adminListCommissionsOverview);
+app.get('/api/v1/admin/commissions-overview/:id/tree', requireAuth, requireRole('support', 'order_manager', 'finance_manager', 'admin', 'super_admin'), adminGetCommissionOverviewTree);
 app.get('/api/v1/admin/orders', requireAuth, requireRole('order_manager', 'admin', 'super_admin'), adminListOrders);
 app.get('/api/v1/admin/orders/:id', requireAuth, requireRole('order_manager', 'admin', 'super_admin'), getOrderById);
 app.patch('/api/v1/admin/orders/:id/status', requireAuth, requireRole('order_manager', 'admin', 'super_admin'), adminUpdateOrderStatus);

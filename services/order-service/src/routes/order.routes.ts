@@ -24,6 +24,10 @@ import {
   storeGetOrderDetails,
   storeUpdateItemStatus,
 } from '../controllers/order.controller.js';
+import {
+  adminListCommissionsOverview,
+  adminGetCommissionOverviewTree,
+} from '../controllers/commission-overview.controller.js';
 import { attachUser, requireAuth, requireRole } from '../middleware/auth.middleware.js';
 
 const router: Router = Router();
@@ -67,7 +71,11 @@ router.post('/store/orders/:id/accept', requireAuth, requireRole('store'), selle
 router.post('/api/v1/store/orders/:id/reject', requireAuth, requireRole('store'), sellerRejectOrder);
 router.post('/store/orders/:id/reject', requireAuth, requireRole('store'), sellerRejectOrder);
 
-// Admin orders & dashboard
+// Admin orders & dashboard (specific paths before :id param!)
+router.get('/admin/orders/commissions-overview', requireAuth, requireRole('support', 'order_manager', 'finance_manager', 'admin', 'super_admin'), adminListCommissionsOverview);
+router.get('/admin/orders/commissions-overview/:id/tree', requireAuth, requireRole('support', 'order_manager', 'finance_manager', 'admin', 'super_admin'), adminGetCommissionOverviewTree);
+router.get('/admin/commissions-overview', requireAuth, requireRole('support', 'order_manager', 'finance_manager', 'admin', 'super_admin'), adminListCommissionsOverview);
+router.get('/admin/commissions-overview/:id/tree', requireAuth, requireRole('support', 'order_manager', 'finance_manager', 'admin', 'super_admin'), adminGetCommissionOverviewTree);
 router.get('/admin/orders', requireAuth, requireRole('order_manager', 'admin', 'super_admin'), adminListOrders);
 router.get('/admin/orders/:id', requireAuth, requireRole('order_manager', 'admin', 'super_admin'), getOrderById);
 router.patch('/admin/orders/:id/status', requireAuth, requireRole('order_manager', 'admin', 'super_admin'), adminUpdateOrderStatus);

@@ -15,6 +15,10 @@ import {
   removeFromWishlist,
   adminListCustomers,
 } from '../controllers/user.controller.js';
+import {
+  adminListMembersOverview,
+  adminGetMemberOverviewTree,
+} from '../controllers/members-overview.controller.js';
 import { attachUser, requireAuth, requireRole } from '../middleware/auth.middleware.js';
 import { uploadAvatarMiddleware } from '../utils/imagekit.js';
 
@@ -52,7 +56,11 @@ router.get('/wishlist', requireAuth, getWishlist);
 router.post('/wishlist', requireAuth, addToWishlist);
 router.delete('/wishlist/:productId', requireAuth, removeFromWishlist);
 
-// Admin customers
+// Admin customers & members overview
 router.get('/admin/customers', requireAuth, requireRole('support', 'admin', 'super_admin'), adminListCustomers);
+router.get('/admin/customers/members-overview', requireAuth, requireRole('support', 'admin', 'super_admin'), adminListMembersOverview);
+router.get('/admin/customers/members-overview/:id/tree', requireAuth, requireRole('support', 'admin', 'super_admin'), adminGetMemberOverviewTree);
+router.get('/admin/members-overview', requireAuth, requireRole('support', 'admin', 'super_admin'), adminListMembersOverview);
+router.get('/admin/members-overview/:id/tree', requireAuth, requireRole('support', 'admin', 'super_admin'), adminGetMemberOverviewTree);
 
 export default router;

@@ -194,8 +194,14 @@ export async function register(req: Request, res: Response, next: NextFunction):
     await applyReferralRewards({
       referralType: customer.referralType || refResult.referralType || 'vendor',
       referralCode: customer.referralCode || rawRefCode,
+      referralName: customer.referralName || refResult.referralName,
       vendor_id: customer.vendor_id,
+      vendor_name: customer.vendor_name,
       newCustomerId: customer._id.toString(),
+      newCustomerCode: customer.customerId || customer._id.toString(),
+      newCustomerName: customer.fullName || customer.name,
+      newCustomerEmail: customer.email,
+      newCustomerMobile: customer.mobileNumber || customer.phone,
     });
 
     const accessToken = signAccessToken({ userId: customer.id, email: customer.email, role: customer.role });
