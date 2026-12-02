@@ -352,9 +352,25 @@ export class EmailService {
     courierName: string;
     trackingNumber: string;
     trackingUrl?: string;
+    deliveryOtp?: string;
   }): Promise<{ success: boolean; messageId?: string }> {
     const safeName = data.name || 'Customer';
     const trackUrl = data.trackingUrl || `https://eshopy.biz/orders`;
+
+    const otpSection = data.deliveryOtp
+      ? `
+      <div style="background-color: #ECFDF5; border: 1.5px solid #6EE7B7; border-radius: 12px; padding: 16px 20px; margin: 20px 0; text-align: center;">
+        <span style="font-size: 11.5px; font-weight: 800; color: #047857; text-transform: uppercase; letter-spacing: 0.6px; display: block;">
+          Delivery Confirmation OTP
+        </span>
+        <span style="font-size: 28px; font-weight: 900; color: #065F46; letter-spacing: 8px; font-family: monospace; display: block; margin: 6px 0;">
+          ${data.deliveryOtp}
+        </span>
+        <span style="font-size: 12px; color: #065F46; display: block;">
+          Share this 4-digit code with your E-Shopy rider only after receiving your parcel.
+        </span>
+      </div>`
+      : '';
 
     const body = `
       <div style="background-color: #EFF6FF; border-left: 4px solid #3B82F6; padding: 14px 18px; border-radius: 8px; margin-bottom: 24px;">
@@ -372,6 +388,7 @@ export class EmailService {
       <p style="font-size: 14.5px; color: #475569; line-height: 1.6; margin: 0 0 20px 0;">
         Great news! Items from your order <strong style="color: #FF7900;">#${data.orderNumber}</strong> have been packed and handed over to our delivery partner.
       </p>
+      ${otpSection}
 
       <!-- Tracking Card -->
       <div style="background-color: #F8FAFC; border: 1.5px solid #CBD5E1; border-radius: 12px; padding: 20px 24px; margin: 24px 0;">
@@ -510,6 +527,62 @@ export class EmailService {
     return this.sendMail({
       to: data.to,
       subject: `Order Cancelled: #${data.orderNumber}`,
+      html,
+    });
+  }
+
+  /**
+   * 6. Delivery Handover OTP Email (Sent on dispatch and whenever Rider regenerates OTP)
+   */
+  public async sendDeliveryOtpEmail(data: {
+    to: string;
+    name: string;
+    orderNumber: string;
+    otp: string;
+    partnerName?: string;
+    assignmentCode?: string;
+  }): Promise<{ success: boolean; messageId?: string; simulated?: boolean; error?: string }> {
+    const safeName = data.name || 'Customer';
+    const riderLabel = data.partnerName || 'your E-Shopy delivery partner';
+
+    const body = `
+      <div style="background-color: #ECFDF5; border-left: 4px solid #059669; padding: 14px 18px; border-radius: 8px; margin-bottom: 22px;">
+        <span style="font-size: 16px; font-weight: 800; color: #065F46; display: block;">
+          Delivery Confirmation OTP 🔑
+        </span>
+        <span style="font-size: 13px; color: #047857; display: block; margin-top: 3px;">
+          Use this OTP to verify parcel handover for order #${data.orderNumber}.
+        </span>
+      </div>
+
+      <p style="font-size: 15px; color: #334155; margin: 0 0 14px 0;">
+        Hello <strong>${safeName}</strong>,
+      </p>
+      <p style="font-size: 14.5px; color: #475569; line-height: 1.6; margin: 0 0 18px 0;">
+        Please share this 4-digit confirmation code with <strong>${riderLabel}</strong> only after receiving your parcel for order <strong style="color: #FF7900;">#${data.orderNumber}</strong>${data.assignmentCode ? ` (Trip ${data.assignmentCode})` : ''}.
+      </p>
+
+      <div style="background-color: #F8FAFC; border: 2px solid #059669; border-radius: 12px; padding: 20px 24px; margin: 22px 0; text-align: center;">
+        <span style="font-size: 11.5px; font-weight: 800; color: #64748B; text-transform: uppercase; letter-spacing: 0.7px; display: block;">
+          4-Digit Delivery Verification OTP
+        </span>
+        <span style="font-size: 34px; font-weight: 900; color: #059669; letter-spacing: 10px; font-family: monospace; display: block; margin: 8px 0;">
+          ${data.otp}
+        </span>
+        <span style="font-size: 12px; color: #475569; display: block;">
+          Any previously generated OTP for this order is now invalid.
+        </span>
+      </div>
+
+      <p style="font-size: 13px; color: #64748B; line-height: 1.5; margin: 0;">
+        For assistance, contact support at <strong>+91 7676518566</strong> or <strong>eshopy650@gmail.com</strong>.
+      </p>
+    `;
+
+    const html = this.buildBaseTemplate(`Delivery OTP ${data.otp} - #${data.orderNumber}`, body);
+    return this.sendMail({
+      to: data.to,
+      subject: `Delivery Confirmation OTP: ${data.otp} for Order #${data.orderNumber}`,
       html,
     });
   }

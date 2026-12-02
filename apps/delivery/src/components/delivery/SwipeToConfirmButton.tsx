@@ -9,6 +9,7 @@ interface SwipeToConfirmButtonProps {
   disabled?: boolean;
   isLoading?: boolean;
   color?: 'orange' | 'green' | 'blue' | 'slate';
+  onBlockedAttempt?: () => void;
   onConfirm: () => void;
 }
 
@@ -46,6 +47,7 @@ export default function SwipeToConfirmButton({
   disabled = false,
   isLoading = false,
   color = 'orange',
+  onBlockedAttempt,
   onConfirm,
 }: SwipeToConfirmButtonProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -66,7 +68,10 @@ export default function SwipeToConfirmButton({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isBlocked) return;
+    if (isBlocked) {
+      if (!isLoading) onBlockedAttempt?.();
+      return;
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
     startXRef.current = e.clientX;
     setMaxSlideWidth(computeMaxSlide());
@@ -103,6 +108,11 @@ export default function SwipeToConfirmButton({
         role="button"
         tabIndex={isBlocked ? -1 : 0}
         aria-label={label}
+        onClick={() => {
+          if (disabled && !isLoading) {
+            onBlockedAttempt?.();
+          }
+        }}
         onKeyDown={(e) => {
           if (!isBlocked && (e.key === 'Enter' || e.key === ' ')) {
             e.preventDefault();

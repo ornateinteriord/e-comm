@@ -19,6 +19,7 @@ import {
   CameraAlt as CameraIcon,
   CheckCircle as CheckCircleIcon,
   CurrencyRupee as RupeeIcon,
+  Refresh as RefreshIcon,
   VerifiedUser as OtpIcon,
 } from '@mui/icons-material';
 import type { DeliveryAssignment } from '@ornate/types';
@@ -49,6 +50,9 @@ export default function ProofOfDeliveryDialog({
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | undefined>(undefined);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isResendingOtp, setIsResendingOtp] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -68,7 +72,17 @@ export default function ProofOfDeliveryDialog({
     setSignatureDataUrl(undefined);
     setRecipientName(resolveVisibleReceiverName(assignment));
     setCodCollected(!assignment.isCod);
+    setOtpNotice(null);
+    setResendCooldown(0);
   }, [assignment.id]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = window.setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [resendCooldown]);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -98,11 +112,48 @@ export default function ProofOfDeliveryDialog({
     }
   };
 
+  const handleRegenerateOtp = async () => {
+    if (isResendingOtp || resendCooldown > 0) return;
+    setIsResendingOtp(true);
+    setError(null);
+    setOtpNotice(null);
+    try {
+      const resp = await api.post(`/delivery/assignments/${assignment.id}/resend-otp`, {
+        regenerate: true,
+      });
+      const payload = resp.data?.data || {};
+      const targets = [
+        payload.emailTarget ? `Email (${payload.emailTarget})` : null,
+        payload.phoneTarget ? `WhatsApp (${payload.phoneTarget})` : null,
+      ]
+        .filter(Boolean)
+        .join(' & ');
+
+      setOtp('');
+      setResendCooldown(Number(payload.cooldownSeconds || 30));
+      setOtpNotice(
+        targets
+          ? `New 4-digit OTP sent to customer via ${targets}. Ask the customer for the latest OTP.`
+          : 'New 4-digit OTP generated and sent to the customer.',
+      );
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { error?: { message?: string } } }; message?: string };
+      setError(
+        axiosErr.response?.data?.error?.message ||
+          axiosErr.message ||
+          'Could not generate a new OTP right now.',
+      );
+    } finally {
+      setIsResendingOtp(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (otp.trim().length < 4) {
+    const cleanOtp = otp.replace(/\D/g, '').trim();
+    if (cleanOtp.length < 4) {
       setError('Enter the 4-digit delivery OTP shared by the customer.');
       return;
     }
@@ -116,7 +167,7 @@ export default function ProofOfDeliveryDialog({
     try {
       const fallbackName = resolveVisibleReceiverName(assignment) || undefined;
       const resp = await api.post(`/delivery/assignments/${assignment.id}/complete`, {
-        otp: otp.trim(),
+        otp: cleanOtp,
         photoUrl,
         signatureDataUrl,
         recipientName: recipientName.trim() || fallbackName,
@@ -131,8 +182,17 @@ export default function ProofOfDeliveryDialog({
         onCompleted(resp.data.data);
       }
     } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { error?: { message?: string } } }; message?: string };
-      setError(axiosErr.response?.data?.error?.message || axiosErr.message || 'Failed to complete delivery.');
+      const axiosErr = err as {
+        response?: { data?: { error?: { code?: string; message?: string } } };
+        message?: string;
+      };
+      const code = axiosErr.response?.data?.error?.code;
+      const msg = axiosErr.response?.data?.error?.message || axiosErr.message || 'Failed to complete delivery.';
+      setError(
+        code === 'INVALID_OTP'
+          ? `${msg} Tap "Generate New OTP" below to send a fresh code to the customer via Email & WhatsApp.`
+          : msg,
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -145,8 +205,9 @@ export default function ProofOfDeliveryDialog({
       fullWidth
       maxWidth="sm"
       scroll="paper"
+      PaperProps={{ sx: { borderRadius: 3 } }}
     >
-      <DialogTitle sx={{ fontWeight: 800, fontSize: '1.05rem', py: 1.75 }}>
+      <DialogTitle sx={{ fontWeight: 800, fontSize: '1.02rem', py: 1.5 }}>
         Complete Delivery — Verification
       </DialogTitle>
       <Box
@@ -154,23 +215,28 @@ export default function ProofOfDeliveryDialog({
         onSubmit={handleSubmit}
         sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}
       >
-        <DialogContent dividers sx={{ py: 2 }}>
-          <Stack spacing={2}>
+        <DialogContent dividers sx={{ py: 1.75 }}>
+          <Stack spacing={1.75}>
             {error && <Alert severity="error">{error}</Alert>}
+            {otpNotice && (
+              <Alert severity="success" onClose={() => setOtpNotice(null)}>
+                {otpNotice}
+              </Alert>
+            )}
 
             {assignment.isCod && (
               <Paper
                 elevation={0}
                 sx={{
-                  p: 1.75,
+                  p: 1.5,
                   bgcolor: '#FFFBEB',
                   border: '1px solid #F59E0B',
                   borderRadius: 2,
                 }}
               >
-                <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.75 }}>
+                <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
                   <RupeeIcon fontSize="small" sx={{ color: '#B45309' }} />
-                  <Typography variant="subtitle2" sx={{ color: '#92400E', fontWeight: 800 }}>
+                  <Typography variant="subtitle2" className="tnum" sx={{ color: '#92400E', fontWeight: 800 }}>
                     Collect Cash on Delivery: ₹
                     {(assignment.codAmountPaise / 100).toLocaleString('en-IN', {
                       minimumFractionDigits: 2,
@@ -195,29 +261,63 @@ export default function ProofOfDeliveryDialog({
             )}
 
             <Box>
-              <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mb: 0.75 }}>
-                <OtpIcon fontSize="small" color="primary" />
-                <Typography variant="subtitle2" sx={{ color: '#111827', fontWeight: 700 }}>
-                  Customer 4-Digit OTP
-                </Typography>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 0.75 }}>
+                <Stack direction="row" alignItems="center" spacing={0.75}>
+                  <OtpIcon fontSize="small" color="primary" />
+                  <Typography variant="subtitle2" sx={{ color: '#0F172A', fontWeight: 800 }}>
+                    Customer 4-Digit OTP
+                  </Typography>
+                </Stack>
+                <Button
+                  type="button"
+                  size="small"
+                  variant="outlined"
+                  disabled={isResendingOtp || resendCooldown > 0 || isSubmitting}
+                  onClick={handleRegenerateOtp}
+                  startIcon={
+                    isResendingOtp ? (
+                      <CircularProgress size={13} color="inherit" />
+                    ) : (
+                      <RefreshIcon sx={{ fontSize: '15px !important' }} />
+                    )
+                  }
+                  sx={{
+                    minHeight: 28,
+                    px: 1.1,
+                    py: 0.2,
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {isResendingOtp
+                    ? 'Sending OTP...'
+                    : resendCooldown > 0
+                      ? `Resend in ${resendCooldown}s`
+                      : 'Generate New OTP'}
+                </Button>
               </Stack>
+
               <TextField
                 fullWidth
                 placeholder="Enter 4-digit customer OTP"
                 value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
                 inputProps={{
                   inputMode: 'numeric',
-                  maxLength: 6,
+                  maxLength: 4,
                   style: {
-                    fontSize: otp ? '1.3rem' : '0.95rem',
-                    letterSpacing: otp ? '0.35em' : 'normal',
+                    fontSize: otp ? '1.35rem' : '0.95rem',
+                    letterSpacing: otp ? '0.4em' : 'normal',
                     fontWeight: otp ? 800 : 500,
                     textAlign: 'center',
                   },
                 }}
                 autoFocus
               />
+              <Typography variant="caption" sx={{ display: 'block', mt: 0.6, color: '#64748B', fontSize: '0.72rem' }}>
+                If OTP fails or customer didn&apos;t receive it, tap <strong>Generate New OTP</strong> to email &amp; WhatsApp a fresh code.
+              </Typography>
             </Box>
 
             <TextField
@@ -229,7 +329,7 @@ export default function ProofOfDeliveryDialog({
             />
 
             <Box>
-              <Typography variant="caption" sx={{ fontWeight: 700, color: '#4B5563', display: 'block', mb: 0.75 }}>
+              <Typography variant="caption" sx={{ fontWeight: 700, color: '#475569', display: 'block', mb: 0.65 }}>
                 Parcel Photo Proof (Optional)
               </Typography>
               <Button
@@ -249,7 +349,7 @@ export default function ProofOfDeliveryDialog({
                 />
               </Button>
               {photoUrl && (
-                <Box sx={{ mt: 1.25, borderRadius: 2, overflow: 'hidden', border: '1px solid #E5E7EB', maxHeight: 150 }}>
+                <Box sx={{ mt: 1.25, borderRadius: 2, overflow: 'hidden', border: '1px solid #E2E8F0', maxHeight: 150 }}>
                   <img
                     src={photoUrl}
                     alt="POD Preview"

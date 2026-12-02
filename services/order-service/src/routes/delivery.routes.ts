@@ -9,6 +9,7 @@ import {
   updateDeliveryProgress,
   updateAssignmentLocation,
   completeDeliveryWithPod,
+  resendDeliveryOtp,
   getMyEarnings,
   adminAssignDeliveryPartner,
   adminTrackOrderDelivery,
@@ -34,6 +35,7 @@ router.post('/delivery/assignments/:id/reject', requireAuth, rejectAssignedDeliv
 router.patch('/delivery/assignments/:id/status', requireAuth, updateDeliveryProgress);
 router.post('/delivery/assignments/:id/location', requireAuth, updateAssignmentLocation);
 router.post('/delivery/assignments/:id/complete', requireAuth, completeDeliveryWithPod);
+router.post('/delivery/assignments/:id/resend-otp', requireAuth, resendDeliveryOtp);
 router.get('/delivery/earnings', requireAuth, getMyEarnings);
 
 // Customer tracking

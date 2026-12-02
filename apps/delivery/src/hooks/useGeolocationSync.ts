@@ -14,15 +14,33 @@ export interface GeolocationSyncState {
   pingNow: () => Promise<DeliveryGeoPoint | null>;
 }
 
+const GPS_CACHE_MAX_AGE_MS = 15 * 60 * 1000;
+
+export function isFreshGeoPoint(point?: DeliveryGeoPoint | null): point is DeliveryGeoPoint {
+  if (!point || typeof point.lat !== 'number' || typeof point.lng !== 'number') {
+    return false;
+  }
+  if (!point.updatedAt) return true;
+  const parsed = Date.parse(point.updatedAt);
+  if (Number.isNaN(parsed)) return true;
+  return Date.now() - parsed <= GPS_CACHE_MAX_AGE_MS;
+}
+
 export function useGeolocationSync(activeAssignmentId?: string | null): GeolocationSyncState {
   const { partner, isAuthenticated, updatePartnerProfile } = useDeliveryAuthStore();
-  const [coords, setCoords] = useState<DeliveryGeoPoint | null>(partner?.currentLocation || null);
-  const [gpsStatus, setGpsStatus] = useState<GeolocationSyncState['gpsStatus']>('checking');
+  const initialCoords = isFreshGeoPoint(partner?.currentLocation) ? partner!.currentLocation : null;
+  const [coords, setCoords] = useState<DeliveryGeoPoint | null>(initialCoords);
+  const [gpsStatus, setGpsStatus] = useState<GeolocationSyncState['gpsStatus']>(
+    initialCoords ? 'tracking' : 'checking',
+  );
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(
-    partner?.currentLocation?.updatedAt || null,
+    initialCoords?.updatedAt || null,
   );
   const [permissionError, setPermissionError] = useState<string | null>(null);
+  const coordsRef = useRef<DeliveryGeoPoint | null>(initialCoords);
   const lastSentRef = useRef<number>(0);
+
+  coordsRef.current = coords;
 
   const isNative = Capacitor.isNativePlatform();
 
@@ -33,6 +51,7 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
         lng: Number(lng.toFixed(6)),
         updatedAt: new Date().toISOString(),
       };
+      coordsRef.current = point;
       setCoords(point);
       setGpsStatus('tracking');
       setPermissionError(null);
@@ -64,7 +83,9 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
   );
 
   const pingNow = useCallback(async (): Promise<DeliveryGeoPoint | null> => {
-    setGpsStatus('checking');
+    if (!isFreshGeoPoint(coordsRef.current)) {
+      setGpsStatus('checking');
+    }
 
     if (isNative) {
       try {
@@ -72,6 +93,8 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
         if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
           const reqPerm = await Geolocation.requestPermissions();
           if (reqPerm.location !== 'granted' && reqPerm.coarseLocation !== 'granted') {
+            coordsRef.current = null;
+            setCoords(null);
             setGpsStatus('denied');
             setPermissionError('Location permission denied. Enable GPS in Android settings.');
             return null;
@@ -79,15 +102,18 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
         }
         const pos = await Geolocation.getCurrentPosition({
           enableHighAccuracy: true,
-          timeout: 12_000,
+          maximumAge: 30_000,
+          timeout: 10_000,
         });
         return await syncLocationToBackend(pos.coords.latitude, pos.coords.longitude, true);
       } catch (err: unknown) {
-        setGpsStatus('denied');
-        setPermissionError(
-          err instanceof Error ? err.message : 'Unable to fetch GPS location. Turn on device GPS.',
-        );
-        return null;
+        const msg = err instanceof Error ? err.message : 'Unable to fetch GPS location. Turn on device GPS.';
+        if (/denied|permission/i.test(msg) || !isFreshGeoPoint(coordsRef.current)) {
+          setGpsStatus('denied');
+          setPermissionError(msg);
+          return null;
+        }
+        return coordsRef.current;
       }
     }
 
@@ -108,21 +134,27 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
           resolve(point);
         },
         (err) => {
+          const isPermDenied = err.code === err.PERMISSION_DENIED;
+          if (!isPermDenied && isFreshGeoPoint(coordsRef.current)) {
+            setGpsStatus('tracking');
+            resolve(coordsRef.current);
+            return;
+          }
           setGpsStatus('denied');
           setCoords(null);
           setPermissionError(
-            err.code === err.PERMISSION_DENIED
+            isPermDenied
               ? 'Location permission is blocked. Allow GPS in browser settings to go online.'
               : err.message || 'GPS signal unavailable. Enable location services and retry.',
           );
           resolve(null);
         },
-        { enableHighAccuracy: true, timeout: 10_000, maximumAge: 5_000 },
+        { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
       );
     });
   }, [isNative, syncLocationToBackend]);
 
-  // Continuous watcher whenever authenticated so GPS Live / GPS Off is always accurate
+  // Continuous watcher whenever authenticated so GPS Live / GPS Off stays accurate across refreshes
   useEffect(() => {
     if (!isAuthenticated) return;
 
@@ -138,28 +170,53 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
             const reqPerm = await Geolocation.requestPermissions();
             if (reqPerm.location !== 'granted' && reqPerm.coarseLocation !== 'granted') {
               if (!cancelled) {
+                setCoords(null);
                 setGpsStatus('denied');
                 setPermissionError('Location permission is required to go online.');
               }
               return;
             }
           }
+
+          // Quick fused/cached Android fix first (<300ms) so refresh doesn't flash "GPS Off"
+          Geolocation.getCurrentPosition({
+            enableHighAccuracy: false,
+            maximumAge: 60_000,
+            timeout: 4_000,
+          })
+            .then((quickPos) => {
+              if (!cancelled && quickPos?.coords) {
+                void syncLocationToBackend(quickPos.coords.latitude, quickPos.coords.longitude);
+              }
+            })
+            .catch(() => undefined);
+
           nativeWatchId = await Geolocation.watchPosition(
             { enableHighAccuracy: true, timeout: 15_000 },
             (position, err) => {
               if (cancelled) return;
               if (err || !position) {
+                const msg = err?.message || 'GPS signal lost. Turn on location services.';
+                const isFatal = /denied|disabled|off/i.test(msg);
+                if (!isFatal && isFreshGeoPoint(coordsRef.current)) {
+                  // Transient indoor timeout — retain fresh cached GPS without flashing error
+                  return;
+                }
                 setGpsStatus('denied');
-                setPermissionError(err?.message || 'GPS signal lost. Turn on location services.');
+                setPermissionError(msg);
                 return;
               }
-              syncLocationToBackend(position.coords.latitude, position.coords.longitude);
+              void syncLocationToBackend(position.coords.latitude, position.coords.longitude);
             },
           );
         } catch (err: unknown) {
           if (!cancelled) {
+            const msg = err instanceof Error ? err.message : 'GPS unavailable.';
+            if (isFreshGeoPoint(coordsRef.current) && !/denied|permission/i.test(msg)) {
+              return;
+            }
             setGpsStatus('denied');
-            setPermissionError(err instanceof Error ? err.message : 'GPS unavailable.');
+            setPermissionError(msg);
           }
         }
         return;
@@ -173,45 +230,54 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
         return;
       }
 
-      // Probe initial fix immediately so UI reflects real GPS state even while Offline
+      // Probe initial fix immediately so UI reflects real GPS state without unnecessary error flash
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           if (!cancelled) {
-            syncLocationToBackend(pos.coords.latitude, pos.coords.longitude);
+            void syncLocationToBackend(pos.coords.latitude, pos.coords.longitude);
           }
         },
         (err) => {
           if (!cancelled) {
+            const isPermDenied = err.code === err.PERMISSION_DENIED;
+            if (!isPermDenied && isFreshGeoPoint(coordsRef.current)) {
+              setGpsStatus('tracking');
+              return;
+            }
             setGpsStatus('denied');
             setCoords(null);
             setPermissionError(
-              err.code === err.PERMISSION_DENIED
+              isPermDenied
                 ? 'Location permission blocked. Allow GPS in browser settings.'
                 : 'GPS is off or unavailable. Turn on location services.',
             );
           }
         },
-        { enableHighAccuracy: true, maximumAge: 15_000, timeout: 10_000 },
+        { enableHighAccuracy: true, maximumAge: 60_000, timeout: 10_000 },
       );
 
       webWatchId = navigator.geolocation.watchPosition(
         (pos) => {
           if (!cancelled) {
-            syncLocationToBackend(pos.coords.latitude, pos.coords.longitude);
+            void syncLocationToBackend(pos.coords.latitude, pos.coords.longitude);
           }
         },
         (err) => {
           if (!cancelled) {
+            const isPermDenied = err.code === err.PERMISSION_DENIED;
+            if (!isPermDenied && isFreshGeoPoint(coordsRef.current)) {
+              return;
+            }
             setGpsStatus('denied');
             setCoords(null);
             setPermissionError(
-              err.code === err.PERMISSION_DENIED
+              isPermDenied
                 ? 'Location permission blocked. Allow GPS in browser settings.'
                 : err.message || 'GPS signal lost.',
             );
           }
         },
-        { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 },
+        { enableHighAccuracy: true, maximumAge: 30_000, timeout: 15_000 },
       );
     };
 
@@ -228,10 +294,14 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
     };
   }, [isAuthenticated, isNative, syncLocationToBackend]);
 
+  const hasFreshCoords = isFreshGeoPoint(coords);
+
   return {
     coords,
     gpsStatus,
-    isGpsReady: gpsStatus === 'tracking' && Boolean(coords),
+    isGpsReady:
+      Boolean(coords) &&
+      (gpsStatus === 'tracking' || (gpsStatus === 'checking' && hasFreshCoords)),
     lastSyncedAt,
     permissionError,
     pingNow,

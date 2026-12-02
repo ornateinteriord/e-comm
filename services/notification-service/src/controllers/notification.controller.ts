@@ -253,7 +253,7 @@ export async function notifyOrderConfirmed(req: Request, res: Response, next: Ne
  */
 export async function notifyOrderDispatched(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { to, phone, name, orderNumber, courierName, trackingNumber, trackingUrl } = req.body;
+    const { to, phone, name, orderNumber, courierName, trackingNumber, trackingUrl, deliveryOtp } = req.body;
 
     if (!orderNumber) {
       res.status(400).json({ success: false, error: { code: 'MISSING_ORDER_NUMBER', message: 'orderNumber is required.' } });
@@ -272,6 +272,7 @@ export async function notifyOrderDispatched(req: Request, res: Response, next: N
           courierName: courierName || 'Express Logistics',
           trackingNumber: trackingNumber || 'N/A',
           trackingUrl,
+          deliveryOtp: deliveryOtp ? String(deliveryOtp) : undefined,
         });
         results.email = emailRes;
 
@@ -300,6 +301,7 @@ export async function notifyOrderDispatched(req: Request, res: Response, next: N
           courierName,
           trackingNumber,
           trackingUrl,
+          deliveryOtp: deliveryOtp ? String(deliveryOtp) : undefined,
         });
         results.whatsapp = waRes;
 
@@ -614,6 +616,98 @@ export async function listNotificationLogs(req: Request, res: Response, next: Ne
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
     const logs = await NotificationLog.find().sort({ createdAt: -1 }).limit(limit);
     res.json({ success: true, data: logs });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * Delivery Handover OTP Notification (Email + WhatsApp)
+ * POST /api/v1/notifications/delivery-otp
+ */
+export async function notifyDeliveryOtp(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { to, phone, name, orderNumber, otp, partnerName, assignmentCode } = req.body;
+
+    if (!orderNumber || !otp) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'MISSING_FIELDS', message: 'orderNumber and otp are required.' },
+      });
+      return;
+    }
+
+    const safeName = name || 'Customer';
+    const cleanOtp = String(otp).trim();
+    const results: Record<string, any> = {};
+
+    const [emailResult, waResult] = await Promise.all([
+      to
+        ? emailService
+            .sendDeliveryOtpEmail({
+              to: String(to).trim(),
+              name: safeName,
+              orderNumber,
+              otp: cleanOtp,
+              partnerName,
+              assignmentCode,
+            })
+            .catch((err: any) => ({ success: false, simulated: false, error: err?.message }))
+        : Promise.resolve(null),
+      phone
+        ? whatsappService
+            .sendDeliveryOtpWhatsApp({
+              to: String(phone),
+              name: safeName,
+              orderNumber,
+              otp: cleanOtp,
+              partnerName,
+            })
+            .catch((err: any) => ({
+              success: false,
+              recipient: String(phone),
+              type: 'text' as const,
+              messageId: undefined,
+              data: undefined,
+              error: { message: err?.message || 'WhatsApp failed' },
+            }))
+        : Promise.resolve(null),
+    ]);
+
+    if (emailResult && to) {
+      results.email = emailResult;
+      await NotificationLog.create({
+        recipient: String(to),
+        subject: `Delivery OTP for Order #${orderNumber}`,
+        type: 'delivery_otp',
+        channel: 'email',
+        status: emailResult.success ? (emailResult.simulated ? 'simulated' : 'sent') : 'failed',
+        deliveryStatus: emailResult.success ? 'sent' : 'failed',
+        body: `Delivery OTP dispatched for #${orderNumber}`,
+        metadata: { orderNumber, assignmentCode, partnerName },
+      }).catch((err) => log.warn({ err }, 'Failed to save delivery OTP email log'));
+    }
+
+    if (waResult && phone) {
+      results.whatsapp = waResult;
+      await NotificationLog.create({
+        recipient: waResult.recipient || String(phone),
+        subject: `WhatsApp Delivery OTP #${orderNumber}`,
+        type: 'delivery_otp',
+        channel: 'whatsapp',
+        status: waResult.success ? 'sent' : 'failed',
+        deliveryStatus: waResult.success ? 'sent' : 'failed',
+        whatsappMessageId: waResult.messageId,
+        body: `WhatsApp delivery OTP dispatched for #${orderNumber}`,
+        metadata: { orderNumber, assignmentCode, partnerName, metaResponse: waResult.data, error: waResult.error },
+      }).catch((err) => log.warn({ err }, 'Failed to save delivery OTP whatsapp log'));
+    }
+
+    res.json({
+      success: true,
+      message: `Delivery OTP notification processed for #${orderNumber}.`,
+      data: results,
+    });
   } catch (err) {
     next(err);
   }

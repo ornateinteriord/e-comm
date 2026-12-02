@@ -6,7 +6,11 @@ const log = createLogger('order-notification-client');
 const REMOTE_NOTIFICATION_URL = (process.env.NOTIFICATION_SERVICE_URL || '').replace(/\/+$/, '');
 const LOCAL_NOTIFICATION_URL = 'http://localhost:4010';
 
-async function dispatchNotification(path: string, payload: any, timeoutMs = 10000): Promise<void> {
+async function dispatchNotificationWithResult(
+  path: string,
+  payload: any,
+  timeoutMs = 10000,
+): Promise<{ delivered: boolean; data?: any; via?: string }> {
   // Only probe localhost notification service outside production/Vercel serverless
   const isProdOrServerless =
     process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
@@ -14,7 +18,7 @@ async function dispatchNotification(path: string, payload: any, timeoutMs = 1000
     try {
       const res = await axios.post(`${LOCAL_NOTIFICATION_URL}${path}`, payload, { timeout: 1500 });
       log.info({ path, status: res.status, via: LOCAL_NOTIFICATION_URL }, 'Notification delivered locally');
-      return;
+      return { delivered: true, data: res.data?.data, via: 'local' };
     } catch {
       // Local not running or timed out; fallback to remote
     }
@@ -24,10 +28,17 @@ async function dispatchNotification(path: string, payload: any, timeoutMs = 1000
     try {
       const res = await axios.post(`${REMOTE_NOTIFICATION_URL}${path}`, payload, { timeout: timeoutMs });
       log.info({ path, status: res.status, via: REMOTE_NOTIFICATION_URL }, 'Notification delivered via remote');
+      return { delivered: true, data: res.data?.data, via: 'remote' };
     } catch (err: any) {
       log.warn({ path, err: err?.response?.data || err?.message }, 'Failed to deliver notification (non-blocking)');
     }
   }
+
+  return { delivered: false };
+}
+
+async function dispatchNotification(path: string, payload: any, timeoutMs = 10000): Promise<void> {
+  await dispatchNotificationWithResult(path, payload, timeoutMs);
 }
 
 /**
@@ -80,7 +91,7 @@ export async function triggerOrderConfirmedNotification(order: any): Promise<voi
  */
 export async function triggerOrderDispatchedNotification(
   order: any,
-  shippingDetails?: { courierName?: string; trackingNumber?: string; trackingUrl?: string },
+  shippingDetails?: { courierName?: string; trackingNumber?: string; trackingUrl?: string; deliveryOtp?: string },
 ): Promise<void> {
   if (!order || !order.orderNumber) return;
 
@@ -95,6 +106,7 @@ export async function triggerOrderDispatchedNotification(
       trackingUrl:
         shippingDetails?.trackingUrl ||
         (shippingDetails?.trackingNumber ? `https://eshopy.biz/orders` : undefined),
+      deliveryOtp: shippingDetails?.deliveryOtp || order.deliveryDetails?.deliveryOtp || undefined,
     };
 
     log.info({ orderNumber: order.orderNumber, courier: payload.courierName }, 'Triggering order-dispatched notification');
@@ -161,6 +173,35 @@ export async function triggerOrderCancelledNotification(
     );
   } catch (err) {
     log.error({ err, orderNumber: order?.orderNumber }, 'Exception preparing order cancelled notification');
+  }
+}
+
+/**
+ * Sends or resends a 4-digit delivery confirmation OTP via Email & WhatsApp and returns channel status.
+ */
+export async function triggerDeliveryOtpNotification(params: {
+  to?: string;
+  phone?: string;
+  name?: string;
+  orderNumber: string;
+  otp: string;
+  partnerName?: string;
+  assignmentCode?: string;
+}): Promise<{ delivered: boolean; emailSent: boolean; whatsappSent: boolean }> {
+  if (!params.orderNumber || !params.otp) {
+    return { delivered: false, emailSent: false, whatsappSent: false };
+  }
+
+  try {
+    const res = await dispatchNotificationWithResult('/api/v1/notifications/delivery-otp', params, 10000);
+    return {
+      delivered: res.delivered,
+      emailSent: Boolean(res.data?.email?.success),
+      whatsappSent: Boolean(res.data?.whatsapp?.success),
+    };
+  } catch (err) {
+    log.warn({ err, orderNumber: params.orderNumber }, 'Delivery OTP notification failed');
+    return { delivered: false, emailSent: false, whatsappSent: false };
   }
 }
 

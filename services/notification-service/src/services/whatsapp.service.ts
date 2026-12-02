@@ -318,10 +318,10 @@ export class WhatsAppService {
     courierName?: string;
     trackingNumber?: string;
     trackingUrl?: string;
+    deliveryOtp?: string;
   }): Promise<WhatsAppSendResult> {
     const safeName = data.name || 'Customer';
     const courier = data.courierName || 'Our Trusted Courier Partner';
-    const tracking = data.trackingNumber ? `AWB: ${data.trackingNumber}` : 'Tracking active';
 
     const message = [
       `🚚 *Your Order is on the Way!*`,
@@ -330,9 +330,12 @@ export class WhatsAppService {
       '',
       `📦 *Courier Partner:* ${courier}`,
       data.trackingNumber ? `🔢 *Tracking (AWB):* ${data.trackingNumber}` : null,
+      data.deliveryOtp ? `🔑 *Delivery Confirmation OTP:* *${data.deliveryOtp}*` : null,
       data.trackingUrl ? `🔗 *Track Live:* ${data.trackingUrl}` : `🔗 *Track Live:* https://eshopy.biz/account/orders`,
       '',
-      `Please ensure someone is available at the delivery address to receive the parcel.`,
+      data.deliveryOtp
+        ? `Share this 4-digit OTP with your E-Shopy rider only after inspecting and receiving your parcel.`
+        : `Please ensure someone is available at the delivery address to receive the parcel.`,
       '',
       `Helpline: +91 7676518566 | help@eshopy.biz`,
       `_E-Shopy Fast Fulfillment_`,
@@ -407,6 +410,37 @@ export class WhatsAppService {
     ]
       .filter((line) => line !== null)
       .join('\n');
+
+    return this.sendTextMessage({
+      to: data.to,
+      message,
+      previewUrl: false,
+    });
+  }
+
+  /**
+   * 6. Send / Resend Delivery Confirmation OTP WhatsApp Message
+   */
+  public async sendDeliveryOtpWhatsApp(data: {
+    to: string;
+    name: string;
+    orderNumber: string;
+    otp: string;
+    partnerName?: string;
+  }): Promise<WhatsAppSendResult> {
+    const safeName = data.name || 'Customer';
+    const riderLabel = data.partnerName || 'your E-Shopy rider';
+
+    const message = [
+      `🔑 *Delivery Confirmation OTP: ${data.otp}*`,
+      '',
+      `Hello ${safeName}, use OTP *${data.otp}* to confirm handover of your order *#${data.orderNumber}*.`,
+      '',
+      `Share this 4-digit code with ${riderLabel} only after receiving your parcel. Any previous OTP is now replaced.`,
+      '',
+      `Support: +91 7676518566 | eshopy650@gmail.com`,
+      `_E-Shopy Express Delivery_`,
+    ].join('\n');
 
     return this.sendTextMessage({
       to: data.to,

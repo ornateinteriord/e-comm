@@ -7,6 +7,7 @@ const mockOrderFindOne = vi.fn();
 const mockPartnerFindOne = vi.fn();
 const mockPartnerUpdateOne = vi.fn();
 const mockGeocodeStopLocation = vi.fn();
+const mockTriggerDeliveryOtp = vi.fn();
 
 vi.mock('mongoose', async (importOriginal) => {
   const actual = await importOriginal<typeof import('mongoose')>();
@@ -54,9 +55,15 @@ vi.mock('../src/utils/geocode.js', () => ({
 vi.mock('../src/utils/notification.client.js', () => ({
   triggerOrderDeliveredNotification: vi.fn(),
   triggerOrderDispatchedNotification: vi.fn(),
+  triggerDeliveryOtpNotification: (...args: unknown[]) => mockTriggerDeliveryOtp(...args),
 }));
 
-import { claimAvailableOrder, updateDeliveryProgress } from '../src/controllers/delivery.controller.js';
+import {
+  claimAvailableOrder,
+  completeDeliveryWithPod,
+  resendDeliveryOtp,
+  updateDeliveryProgress,
+} from '../src/controllers/delivery.controller.js';
 
 function createMockRes() {
   const json = vi.fn();
@@ -98,6 +105,7 @@ describe('Delivery Controller: Double-Claim Guard & Fast Undelivered Transition'
     mockPartnerFindOne.mockResolvedValue(activePartner);
     mockPartnerUpdateOne.mockResolvedValue({ acknowledged: true });
     mockGeocodeStopLocation.mockResolvedValue({ lat: 12.97, lng: 77.59 });
+    mockTriggerDeliveryOtp.mockResolvedValue({ delivered: true, emailSent: true, whatsappSent: true });
   });
 
   it('rejects claimAvailableOrder with 409 ACTIVE_TRIP_IN_PROGRESS if partner already has an active delivery', async () => {
@@ -229,5 +237,143 @@ describe('Delivery Controller: Double-Claim Guard & Fast Undelivered Transition'
       }),
     );
     expect(json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+  });
+
+  it('resendDeliveryOtp generates a new 4-digit OTP, syncs order, and dispatches Email & WhatsApp notification', async () => {
+    const assignmentDoc = {
+      _id: '507f1f77bcf86cd799439077',
+      assignmentCode: 'DLV-ASG-7457',
+      orderId: '507f1f77bcf86cd799439088',
+      orderNumber: 'ORD-745713-6564',
+      partnerId: 'DLV00001',
+      status: 'picked_up',
+      deliveryOtp: '5833',
+      otpVerified: false,
+      pickupLocation: { name: 'Store', line1: 'Line 1', city: 'Bengaluru', pincode: '560040' },
+      dropLocation: { name: 'Suresh', line1: '100 Feet Rd', city: 'Bengaluru', pincode: '560038', phone: '9876543210' },
+      trackingHistory: [] as unknown[],
+      save: vi.fn().mockResolvedValue(undefined),
+      toJSON: function () {
+        return { ...this, id: String(this._id) };
+      },
+    };
+    const orderDoc = {
+      _id: '507f1f77bcf86cd799439088',
+      orderNumber: 'ORD-745713-6564',
+      fulfilmentStatus: 'out_for_delivery',
+      customerName: 'Suresh',
+      customerEmail: 'suresh@example.com',
+      shippingAddress: { name: 'Suresh', phone: '9876543210' },
+      deliveryDetails: { deliveryOtp: '5833' },
+      statusHistory: [] as unknown[],
+      markModified: vi.fn(),
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    mockAssignmentFindOne.mockReturnValue(makeQueryResult(assignmentDoc));
+    mockOrderFindOne.mockResolvedValue(orderDoc);
+
+    const req = {
+      user: { userId: activePartner._id, role: 'delivery_partner', deliveryPartnerId: 'DLV00001' },
+      params: { id: '507f1f77bcf86cd799439077' },
+      body: { regenerate: true },
+    } as unknown as Request;
+    const { res, json } = createMockRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await resendDeliveryOtp(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(assignmentDoc.deliveryOtp).toMatch(/^\d{4}$/);
+    expect(assignmentDoc.deliveryOtp).not.toBe('5833');
+    expect(orderDoc.deliveryDetails.deliveryOtp).toBe(assignmentDoc.deliveryOtp);
+    expect(mockTriggerDeliveryOtp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'suresh@example.com',
+        phone: '9876543210',
+        orderNumber: 'ORD-745713-6564',
+        otp: assignmentDoc.deliveryOtp,
+      }),
+    );
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: true,
+        data: expect.objectContaining({
+          regenerated: true,
+          cooldownSeconds: 30,
+          emailTarget: 'su***@example.com',
+          phoneTarget: '******3210',
+          emailSent: true,
+          whatsappSent: true,
+        }),
+      }),
+    );
+  });
+
+  it('completeDeliveryWithPod rejects incorrect OTP and accepts normalized matching 4-digit OTP', async () => {
+    const baseAssignment = {
+      _id: '507f1f77bcf86cd799439099',
+      assignmentCode: 'DLV-ASG-9999',
+      orderId: '507f1f77bcf86cd799439100',
+      orderNumber: 'ORD-745713-6564',
+      partnerId: 'DLV00001',
+      status: 'in_transit',
+      deliveryOtp: '5833',
+      otpVerified: false,
+      isCod: false,
+      payoutPaise: 5000,
+      tipPaise: 0,
+      pickupLocation: { name: 'Store', line1: 'Line 1', city: 'Bengaluru', pincode: '560040', lat: 12.9716, lng: 77.5946 },
+      dropLocation: { name: 'Suresh', line1: '100 Feet Rd', city: 'Bengaluru', pincode: '560038', lat: 12.9716, lng: 77.5946 },
+      trackingHistory: [] as unknown[],
+      save: vi.fn().mockResolvedValue(undefined),
+      toJSON: function () {
+        return { ...this, id: String(this._id) };
+      },
+    };
+    const orderDoc = {
+      _id: '507f1f77bcf86cd799439100',
+      orderNumber: 'ORD-745713-6564',
+      fulfilmentStatus: 'out_for_delivery',
+      paymentStatus: 'paid',
+      items: [{ itemStatus: 'out_for_delivery' }],
+      deliveryDetails: {},
+      statusHistory: [] as unknown[],
+      markModified: vi.fn(),
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    mockAssignmentFindOne.mockReturnValue(makeQueryResult(baseAssignment));
+    const wrongReq = {
+      user: { userId: activePartner._id, role: 'delivery_partner', deliveryPartnerId: 'DLV00001' },
+      params: { id: '507f1f77bcf86cd799439099' },
+      body: { otp: '0000', recipientName: 'Suresh', lat: 12.9716, lng: 77.5946 },
+    } as unknown as Request;
+    const wrongRes = createMockRes();
+    await completeDeliveryWithPod(wrongReq, wrongRes.res, vi.fn() as unknown as NextFunction);
+    expect(wrongRes.status).toHaveBeenCalledWith(400);
+    expect(wrongRes.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: false,
+        error: expect.objectContaining({ code: 'INVALID_OTP' }),
+      }),
+    );
+
+    mockAssignmentFindOne.mockReturnValue(makeQueryResult(baseAssignment));
+    mockOrderFindOne.mockResolvedValue(orderDoc);
+    mockAssignmentExists.mockResolvedValue(null);
+    const okReq = {
+      user: { userId: activePartner._id, role: 'delivery_partner', deliveryPartnerId: 'DLV00001' },
+      params: { id: '507f1f77bcf86cd799439099' },
+      body: { otp: ' 5833 ', recipientName: 'Suresh', lat: 12.9716, lng: 77.5946 },
+    } as unknown as Request;
+    const okRes = createMockRes();
+    const okNext = vi.fn() as unknown as NextFunction;
+    await completeDeliveryWithPod(okReq, okRes.res, okNext);
+
+    expect(okNext).not.toHaveBeenCalled();
+    expect(baseAssignment.status).toBe('delivered');
+    expect(baseAssignment.otpVerified).toBe(true);
+    expect(okRes.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
   });
 });

@@ -298,23 +298,14 @@ export default function OrdersFeedPage() {
         </Paper>
       )}
 
-      {!canClaimOrAccept && (
+      {(!isKycVerified || (isGpsReady && !isDutyOnline)) && (
         <Alert
           severity="info"
-          action={
-            isKycVerified && !isGpsReady ? (
-              <Button size="small" color="inherit" onClick={() => outletCtx?.geo?.pingNow()}>
-                Enable GPS
-              </Button>
-            ) : undefined
-          }
           sx={{ mb: 1.5, borderRadius: 2.5, py: 0.35, fontSize: '0.79rem' }}
         >
           {!isKycVerified
             ? 'Complete KYC verification in Profile before claiming or accepting orders.'
-            : !isGpsReady
-              ? 'Live GPS is off. Enable location access to update pickups and claim orders.'
-              : 'You are currently Offline. Switch Online in the top bar to claim orders.'}
+            : 'You are currently Offline. Switch Online in the top bar to claim orders.'}
         </Alert>
       )}
 

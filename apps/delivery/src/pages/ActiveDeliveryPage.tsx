@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useOutletContext, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -18,6 +18,7 @@ import {
   ArrowBack as BackIcon,
   Call as CallIcon,
   Check as CheckSimpleIcon,
+  CheckBoxOutlineBlank as UncheckedBoxIcon,
   CheckCircle as CheckIcon,
   Close as RejectIcon,
   ContentCopy as CopyIcon,
@@ -94,6 +95,8 @@ export default function ActiveDeliveryPage() {
   const [failOpen, setFailOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [checkedItems, setCheckedItems] = useState<Record<number, boolean>>({});
+  const [nudgeVerify, setNudgeVerify] = useState(false);
+  const confirmSectionRef = useRef<HTMLDivElement | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<'pickup' | 'drop' | null>(null);
   const [resolvedDropCoords, setResolvedDropCoords] = useState<{ lat: number; lng: number } | null>(
     null,
@@ -282,6 +285,14 @@ export default function ActiveDeliveryPage() {
       window.setTimeout(() => setCopiedTarget((prev) => (prev === target ? null : prev)), 2000);
     } catch {
       // Clipboard unsupported
+    }
+  };
+
+  const triggerVerifyNudge = () => {
+    if (!allItemsChecked) {
+      setNudgeVerify(true);
+      confirmSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => setNudgeVerify(false), 1800);
     }
   };
 
@@ -524,84 +535,122 @@ export default function ActiveDeliveryPage() {
             </Stack>
 
             {/* Unified Product Verification Header + List */}
-            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 1.2, mb: 0.85 }}>
-              <Typography sx={{ fontWeight: 800, fontSize: '0.8rem', color: '#0F172A' }}>
-                Confirm products
-              </Typography>
-              <Stack
-                direction="row"
-                spacing={0.5}
-                alignItems="center"
-                sx={{
-                  px: 1,
-                  py: 0.25,
-                  borderRadius: 999,
-                  bgcolor: allItemsChecked ? '#ECFDF5' : '#FFFBEB',
-                  border: `1px solid ${allItemsChecked ? '#A7F3D0' : '#FDE68A'}`,
-                }}
-              >
-                {allItemsChecked && <CheckIcon sx={{ fontSize: 13, color: '#059669' }} />}
-                <Typography
-                  className="tnum"
-                  variant="caption"
+            <Box
+              ref={confirmSectionRef}
+              sx={{
+                mt: 1.2,
+                p: nudgeVerify ? 1 : 0,
+                borderRadius: 2,
+                bgcolor: nudgeVerify ? '#FFFBEB' : 'transparent',
+                outline: nudgeVerify ? '2px solid #F59E0B' : 'none',
+                transition: 'outline-color 180ms ease, background-color 180ms ease',
+              }}
+            >
+              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
+                <Typography sx={{ fontWeight: 800, fontSize: '0.82rem', color: '#0F172A' }}>
+                  Confirm products
+                </Typography>
+                <Stack
+                  direction="row"
+                  spacing={0.5}
+                  alignItems="center"
                   sx={{
-                    fontWeight: 700,
-                    fontSize: '0.7rem',
-                    color: allItemsChecked ? '#047857' : '#B45309',
+                    px: 1,
+                    py: 0.25,
+                    borderRadius: 999,
+                    bgcolor: allItemsChecked ? '#ECFDF5' : '#FFFBEB',
+                    border: `1px solid ${allItemsChecked ? '#A7F3D0' : '#FDE68A'}`,
                   }}
                 >
-                  {checkedCount} of {totalItems} verified
-                </Typography>
-              </Stack>
-            </Stack>
-
-            <Stack spacing={0.75}>
-              {assignment.itemsSummary.map((it, idx) => {
-                const isChecked = Boolean(checkedItems[idx]);
-                return (
-                  <Box
-                    key={idx}
-                    onClick={() => setCheckedItems((prev) => ({ ...prev, [idx]: !prev[idx] }))}
+                  {allItemsChecked && <CheckIcon sx={{ fontSize: 13, color: '#059669' }} />}
+                  <Typography
+                    className="tnum"
+                    variant="caption"
                     sx={{
-                      px: 1.1,
-                      py: 0.9,
-                      borderRadius: 2,
-                      bgcolor: isChecked ? '#ECFDF5' : '#FFFFFF',
-                      border: `1px solid ${isChecked ? '#6EE7B7' : '#E2E8F0'}`,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 1,
-                      cursor: 'pointer',
-                      transition: 'background-color 140ms ease, border-color 140ms ease',
+                      fontWeight: 700,
+                      fontSize: '0.7rem',
+                      color: allItemsChecked ? '#047857' : '#B45309',
                     }}
                   >
-                    <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-                      <Checkbox checked={isChecked} size="small" color="success" sx={{ p: 0.25 }} />
-                      {it.image && (
-                        <Avatar src={it.image} variant="rounded" sx={{ width: 32, height: 32, flexShrink: 0 }} />
-                      )}
-                      <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.84rem', lineHeight: 1.3, color: '#0F172A' }}>
-                        {it.name}
-                      </Typography>
-                    </Stack>
-                    <Chip
-                      label={`x${it.quantity}`}
-                      size="small"
-                      className="tnum"
+                    {checkedCount} of {totalItems} verified
+                  </Typography>
+                </Stack>
+              </Stack>
+
+              {!allItemsChecked && (
+                <Stack
+                  direction="row"
+                  spacing={0.75}
+                  alignItems="center"
+                  sx={{
+                    mb: 0.9,
+                    px: 1.1,
+                    py: 0.65,
+                    borderRadius: 1.75,
+                    bgcolor: '#FFFBEB',
+                    border: '1px solid #FDE68A',
+                  }}
+                >
+                  <UncheckedBoxIcon sx={{ fontSize: 15, color: '#D97706', flexShrink: 0 }} />
+                  <Typography variant="caption" sx={{ color: '#92400E', fontWeight: 600, fontSize: '0.73rem', lineHeight: 1.25 }}>
+                    Tap each item below to tick &amp; verify before confirming pickup.
+                  </Typography>
+                </Stack>
+              )}
+
+              <Stack spacing={0.75}>
+                {assignment.itemsSummary.map((it, idx) => {
+                  const isChecked = Boolean(checkedItems[idx]);
+                  return (
+                    <Box
+                      key={idx}
+                      onClick={() => setCheckedItems((prev) => ({ ...prev, [idx]: !prev[idx] }))}
                       sx={{
-                        height: 22,
-                        fontWeight: 700,
-                        fontSize: '0.72rem',
-                        bgcolor: isChecked ? '#D1FAE5' : '#F1F5F9',
-                        color: isChecked ? '#065F46' : '#334155',
-                        flexShrink: 0,
+                        px: 1.1,
+                        py: 0.9,
+                        borderRadius: 2,
+                        bgcolor: isChecked ? '#ECFDF5' : '#FFFFFF',
+                        border: `1px solid ${isChecked ? '#6EE7B7' : '#FCD34D'}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 1,
+                        cursor: 'pointer',
+                        transition: 'background-color 140ms ease, border-color 140ms ease',
                       }}
-                    />
-                  </Box>
-                );
-              })}
-            </Stack>
+                    >
+                      <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                        <Checkbox
+                          checked={isChecked}
+                          size="small"
+                          color="success"
+                          sx={{ p: 0.25, color: isChecked ? '#059669' : '#D97706' }}
+                        />
+                        {it.image && (
+                          <Avatar src={it.image} variant="rounded" sx={{ width: 32, height: 32, flexShrink: 0 }} />
+                        )}
+                        <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.84rem', lineHeight: 1.3, color: '#0F172A' }}>
+                          {it.name}
+                        </Typography>
+                      </Stack>
+                      <Chip
+                        label={isChecked ? `x${it.quantity}` : `Tap · x${it.quantity}`}
+                        size="small"
+                        className="tnum"
+                        sx={{
+                          height: 22,
+                          fontWeight: 700,
+                          fontSize: '0.7rem',
+                          bgcolor: isChecked ? '#D1FAE5' : '#FEF3C7',
+                          color: isChecked ? '#065F46' : '#92400E',
+                          flexShrink: 0,
+                        }}
+                      />
+                    </Box>
+                  );
+                })}
+              </Stack>
+            </Box>
           </Paper>
 
           {/* Locked Destination Card */}
@@ -710,7 +759,7 @@ export default function ActiveDeliveryPage() {
                   noWrap
                   sx={{ fontWeight: 800, color: '#047857', fontSize: '0.69rem', letterSpacing: '0.04em' }}
                 >
-                  STEP 2 • DELIVER TO CUSTOMER
+                  STEP 2 • CUSTOMER DROP
                 </Typography>
               </Stack>
               <Stack direction="row" spacing={0.65} alignItems="center" sx={{ flexShrink: 0 }}>
@@ -748,7 +797,7 @@ export default function ActiveDeliveryPage() {
                   startIcon={<CallIcon sx={{ fontSize: '14px !important' }} />}
                   sx={{ minHeight: 28, px: 1.15, py: 0.25, fontSize: '0.72rem', whiteSpace: 'nowrap' }}
                 >
-                  Call Customer
+                  Call
                 </Button>
               </Stack>
             </Stack>
@@ -859,11 +908,12 @@ export default function ActiveDeliveryPage() {
                 helperText={
                   allItemsChecked
                     ? "Slide to confirm you've collected all items."
-                    : `Tick all ${totalItems} item(s) above to unlock pickup confirmation.`
+                    : `Tick all ${totalItems} item(s) above first to unlock pickup.`
                 }
                 color="green"
                 disabled={confirmPickupDisabled}
                 isLoading={progressMutation.isPending}
+                onBlockedAttempt={triggerVerifyNudge}
                 onConfirm={() => progressMutation.mutate('picked_up')}
               />
             )}
@@ -936,9 +986,9 @@ export default function ActiveDeliveryPage() {
                 disabled={Boolean(customerBlockReason)}
                 onClick={() => setPodOpen(true)}
                 startIcon={<CheckIcon />}
-                sx={{ fontWeight: 700, py: 1.25 }}
+                sx={{ fontWeight: 700, py: 1.15 }}
               >
-                Complete Delivery (Customer OTP &amp; POD)
+                Verify OTP &amp; Complete Delivery
               </Button>
             )}
 

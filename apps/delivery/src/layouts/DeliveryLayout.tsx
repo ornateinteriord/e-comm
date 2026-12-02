@@ -770,8 +770,8 @@ export default function DeliveryLayout() {
           </Alert>
         )}
 
-        {/* GPS Required Gate Banner */}
-        {isKycVerified && !geo.isGpsReady && (
+        {/* GPS Required Gate Banner (suppressed during initial refresh probe) */}
+        {isKycVerified && !geo.isGpsReady && geo.gpsStatus !== 'checking' && (
           <Alert
             severity="error"
             icon={<GpsOffIcon />}
