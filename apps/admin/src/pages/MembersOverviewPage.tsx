@@ -31,6 +31,7 @@ import {
   Search as SearchIcon,
 } from '@mui/icons-material';
 import api from '../api/client';
+import LevelTokenCoinBadge from '../components/members-overview/LevelTokenCoinBadge';
 import LevelTokenTreeView from '../components/members-overview/LevelTokenTreeView';
 import CommissionTreeView from '../components/members-overview/CommissionTreeView';
 import type {
@@ -394,29 +395,9 @@ export default function MembersOverviewPage() {
                               </TableCell>
 
                               <TableCell>
-                                <Stack direction="row" spacing={0.75} alignItems="center">
-                                  <Chip
-                                    label={`Lvl ${member.level}`}
-                                    size="small"
-                                    sx={{
-                                      fontFamily: MONO,
-                                      fontWeight: 800,
-                                      fontSize: '0.72rem',
-                                      bgcolor: '#ecfdf5',
-                                      color: '#047857',
-                                    }}
-                                  />
-                                  <Chip
-                                    label={`${member.token} Tok`}
-                                    size="small"
-                                    sx={{
-                                      fontFamily: MONO,
-                                      fontWeight: 800,
-                                      fontSize: '0.72rem',
-                                      bgcolor: '#fff7ed',
-                                      color: '#c2410c',
-                                    }}
-                                  />
+                                <Stack direction="row" spacing={1.5} alignItems="center">
+                                  <LevelTokenCoinBadge variant="level" value={member.level} size={30} label="LEVEL" />
+                                  <LevelTokenCoinBadge variant="token" value={member.token} size={30} label="TOKENS" />
                                 </Stack>
                               </TableCell>
 
