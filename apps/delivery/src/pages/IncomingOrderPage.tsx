@@ -27,7 +27,11 @@ import type { DeliveryAssignment } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
 import type { GeolocationSyncState } from '../hooks/useGeolocationSync';
-import { formatRupeesFromPaise } from '../utils/navigation';
+import {
+  formatDestinationZone,
+  formatRupeesFromPaise,
+  formatStopAddress,
+} from '../utils/navigation';
 import {
   ORDER_BELL_DURATION_MS,
   markNativeAssignmentHandled,
@@ -266,16 +270,13 @@ export default function IncomingOrderPage() {
     (sum, item) => sum + Number(item.quantity || 1),
     0,
   );
-  const dropZoneLabel =
-    assignment.dropAreaLabel ||
-    [assignment.dropLocation?.city, assignment.dropLocation?.pincode].filter(Boolean).join(' - ') ||
-    'Delivery Zone';
+  const dropZoneLabel = formatDestinationZone(assignment.dropLocation, assignment.dropAreaLabel);
 
   return (
     <Box
       sx={{
         minHeight: '100vh',
-        bgcolor: '#F9FAFB',
+        bgcolor: '#F8FAFC',
         display: 'flex',
         flexDirection: 'column',
         maxWidth: 540,
@@ -283,15 +284,15 @@ export default function IncomingOrderPage() {
       }}
     >
       {/* Top Urgent Header */}
-      <Box sx={{ bgcolor: '#111827', color: '#FFFFFF', px: 2.5, pt: 2.5, pb: 2 }}>
+      <Box sx={{ bgcolor: '#0F172A', color: '#FFFFFF', px: 2, pt: 2, pb: 1.75 }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-          <Stack direction="row" alignItems="center" spacing={1.25}>
+          <Stack direction="row" alignItems="center" spacing={1.15}>
             <Box
               sx={{
-                width: 38,
-                height: 38,
+                width: 36,
+                height: 36,
                 borderRadius: '50%',
-                bgcolor: isRinging ? '#FF7900' : '#374151',
+                bgcolor: isRinging ? '#FF7900' : '#334155',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -300,10 +301,10 @@ export default function IncomingOrderPage() {
               <BellIcon fontSize="small" />
             </Box>
             <Box>
-              <Typography variant="caption" sx={{ color: '#FDBA74', fontWeight: 800, letterSpacing: '0.06em' }}>
+              <Typography variant="caption" sx={{ color: '#FDBA74', fontWeight: 800, fontSize: '0.67rem', letterSpacing: '0.06em' }}>
                 INCOMING DELIVERY ORDER
               </Typography>
-              <Typography variant="h6" sx={{ fontWeight: 800, color: '#FFFFFF', lineHeight: 1.2 }}>
+              <Typography className="tnum" sx={{ fontWeight: 800, fontSize: '1.08rem', color: '#FFFFFF', lineHeight: 1.2 }}>
                 Order #{assignment.orderNumber}
               </Typography>
             </Box>
@@ -312,12 +313,14 @@ export default function IncomingOrderPage() {
           <Stack direction="row" alignItems="center" spacing={0.75}>
             <Chip
               size="small"
+              className="tnum"
               label={isRinging ? `${secondsLeft}s` : 'Muted'}
               sx={{
-                bgcolor: isRinging ? '#EA580C' : '#374151',
+                bgcolor: isRinging ? '#EA580C' : '#334155',
                 color: '#FFFFFF',
                 fontWeight: 800,
-                minWidth: 52,
+                minWidth: 48,
+                height: 26,
               }}
             />
             <IconButton
@@ -328,7 +331,7 @@ export default function IncomingOrderPage() {
                   setIsRinging(false);
                 }
               }}
-              sx={{ color: '#E5E7EB', bgcolor: 'rgba(255,255,255,0.08)' }}
+              sx={{ color: '#E2E8F0', bgcolor: 'rgba(255,255,255,0.08)' }}
               aria-label="Mute ringtone"
             >
               {isRinging ? <SoundOnIcon fontSize="small" /> : <MuteIcon fontSize="small" />}
@@ -340,8 +343,8 @@ export default function IncomingOrderPage() {
           variant="determinate"
           value={isRinging ? progressPct : 0}
           sx={{
-            mt: 1.75,
-            height: 6,
+            mt: 1.5,
+            height: 5,
             borderRadius: 999,
             bgcolor: 'rgba(255,255,255,0.14)',
             '& .MuiLinearProgress-bar': {
@@ -350,38 +353,41 @@ export default function IncomingOrderPage() {
             },
           }}
         />
-        <Typography variant="caption" sx={{ color: '#D1D5DB', display: 'block', mt: 0.75 }}>
+        <Typography variant="caption" className="tnum" sx={{ color: '#CBD5E1', display: 'block', mt: 0.65, fontSize: '0.73rem' }}>
           {isRinging
-            ? `Bell ringtone playing (${secondsLeft}s) — tap Accept or Decline to stop`
+            ? `Bell alert playing (${secondsLeft}s) — tap Accept or Decline to stop`
             : 'Bell sound stopped after 30s — Accept or Decline below'}
         </Typography>
       </Box>
 
       {/* Main Details */}
-      <Box sx={{ flex: 1, p: 2, display: 'flex', flexDirection: 'column', gap: 1.75 }}>
+      <Box sx={{ flex: 1, p: 1.75, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
         {actionError && <Alert severity="error">{actionError}</Alert>}
 
-        <Paper elevation={0} sx={{ p: 2, borderRadius: 2, border: '1px solid #E5E7EB' }}>
+        <Paper elevation={0} sx={{ p: 1.75, borderRadius: 2.5, border: '1px solid #E2E8F0' }}>
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Box>
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, fontSize: '0.68rem', letterSpacing: '0.04em' }}>
                 TRIP PAYOUT
               </Typography>
-              <Typography variant="h4" sx={{ fontWeight: 800, color: '#059669' }}>
+              <Typography variant="h4" className="tnum" sx={{ fontWeight: 800, color: '#059669', lineHeight: 1.15 }}>
                 {formatRupeesFromPaise(assignment.payoutPaise)}
               </Typography>
             </Box>
             <Stack alignItems="flex-end" spacing={0.5}>
               <Chip
                 size="small"
+                className="tnum"
                 label={assignment.isCod ? `COD ${formatRupeesFromPaise(assignment.codAmountPaise)}` : 'PREPAID'}
                 sx={{
-                  fontWeight: 700,
-                  bgcolor: assignment.isCod ? '#FEF3C7' : '#DCFCE7',
-                  color: assignment.isCod ? '#B45309' : '#15803D',
+                  height: 24,
+                  fontWeight: 800,
+                  fontSize: '0.7rem',
+                  bgcolor: assignment.isCod ? '#FEF3C7' : '#ECFDF5',
+                  color: assignment.isCod ? '#B45309' : '#047857',
                 }}
               />
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+              <Typography variant="caption" className="tnum" color="text.secondary" sx={{ fontWeight: 700, fontSize: '0.74rem' }}>
                 {totalItemQty} {totalItemQty === 1 ? 'item' : 'items'}
                 {typeof assignment.distanceKm === 'number' ? ` • ${assignment.distanceKm} km away` : ''}
               </Typography>
@@ -390,35 +396,48 @@ export default function IncomingOrderPage() {
         </Paper>
 
         {/* Pickup Address ONLY */}
-        <Paper elevation={0} sx={{ p: 2, borderRadius: 2, border: '1px solid #FED7AA', bgcolor: '#FFFBF7' }}>
-          <Stack direction="row" spacing={1.25} alignItems="flex-start">
-            <PickupIcon sx={{ color: '#EA580C', mt: 0.25 }} />
-            <Box>
-              <Typography variant="caption" sx={{ fontWeight: 800, color: '#C2410C' }}>
-                PICKUP STORE ADDRESS
-              </Typography>
-              <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
-                {assignment.pickupLocation.name}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {assignment.pickupLocation.line1}
-                {assignment.pickupLocation.line2 ? `, ${assignment.pickupLocation.line2}` : ''},{' '}
-                {assignment.pickupLocation.city} - {assignment.pickupLocation.pincode}
-              </Typography>
-            </Box>
+        <Paper elevation={0} sx={{ p: 1.75, borderRadius: 2.5, border: '1px solid #FED7AA', bgcolor: '#FFFBF7' }}>
+          <Stack direction="row" spacing={0.75} alignItems="center">
+            <PickupIcon sx={{ color: '#EA580C', fontSize: 16 }} />
+            <Typography variant="caption" sx={{ fontWeight: 800, color: '#C2410C', fontSize: '0.69rem', letterSpacing: '0.04em' }}>
+              PICKUP FROM STORE
+            </Typography>
           </Stack>
+          <Typography sx={{ fontWeight: 800, fontSize: '1.12rem', color: '#0F172A', lineHeight: 1.2, mt: 0.65, mb: 0.35 }}>
+            {assignment.pickupLocation.name}
+          </Typography>
+          <Typography sx={{ fontSize: '0.82rem', lineHeight: 1.35, color: '#475569' }}>
+            {formatStopAddress(assignment.pickupLocation)}
+          </Typography>
         </Paper>
 
-        {/* Drop Zone Locked */}
-        <Paper elevation={0} sx={{ p: 1.75, borderRadius: 2, border: '1px solid #E5E7EB', bgcolor: '#FFFFFF' }}>
-          <Stack direction="row" spacing={1.25} alignItems="center">
-            <LockIcon fontSize="small" sx={{ color: '#6B7280' }} />
+        {/* Destination Locked */}
+        <Paper elevation={0} sx={{ px: 1.75, py: 1.25, borderRadius: 2.5, border: '1px solid #E2E8F0', bgcolor: '#F8FAFC' }}>
+          <Stack direction="row" spacing={1.25} alignItems="flex-start">
+            <Box
+              sx={{
+                width: 28,
+                height: 28,
+                borderRadius: 1.75,
+                bgcolor: '#E2E8F0',
+                color: '#64748B',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <LockIcon sx={{ fontSize: 15 }} />
+            </Box>
             <Box>
-              <Typography variant="caption" sx={{ fontWeight: 700, color: '#374151' }}>
-                DELIVERY ZONE: {dropZoneLabel}
+              <Typography variant="caption" sx={{ fontWeight: 800, fontSize: '0.67rem', color: '#64748B', textTransform: 'uppercase', display: 'block' }}>
+                Destination
               </Typography>
-              <Typography variant="caption" color="text.secondary" display="block">
-                Customer name, phone, and exact drop address unlock only after pickup confirmation.
+              <Typography sx={{ fontWeight: 800, fontSize: '0.92rem', color: '#0F172A', lineHeight: 1.25 }}>
+                {dropZoneLabel}
+              </Typography>
+              <Typography variant="caption" sx={{ color: '#64748B', display: 'block', fontSize: '0.73rem', lineHeight: 1.35 }}>
+                Customer address and phone number unlock after pickup confirmation.
               </Typography>
             </Box>
           </Stack>

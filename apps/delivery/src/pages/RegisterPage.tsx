@@ -107,13 +107,15 @@ export default function RegisterPage() {
   };
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: '#F8FAFC', py: { xs: 3, sm: 5 }, px: 2 }}>
+    <Box sx={{ minHeight: '100vh', bgcolor: '#F8FAFC', py: { xs: 2.5, sm: 4 }, px: 1.5 }}>
       <Container maxWidth="sm">
-        <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 4 }, borderRadius: 3, border: '1px solid #E2E8F0' }}>
-          <Box sx={{ textAlign: 'center', mb: 3 }}>
-            <Box component="img" src="/logo.svg" alt="E-Shopy" sx={{ height: 34, mx: 'auto', mb: 1.5 }} />
-            <Typography variant="h5">Join E-Shopy Delivery Fleet</Typography>
-            <Typography variant="body2" color="text.secondary">
+        <Paper elevation={0} sx={{ p: { xs: 2.25, sm: 3.5 }, borderRadius: 3, border: '1px solid #E2E8F0' }}>
+          <Box sx={{ textAlign: 'center', mb: 2.25 }}>
+            <Box component="img" src="/logo.svg" alt="E-Shopy" sx={{ height: 32, mx: 'auto', mb: 1.25 }} />
+            <Typography variant="h5" sx={{ fontSize: '1.25rem', mb: 0.3 }}>
+              Join E-Shopy Delivery Fleet
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.79rem', lineHeight: 1.35, display: 'block' }}>
               Register with your vehicle and KYC details. Admin activation unlocks deliveries.
             </Typography>
           </Box>

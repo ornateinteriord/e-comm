@@ -5,8 +5,10 @@ import {
   calculateStopDistanceKm,
   calculateStopDistanceMeters,
   evaluateStopGeofence,
+  formatDestinationZone,
   formatDistanceMetersLabel,
   formatRupeesFromPaise,
+  formatStopAddress,
   isAssignmentDropUnlocked,
   resolveVisibleReceiverName,
 } from '../utils/navigation';
@@ -135,5 +137,19 @@ describe('Delivery App Utilities', () => {
         dropLocation: drop,
       }),
     ).toBeNull();
+  });
+
+  it('formats concise stop addresses and clean "City, Pincode" locked destination zones', () => {
+    expect(
+      formatStopAddress({
+        line1: '#148/E, Stage 1,',
+        line2: 'Vijayanagara',
+        city: 'Bengaluru',
+        pincode: '560040',
+      }),
+    ).toBe('#148/E, Stage 1, Vijayanagara, Bengaluru - 560040');
+
+    expect(formatDestinationZone({ city: 'Moodabidre', pincode: '574213' })).toBe('Moodabidre, 574213');
+    expect(formatDestinationZone(undefined, 'Moodabidre - 574213')).toBe('Moodabidre, 574213');
   });
 });

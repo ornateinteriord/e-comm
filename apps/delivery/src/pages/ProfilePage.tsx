@@ -311,15 +311,15 @@ export default function ProfilePage() {
 
   return (
     <Box>
-      <Typography variant="h5" sx={{ mb: 0.5 }}>
+      <Typography variant="h5" sx={{ fontSize: '1.22rem', mb: 0.25 }}>
         Partner Profile &amp; KYC
       </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+      <Typography variant="caption" className="tnum" color="text.secondary" sx={{ display: 'block', mb: 1.75, fontSize: '0.78rem' }}>
         Rider ID: <strong>{partner?.partnerId}</strong> • Mobile: <strong>{partner?.mobileNumber}</strong>
       </Typography>
 
       {message && (
-        <Alert severity={message.type} onClose={() => setMessage(null)} sx={{ mb: 2.5 }}>
+        <Alert severity={message.type} onClose={() => setMessage(null)} sx={{ mb: 1.75, borderRadius: 2.5 }}>
           {message.text}
         </Alert>
       )}
@@ -328,32 +328,33 @@ export default function ProfilePage() {
       <Paper
         elevation={0}
         sx={{
-          p: 2.25,
-          mb: 2.5,
-          borderRadius: 3,
-          border: `1px solid ${kycStatus === 'verified' ? '#86EFAC' : kycStatus === 'rejected' ? '#FCA5A5' : '#FDE68A'}`,
-          bgcolor: kycStatus === 'verified' ? '#F0FDF4' : kycStatus === 'rejected' ? '#FEF2F2' : '#FFFBEB',
+          p: 1.65,
+          mb: 1.75,
+          borderRadius: 2.5,
+          border: `1px solid ${kycStatus === 'verified' ? '#A7F3D0' : kycStatus === 'rejected' ? '#FCA5A5' : '#FDE68A'}`,
+          bgcolor: kycStatus === 'verified' ? '#ECFDF5' : kycStatus === 'rejected' ? '#FEF2F2' : '#FFFBEB',
         }}
       >
         <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
           <Stack direction="row" spacing={1} alignItems="center">
             <VerifiedIcon
               sx={{
-                color: kycStatus === 'verified' ? '#16A34A' : kycStatus === 'rejected' ? '#DC2626' : '#D97706',
+                fontSize: 20,
+                color: kycStatus === 'verified' ? '#059669' : kycStatus === 'rejected' ? '#DC2626' : '#D97706',
               }}
             />
             <Box>
-              <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
-                Verification Status: {kycStatus.replace('_', ' ').toUpperCase()}
+              <Typography variant="subtitle2" sx={{ fontWeight: 800, fontSize: '0.88rem', color: '#0F172A' }}>
+                Verification: {kycStatus.replace('_', ' ').toUpperCase()}
               </Typography>
-              <Typography variant="caption" color="text.secondary">
+              <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.35, display: 'block' }}>
                 {kycStatus === 'verified'
-                  ? 'You are fully verified. Profile and KYC documents are permanently locked.'
+                  ? 'Verified account. Profile and KYC documents are permanently locked.'
                   : kycStatus === 'submitted'
-                    ? 'All required KYC documents uploaded & locked. Waiting for Admin verification.'
+                    ? 'All required KYC documents uploaded & locked. Awaiting Admin verification.'
                     : kycStatus === 'rejected'
-                      ? `Rejected: ${partner?.kycRejectionReason || 'Replace blurry/invalid documents below and resubmit.'}`
-                      : 'Upload all required KYC documents (and fill empty fields) so Admin can verify your account.'}
+                      ? `Rejected: ${partner?.kycRejectionReason || 'Re-upload flagged documents below and resubmit.'}`
+                      : 'Upload all required KYC documents (and fill empty fields) for verification.'}
               </Typography>
             </Box>
           </Stack>
@@ -361,12 +362,12 @@ export default function ProfilePage() {
             size="small"
             label={kycStatus === 'verified' ? 'VERIFIED & LOCKED' : kycStatus.toUpperCase()}
             color={kycStatus === 'verified' ? 'success' : kycStatus === 'rejected' ? 'error' : 'warning'}
-            sx={{ fontWeight: 800 }}
+            sx={{ height: 22, fontWeight: 800, fontSize: '0.67rem' }}
           />
         </Stack>
       </Paper>
 
-      <Paper elevation={0} sx={{ p: { xs: 2.25, sm: 3 }, border: '1px solid #E2E8F0', borderRadius: 3, mb: 2.5 }}>
+      <Paper elevation={0} sx={{ p: { xs: 1.75, sm: 2.5 }, border: '1px solid #E2E8F0', borderRadius: 2.5, mb: 1.75 }}>
         <Box component="form" onSubmit={handleSave}>
           <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
             <Box>
@@ -684,12 +685,12 @@ export default function ProfilePage() {
       </Paper>
 
       {/* Rider Help & Support Queries Card */}
-      <Paper elevation={0} sx={{ p: { xs: 2.25, sm: 3 }, border: '1px solid #E2E8F0', borderRadius: 3, mb: 2.5 }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5}>
-          <Box>
-            <Stack direction="row" spacing={1} alignItems="center">
-              <SupportIcon sx={{ color: '#FF7900' }} />
-              <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
+      <Paper elevation={0} sx={{ p: { xs: 1.75, sm: 2.5 }, border: '1px solid #E2E8F0', borderRadius: 2.5, mb: 1.75 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.25}>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Stack direction="row" spacing={0.85} alignItems="center" flexWrap="wrap">
+              <SupportIcon sx={{ color: '#FF7900', fontSize: 19 }} />
+              <Typography variant="subtitle1" sx={{ fontWeight: 800, fontSize: '0.94rem' }}>
                 Help &amp; Support Queries
               </Typography>
               {(supportMeta?.unreadCount ?? 0) > 0 && (
@@ -697,11 +698,11 @@ export default function ProfilePage() {
                   size="small"
                   color="error"
                   label={`${supportMeta!.unreadCount} New Reply`}
-                  sx={{ height: 20, fontSize: '0.7rem', fontWeight: 800 }}
+                  sx={{ height: 20, fontSize: '0.67rem', fontWeight: 800 }}
                 />
               )}
             </Stack>
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.35, mt: 0.2 }}>
               {supportMeta?.activeCount
                 ? `${supportMeta.activeCount} active ticket(s) — report order, payout, app, or KYC change issues.`
                 : 'Raise a ticket for order issues, COD/payout disputes, app bugs, or locked profile updates.'}
@@ -722,7 +723,7 @@ export default function ProfilePage() {
       </Paper>
 
       {/* Android App Download / Version Card */}
-      <Paper elevation={0} sx={{ p: { xs: 2.25, sm: 3 }, border: '1px solid #E2E8F0', borderRadius: 3, mb: 2.5 }}>
+      <Paper elevation={0} sx={{ p: { xs: 1.75, sm: 2.5 }, border: '1px solid #E2E8F0', borderRadius: 2.5, mb: 1.75 }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5}>
           <Box>
             <Stack direction="row" spacing={1} alignItems="center">

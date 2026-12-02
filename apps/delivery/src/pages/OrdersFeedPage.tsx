@@ -32,7 +32,12 @@ import { useDeliveryAuthStore } from '../store/auth.store';
 import { useDeliveryAppReleaseStore } from '../store/appRelease.store';
 import type { GeolocationSyncState } from '../hooks/useGeolocationSync';
 import DispatchRadarSearch from '../components/common/DispatchRadarSearch';
-import { formatRupeesFromPaise, isAssignmentDropUnlocked } from '../utils/navigation';
+import {
+  formatDestinationZone,
+  formatRupeesFromPaise,
+  formatStopAddress,
+  isAssignmentDropUnlocked,
+} from '../utils/navigation';
 import { playConfirmationChime, stopOrderBellAlert } from '../utils/orderAlertAudio';
 
 const STATUS_DISPLAY: Record<DeliveryAssignmentStatus, string> = {
@@ -190,35 +195,38 @@ export default function OrdersFeedPage() {
 
   return (
     <Box>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
         <Box>
-          <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap">
-            <Typography variant="h5">Delivery Dispatch</Typography>
+          <Stack direction="row" alignItems="center" spacing={0.85} flexWrap="wrap">
+            <Typography variant="h5" sx={{ fontSize: '1.22rem' }}>
+              Delivery Dispatch
+            </Typography>
             {otaWebVersion && (
               <Chip
                 size="small"
-                label={`OTA ${otaWebVersion}`}
+                label={`v${otaWebVersion}`}
                 sx={{
-                  height: 22,
-                  fontWeight: 800,
-                  fontSize: '0.7rem',
-                  bgcolor: '#ECFDF5',
-                  color: '#047857',
-                  border: '1px solid #6EE7B7',
+                  height: 20,
+                  fontWeight: 700,
+                  fontSize: '0.66rem',
+                  bgcolor: '#F1F5F9',
+                  color: '#64748B',
+                  border: '1px solid #E2E8F0',
                 }}
               />
             )}
           </Stack>
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.77rem' }}>
             Claim available deliveries or manage assigned pickups
           </Typography>
         </Box>
         <IconButton
+          size="small"
           onClick={refreshAll}
           aria-label="Refresh orders"
-          sx={{ bgcolor: '#FFFFFF', border: '1px solid #E5E7EB', flexShrink: 0 }}
+          sx={{ width: 34, height: 34, bgcolor: '#FFFFFF', border: '1px solid #E2E8F0', flexShrink: 0 }}
         >
-          <RefreshIcon />
+          <RefreshIcon fontSize="small" />
         </IconButton>
       </Stack>
 
@@ -227,40 +235,44 @@ export default function OrdersFeedPage() {
         <Paper
           elevation={0}
           sx={{
-            p: 1.75,
-            mb: 2,
-            borderRadius: 2,
-            bgcolor: '#111827',
+            p: 1.5,
+            mb: 1.5,
+            borderRadius: 2.5,
+            bgcolor: '#0F172A',
             color: '#FFFFFF',
-            border: '1px solid #1F2937',
+            border: '1px solid #1E293B',
           }}
         >
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
             justifyContent="space-between"
             alignItems={{ xs: 'stretch', sm: 'center' }}
-            spacing={1.5}
+            spacing={1.25}
           >
             <Box sx={{ minWidth: 0 }}>
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.25 }}>
+              <Stack direction="row" spacing={0.85} alignItems="center" sx={{ mb: 0.2 }}>
                 <Box
                   sx={{
-                    width: 8,
-                    height: 8,
+                    width: 7.5,
+                    height: 7.5,
                     borderRadius: '50%',
                     bgcolor: bannerTrip.status === 'assigned' ? '#F59E0B' : '#10B981',
                     flexShrink: 0,
                   }}
                 />
-                <Typography variant="caption" sx={{ fontWeight: 800, color: '#FDBA74', letterSpacing: '0.04em' }}>
+                <Typography
+                  variant="caption"
+                  className="tnum"
+                  sx={{ fontWeight: 800, color: '#FDBA74', fontSize: '0.69rem', letterSpacing: '0.04em' }}
+                >
                   {bannerTrip.status === 'assigned' ? 'PENDING ASSIGNMENT' : 'ACTIVE TRIP IN PROGRESS'} • #
                   {bannerTrip.orderNumber}
                 </Typography>
               </Stack>
-              <Typography variant="subtitle2" noWrap sx={{ color: '#FFFFFF', fontWeight: 700 }}>
+              <Typography variant="subtitle2" noWrap sx={{ color: '#FFFFFF', fontWeight: 800, fontSize: '0.92rem' }}>
                 {STATUS_DISPLAY[bannerTrip.status]}
               </Typography>
-              <Typography variant="caption" noWrap sx={{ color: '#D1D5DB', display: 'block' }}>
+              <Typography variant="caption" noWrap sx={{ color: '#CBD5E1', display: 'block', fontSize: '0.75rem' }}>
                 {isAssignmentDropUnlocked(bannerTrip)
                   ? `Deliver to ${bannerTrip.dropLocation.name} (${bannerTrip.dropLocation.city})`
                   : `Pickup: ${bannerTrip.pickupLocation.name} (${bannerTrip.pickupLocation.city})`}
@@ -270,7 +282,7 @@ export default function OrdersFeedPage() {
             <Button
               variant="contained"
               size="small"
-              endIcon={<ArrowIcon />}
+              endIcon={<ArrowIcon sx={{ fontSize: 16 }} />}
               onClick={() =>
                 navigate(
                   bannerTrip.status === 'assigned'
@@ -278,7 +290,7 @@ export default function OrdersFeedPage() {
                     : `/deliveries/${bannerTrip.id}`,
                 )
               }
-              sx={{ flexShrink: 0, fontWeight: 700 }}
+              sx={{ flexShrink: 0, fontWeight: 800, minHeight: 36 }}
             >
               {bannerTrip.status === 'assigned' ? 'Review Order' : 'Open Active Trip'}
             </Button>
@@ -296,7 +308,7 @@ export default function OrdersFeedPage() {
               </Button>
             ) : undefined
           }
-          sx={{ mb: 2, borderRadius: 2 }}
+          sx={{ mb: 1.5, borderRadius: 2.5, py: 0.35, fontSize: '0.79rem' }}
         >
           {!isKycVerified
             ? 'Complete KYC verification in Profile before claiming or accepting orders.'
@@ -307,36 +319,39 @@ export default function OrdersFeedPage() {
       )}
 
       {actionError && (
-        <Alert severity="error" onClose={() => setActionError(null)} sx={{ mb: 2 }}>
+        <Alert severity="error" onClose={() => setActionError(null)} sx={{ mb: 1.5, borderRadius: 2.5 }}>
           {actionError}
         </Alert>
       )}
 
-      <Paper elevation={0} sx={{ mb: 2, border: '1px solid #E5E7EB', borderRadius: 2 }}>
+      <Paper elevation={0} sx={{ mb: 1.5, border: '1px solid #E2E8F0', borderRadius: 2.5, overflow: 'hidden' }}>
         <Tabs
           value={tab}
           onChange={(_e, val) => setTab(val)}
           variant="fullWidth"
           textColor="primary"
           indicatorColor="primary"
+          sx={{ minHeight: 42, '& .MuiTab-root': { minHeight: 42, py: 0.75, fontSize: '0.8rem', fontWeight: 700 } }}
         >
-          <Tab label={`Available (${availableOrders.length})`} sx={{ fontWeight: 700 }} />
-          <Tab label={`My Tasks (${activeAssignments.length})`} sx={{ fontWeight: 700 }} />
-          <Tab label="History" sx={{ fontWeight: 700 }} />
+          <Tab label={`Available (${availableOrders.length})`} className="tnum" />
+          <Tab label={`My Tasks (${activeAssignments.length})`} className="tnum" />
+          <Tab label="History" />
         </Tabs>
       </Paper>
 
       {/* TAB 0: AVAILABLE POOL */}
       {tab === 0 && (
-        <Stack spacing={1.75}>
+        <Stack spacing={1.25}>
           {isLoadingAvailable ? (
             <Box sx={{ py: 8, textAlign: 'center' }}>
               <CircularProgress />
             </Box>
           ) : availableOrders.length === 0 ? (
-            <Paper elevation={0} sx={{ p: 4.5, textAlign: 'center', border: '1px solid #E5E7EB', borderRadius: 2 }}>
-              <ShippingIcon sx={{ fontSize: 42, color: '#9CA3AF', mb: 1 }} />
-              <Typography variant="subtitle1">No unassigned orders ready right now</Typography>
+            <Paper elevation={0} sx={{ p: 4, textAlign: 'center', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
+              <ShippingIcon sx={{ fontSize: 40, color: '#94A3B8', mb: 1 }} />
+              <Typography variant="subtitle1" sx={{ mb: 0.5 }}>
+                No unassigned orders ready right now
+              </Typography>
               <Typography variant="body2" color="text.secondary">
                 Stay online — new seller-packed orders will appear here automatically.
               </Typography>
@@ -346,58 +361,78 @@ export default function OrdersFeedPage() {
               <Paper
                 key={order.id}
                 elevation={0}
-                sx={{ p: 2, border: '1px solid #E5E7EB', borderRadius: 2 }}
+                sx={{ p: 1.65, border: '1px solid #E2E8F0', borderRadius: 2.5 }}
               >
-                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.15 }}>
+                  <Stack direction="row" spacing={0.85} alignItems="center">
+                    <Typography className="tnum" sx={{ fontWeight: 800, fontSize: '0.96rem', color: '#0F172A' }}>
                       #{order.orderNumber}
                     </Typography>
                     <Chip
                       size="small"
                       label={order.isCod ? `COD ${formatRupeesFromPaise(order.codAmountPaise)}` : 'PREPAID'}
+                      className="tnum"
                       sx={{
-                        fontWeight: 700,
-                        fontSize: '0.7rem',
-                        bgcolor: order.isCod ? '#FEF3C7' : '#DCFCE7',
-                        color: order.isCod ? '#B45309' : '#15803D',
+                        height: 22,
+                        fontWeight: 800,
+                        fontSize: '0.67rem',
+                        bgcolor: order.isCod ? '#FEF3C7' : '#ECFDF5',
+                        color: order.isCod ? '#B45309' : '#047857',
                       }}
                     />
                   </Stack>
                   <Chip
                     size="small"
                     label={`Earn ${formatRupeesFromPaise(order.estimatedPayoutPaise)}`}
-                    sx={{ fontWeight: 700, bgcolor: '#FFF7ED', color: '#C2410C', border: '1px solid #FED7AA' }}
+                    className="tnum"
+                    sx={{
+                      height: 24,
+                      fontWeight: 800,
+                      fontSize: '0.74rem',
+                      bgcolor: '#FFF7ED',
+                      color: '#C2410C',
+                      border: '1px solid #FED7AA',
+                    }}
                   />
                 </Stack>
 
-                <Stack spacing={1.25} sx={{ mb: 2 }}>
-                  <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'flex-start' }}>
-                    <StoreIcon sx={{ fontSize: 18, color: '#FF7900', mt: 0.2 }} />
+                <Stack spacing={1} sx={{ mb: 1.35 }}>
+                  <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+                    <StoreIcon sx={{ fontSize: 17, color: '#EA580C', mt: 0.2, flexShrink: 0 }} />
                     <Box sx={{ minWidth: 0 }}>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, fontSize: '0.68rem', display: 'block' }}>
                         PICKUP • {order.estimatedDistanceKm ? `${order.estimatedDistanceKm} km away` : 'Seller Hub'}
                       </Typography>
-                      <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                      <Typography sx={{ fontWeight: 800, fontSize: '0.96rem', color: '#0F172A', lineHeight: 1.22, my: 0.15 }}>
                         {order.pickupLocation.name}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {order.pickupLocation.line1}, {order.pickupLocation.city} - {order.pickupLocation.pincode}
+                      <Typography sx={{ fontSize: '0.78rem', lineHeight: 1.35, color: '#475569' }}>
+                        {formatStopAddress(order.pickupLocation)}
                       </Typography>
                     </Box>
                   </Box>
 
-                  <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'flex-start' }}>
-                    <LockIcon sx={{ fontSize: 17, color: '#6B7280', mt: 0.2 }} />
+                  <Box
+                    sx={{
+                      px: 1.15,
+                      py: 0.9,
+                      borderRadius: 2,
+                      bgcolor: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      display: 'flex',
+                      gap: 1,
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <LockIcon sx={{ fontSize: 15, color: '#64748B', mt: 0.2, flexShrink: 0 }} />
                     <Box>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
-                        DELIVERY ZONE • {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}
+                      <Typography variant="caption" sx={{ fontWeight: 700, fontSize: '0.67rem', color: '#64748B', textTransform: 'uppercase', display: 'block' }}>
+                        Destination • {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}
                       </Typography>
-                      <Typography variant="body2" sx={{ fontWeight: 700, color: '#374151' }}>
-                        {order.dropAreaLabel ||
-                          [order.dropLocation.city, order.dropLocation.pincode].filter(Boolean).join(' - ')}
+                      <Typography sx={{ fontWeight: 800, fontSize: '0.84rem', color: '#0F172A', lineHeight: 1.25 }}>
+                        {formatDestinationZone(order.dropLocation, order.dropAreaLabel)}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary">
+                      <Typography variant="caption" sx={{ fontSize: '0.72rem', color: '#64748B' }}>
                         Customer address unlocks after pickup confirmation
                       </Typography>
                     </Box>
@@ -433,9 +468,9 @@ export default function OrdersFeedPage() {
 
       {/* TAB 1: ACTIVE / ADMIN-ASSIGNED TASKS */}
       {tab === 1 && (
-        <Stack spacing={1.75}>
+        <Stack spacing={1.25}>
           {activeAssignments.length === 0 ? (
-            <Paper elevation={0} sx={{ border: '1px solid #E5E7EB', borderRadius: 2 }}>
+            <Paper elevation={0} sx={{ border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
               <DispatchRadarSearch isOnline={isDutyOnline} />
             </Paper>
           ) : (
@@ -443,14 +478,14 @@ export default function OrdersFeedPage() {
               <Paper
                 key={task.id}
                 elevation={0}
-                sx={{ p: 2, border: '1px solid #E5E7EB', borderRadius: 2 }}
+                sx={{ p: 1.65, border: '1px solid #E2E8F0', borderRadius: 2.5 }}
               >
                 <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
                   <Box>
-                    <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
+                    <Typography className="tnum" sx={{ fontWeight: 800, fontSize: '0.96rem', color: '#0F172A' }}>
                       Order #{task.orderNumber}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography variant="caption" className="tnum" color="text.secondary" sx={{ fontSize: '0.72rem' }}>
                       {task.assignmentCode} • {task.assignmentMode === 'admin_assigned' ? 'Admin Assigned' : 'Self Claimed'}
                     </Typography>
                   </Box>
@@ -458,38 +493,71 @@ export default function OrdersFeedPage() {
                     size="small"
                     label={task.status.replace(/_/g, ' ').toUpperCase()}
                     color="primary"
-                    sx={{ fontWeight: 700, fontSize: '0.68rem' }}
+                    sx={{ height: 22, fontWeight: 800, fontSize: '0.67rem' }}
                   />
                 </Stack>
 
-                <Divider sx={{ my: 1.25 }} />
+                <Divider sx={{ my: 1 }} />
 
-                <Typography variant="body2" sx={{ mb: 0.75 }}>
-                  <strong>Pickup:</strong> {task.pickupLocation.name} — {task.pickupLocation.line1},{' '}
-                  {task.pickupLocation.city} ({task.pickupLocation.pincode})
-                </Typography>
+                <Box sx={{ mb: 1 }}>
+                  <Typography variant="caption" sx={{ fontWeight: 700, fontSize: '0.66rem', color: '#C2410C', display: 'block' }}>
+                    PICKUP FROM STORE
+                  </Typography>
+                  <Typography sx={{ fontWeight: 800, fontSize: '0.94rem', color: '#0F172A', lineHeight: 1.25 }}>
+                    {task.pickupLocation.name}
+                  </Typography>
+                  <Typography sx={{ fontSize: '0.78rem', lineHeight: 1.35, color: '#475569' }}>
+                    {task.pickupLocation.line1}, {task.pickupLocation.city} ({task.pickupLocation.pincode})
+                  </Typography>
+                </Box>
+
                 {isAssignmentDropUnlocked(task) ? (
-                  <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 1.5 }}>
-                    <PlaceIcon sx={{ fontSize: 17, color: '#059669' }} />
-                    <Typography variant="body2">
-                      <strong>Drop:</strong> {task.dropLocation.name} — {task.dropLocation.line1},{' '}
+                  <Box
+                    sx={{
+                      p: 1,
+                      mb: 1.35,
+                      borderRadius: 2,
+                      bgcolor: '#ECFDF5',
+                      border: '1px solid #A7F3D0',
+                      display: 'flex',
+                      gap: 0.75,
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <PlaceIcon sx={{ fontSize: 16, color: '#059669', mt: 0.15, flexShrink: 0 }} />
+                    <Typography sx={{ fontSize: '0.78rem', lineHeight: 1.35, color: '#065F46' }}>
+                      <strong>{task.dropLocation.name}</strong> — {task.dropLocation.line1},{' '}
                       {task.dropLocation.city} ({task.dropLocation.pincode})
                     </Typography>
-                  </Stack>
+                  </Box>
                 ) : (
-                  <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 1.5, color: '#6B7280' }}>
-                    <LockIcon sx={{ fontSize: 16 }} />
-                    <Typography variant="caption" sx={{ fontWeight: 600 }}>
-                      Drop Zone:{' '}
-                      {task.dropAreaLabel ||
-                        [task.dropLocation.city, task.dropLocation.pincode].filter(Boolean).join(' - ')}{' '}
-                      • Customer address unlocks after pickup
-                    </Typography>
-                  </Stack>
+                  <Box
+                    sx={{
+                      px: 1.15,
+                      py: 0.85,
+                      mb: 1.35,
+                      borderRadius: 2,
+                      bgcolor: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      display: 'flex',
+                      gap: 0.85,
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <LockIcon sx={{ fontSize: 14, color: '#64748B', mt: 0.2, flexShrink: 0 }} />
+                    <Box>
+                      <Typography sx={{ fontWeight: 700, fontSize: '0.76rem', color: '#0F172A' }}>
+                        Destination: {formatDestinationZone(task.dropLocation, task.dropAreaLabel)}
+                      </Typography>
+                      <Typography variant="caption" sx={{ fontSize: '0.7rem', color: '#64748B' }}>
+                        Customer address unlocks after pickup
+                      </Typography>
+                    </Box>
+                  </Box>
                 )}
 
                 {task.status === 'assigned' ? (
-                  <Stack direction="row" spacing={1.25}>
+                  <Stack direction="row" spacing={1}>
                     <Button
                       fullWidth
                       variant="outlined"
@@ -517,6 +585,7 @@ export default function OrdersFeedPage() {
                     variant="contained"
                     onClick={() => navigate(`/deliveries/${task.id}`)}
                     startIcon={<BikeIcon />}
+                    className="tnum"
                   >
                     Open Live Trip ({formatRupeesFromPaise(task.payoutPaise)})
                   </Button>
@@ -529,13 +598,13 @@ export default function OrdersFeedPage() {
 
       {/* TAB 2: HISTORY */}
       {tab === 2 && (
-        <Stack spacing={1.5}>
+        <Stack spacing={1.25}>
           {isLoadingHistory ? (
             <Box sx={{ py: 8, textAlign: 'center' }}>
               <CircularProgress />
             </Box>
           ) : historyAssignments.length === 0 ? (
-            <Paper elevation={0} sx={{ p: 4.5, textAlign: 'center', border: '1px solid #E5E7EB', borderRadius: 2 }}>
+            <Paper elevation={0} sx={{ p: 4, textAlign: 'center', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
               <Typography variant="body2" color="text.secondary">
                 No completed or past deliveries yet.
               </Typography>
@@ -545,26 +614,26 @@ export default function OrdersFeedPage() {
               <Paper
                 key={item.id}
                 elevation={0}
-                sx={{ p: 2, border: '1px solid #E5E7EB', borderRadius: 2 }}
+                sx={{ p: 1.65, border: '1px solid #E2E8F0', borderRadius: 2.5 }}
               >
                 <Stack direction="row" justifyContent="space-between" alignItems="center">
                   <Box>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                    <Typography className="tnum" sx={{ fontWeight: 800, fontSize: '0.9rem', color: '#0F172A' }}>
                       #{item.orderNumber}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.73rem' }}>
                       {item.dropLocation.city} • {new Date(item.updatedAt).toLocaleString('en-IN')}
                     </Typography>
                   </Box>
-                  <Stack alignItems="flex-end" spacing={0.5}>
+                  <Stack alignItems="flex-end" spacing={0.4}>
                     <Chip
                       size="small"
                       label={item.status.toUpperCase()}
                       color={item.status === 'delivered' ? 'success' : 'error'}
-                      sx={{ fontWeight: 700, fontSize: '0.68rem' }}
+                      sx={{ height: 20, fontWeight: 800, fontSize: '0.65rem' }}
                     />
                     {item.status === 'delivered' && (
-                      <Typography variant="caption" sx={{ fontWeight: 800, color: '#047857' }}>
+                      <Typography variant="caption" className="tnum" sx={{ fontWeight: 800, color: '#047857' }}>
                         +{formatRupeesFromPaise(item.payoutPaise + (item.tipPaise || 0))}
                       </Typography>
                     )}

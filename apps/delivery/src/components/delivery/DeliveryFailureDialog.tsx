@@ -8,14 +8,12 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControl,
-  FormControlLabel,
   Radio,
-  RadioGroup,
   Stack,
   TextField,
+  Typography,
 } from '@mui/material';
-import { ReportProblem as ProblemIcon } from '@mui/icons-material';
+import { WarningAmberRounded as WarningIcon } from '@mui/icons-material';
 import api from '../../api/client';
 
 const FAILURE_REASONS = [
@@ -77,46 +75,97 @@ export default function DeliveryFailureDialog({
   };
 
   return (
-    <Dialog open={open} onClose={() => !isSubmitting && onClose()} fullWidth maxWidth="xs">
-      <DialogTitle sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 1, color: '#B91C1C' }}>
-        <ProblemIcon />
-        Report Delivery Issue
+    <Dialog
+      open={open}
+      onClose={() => !isSubmitting && onClose()}
+      fullWidth
+      maxWidth="xs"
+      PaperProps={{ sx: { borderRadius: 3 } }}
+    >
+      <DialogTitle sx={{ fontWeight: 800, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 1, pb: 1 }}>
+        <Box
+          sx={{
+            width: 30,
+            height: 30,
+            borderRadius: 2,
+            bgcolor: '#FEF2F2',
+            color: '#DC2626',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <WarningIcon fontSize="small" />
+        </Box>
+        Report an Issue
       </DialogTitle>
       <Box component="form" onSubmit={handleSubmit}>
-        <DialogContent dividers>
-          <Stack spacing={2}>
+        <DialogContent dividers sx={{ pt: 1.5, pb: 2 }}>
+          <Stack spacing={1}>
             {error && <Alert severity="error">{error}</Alert>}
-            <FormControl>
-              <RadioGroup value={selectedReason} onChange={(e) => setSelectedReason(e.target.value)}>
-                {FAILURE_REASONS.map((r) => (
-                  <FormControlLabel key={r} value={r} control={<Radio size="small" />} label={r} />
-                ))}
-              </RadioGroup>
-            </FormControl>
+            <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 700, mb: 0.25 }}>
+              Select issue category
+            </Typography>
+            <Stack spacing={0.75}>
+              {FAILURE_REASONS.map((reason) => {
+                const active = selectedReason === reason;
+                return (
+                  <Box
+                    key={reason}
+                    onClick={() => setSelectedReason(reason)}
+                    sx={{
+                      px: 1.25,
+                      py: 0.75,
+                      borderRadius: 2,
+                      border: `1px solid ${active ? '#FCA5A5' : '#E2E8F0'}`,
+                      bgcolor: active ? '#FEF2F2' : '#FFFFFF',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 0.75,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Radio
+                      checked={active}
+                      size="small"
+                      sx={{ p: 0.25, color: '#94A3B8', '&.Mui-checked': { color: '#DC2626' } }}
+                    />
+                    <Typography
+                      variant="body2"
+                      sx={{ fontWeight: active ? 700 : 500, fontSize: '0.82rem', color: '#0F172A' }}
+                    >
+                      {reason}
+                    </Typography>
+                  </Box>
+                );
+              })}
+            </Stack>
 
             {selectedReason === 'Other' && (
               <TextField
                 fullWidth
                 multiline
                 rows={2}
-                label="Specify Reason"
+                label="Specify Issue Details"
                 value={customReason}
                 onChange={(e) => setCustomReason(e.target.value)}
                 required
+                sx={{ mt: 1 }}
               />
             )}
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button onClick={onClose} disabled={isSubmitting}>
-            Back
+        <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+          <Button size="small" color="inherit" onClick={onClose} disabled={isSubmitting}>
+            Cancel
           </Button>
           <Button
             type="submit"
+            size="small"
             variant="contained"
             color="error"
             disabled={isSubmitting}
-            startIcon={isSubmitting ? <CircularProgress size={16} color="inherit" /> : undefined}
+            startIcon={isSubmitting ? <CircularProgress size={14} color="inherit" /> : undefined}
           >
             {isSubmitting ? 'Submitting...' : 'Mark Undelivered'}
           </Button>

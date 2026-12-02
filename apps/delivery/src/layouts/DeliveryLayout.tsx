@@ -40,7 +40,6 @@ import {
   Android as AndroidIcon,
   DirectionsBike as ActiveTripIcon,
   Download as DownloadIcon,
-  GpsFixed as GpsIcon,
   GpsOff as GpsOffIcon,
   Inventory2 as OrdersIcon,
   Logout as LogoutIcon,
@@ -543,133 +542,177 @@ export default function DeliveryLayout() {
           position="sticky"
           elevation={0}
           sx={{
-            bgcolor: '#FFFFFF',
-            color: '#111827',
-            borderBottom: '1px solid #E5E7EB',
+            bgcolor: 'rgba(255, 255, 255, 0.96)',
+            backdropFilter: 'blur(8px)',
+            color: '#0F172A',
+            borderBottom: '1px solid #E2E8F0',
           }}
         >
-          <Toolbar sx={{ justifyContent: 'space-between', px: { xs: 1.5, sm: 3 }, minHeight: 62 }}>
+          <Toolbar sx={{ justifyContent: 'space-between', px: { xs: 1.5, sm: 3 }, minHeight: 54 }}>
             <Stack direction="row" alignItems="center" spacing={1}>
               {isMobile && (
-                <Box component="img" src="/logo.svg" alt="E-Shopy" sx={{ height: 28, width: 'auto' }} />
+                <Box component="img" src="/logo.svg" alt="E-Shopy" sx={{ height: 24, width: 'auto' }} />
               )}
               {!isMobile && (
                 <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
                   E-Shopy Delivery Fleet
                 </Typography>
               )}
+
+              {/* Compact GPS telemetry dot indicator */}
               <Tooltip
                 title={
                   geo.permissionError ||
-                  (geo.coords ? `GPS: ${geo.coords.lat}, ${geo.coords.lng}` : 'Tap to enable/refresh GPS')
+                  (geo.coords ? `GPS Active (${geo.coords.lat.toFixed(4)}, ${geo.coords.lng.toFixed(4)})` : 'Tap to enable GPS')
                 }
               >
-                <Chip
-                  size="small"
-                  icon={
-                    geo.isGpsReady ? (
-                      <GpsIcon sx={{ fontSize: '14px !important' }} />
-                    ) : (
-                      <GpsOffIcon sx={{ fontSize: '14px !important' }} />
-                    )
-                  }
-                  label={
-                    geo.gpsStatus === 'checking'
-                      ? 'GPS Check...'
-                      : geo.isGpsReady
-                        ? 'GPS Live'
-                        : 'GPS Off'
-                  }
+                <Box
+                  component="button"
+                  type="button"
                   onClick={handleEnableGps}
+                  aria-label={geo.isGpsReady ? 'GPS Active' : 'Enable GPS'}
                   sx={{
-                    fontWeight: 700,
-                    fontSize: '0.7rem',
-                    bgcolor: geo.isGpsReady ? '#EFF6FF' : '#FEF2F2',
-                    color: geo.isGpsReady ? '#1D4ED8' : '#B91C1C',
-                    border: `1px solid ${geo.isGpsReady ? '#BFDBFE' : '#FECACA'}`,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 0.55,
+                    px: 0.9,
+                    py: 0.35,
+                    borderRadius: 999,
+                    border: `1px solid ${geo.isGpsReady ? '#E2E8F0' : '#FECACA'}`,
+                    bgcolor: geo.isGpsReady ? '#F8FAFC' : '#FEF2F2',
+                    cursor: 'pointer',
+                    color: geo.isGpsReady ? '#475569' : '#B91C1C',
                   }}
-                />
+                >
+                  <Box
+                    sx={{
+                      width: 6.5,
+                      height: 6.5,
+                      borderRadius: '50%',
+                      bgcolor:
+                        geo.gpsStatus === 'checking'
+                          ? '#F59E0B'
+                          : geo.isGpsReady
+                            ? '#10B981'
+                            : '#EF4444',
+                    }}
+                  />
+                  <Typography
+                    variant="caption"
+                    sx={{ fontWeight: 700, fontSize: '0.68rem', lineHeight: 1, letterSpacing: '0.01em' }}
+                  >
+                    {geo.gpsStatus === 'checking' ? 'GPS…' : geo.isGpsReady ? 'GPS' : 'GPS Off'}
+                  </Typography>
+                </Box>
               </Tooltip>
             </Stack>
 
-            {/* Support Shortcut + Duty Toggle — locked unless KYC verified AND GPS is live */}
-            <Stack direction="row" alignItems="center" spacing={1}>
+            {/* Support Shortcut + Clear Trip/Duty Control */}
+            <Stack direction="row" alignItems="center" spacing={0.85}>
               <Tooltip title="Rider Support & Queries">
                 <IconButton
                   size="small"
                   onClick={() => navigate('/support')}
                   aria-label="Rider Support"
                   sx={{
+                    width: 32,
+                    height: 32,
                     border: '1px solid #E2E8F0',
-                    bgcolor: location.pathname.startsWith('/support') ? '#FFF7ED' : '#F8FAFC',
-                    color: location.pathname.startsWith('/support') ? '#FF7900' : '#475569',
+                    bgcolor: location.pathname.startsWith('/support') ? '#FFF7ED' : '#FFFFFF',
+                    color: location.pathname.startsWith('/support') ? '#FF7900' : '#64748B',
                   }}
                 >
                   <Badge
                     color="error"
                     badgeContent={supportSummary?.unreadCount || 0}
                     invisible={!supportSummary?.unreadCount}
+                    sx={{ '& .MuiBadge-badge': { fontSize: '0.62rem', minWidth: 15, height: 15 } }}
                   >
-                    <SupportIcon fontSize="small" />
+                    <SupportIcon sx={{ fontSize: 18 }} />
                   </Badge>
                 </IconButton>
               </Tooltip>
 
-              <Tooltip title={toggleDisabledReason || (isOnDuty ? 'Switch Offline' : 'Go Online')}>
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 0.75,
-                    px: 1.25,
-                    py: 0.25,
-                    borderRadius: 999,
-                    bgcolor: isOnDuty ? '#ECFDF5' : !isFullyVerified || !geo.isGpsReady ? '#FEF2F2' : '#F1F5F9',
-                    border: `1px solid ${
-                      isOnDuty ? '#6EE7B7' : !isFullyVerified || !geo.isGpsReady ? '#FECACA' : '#CBD5E1'
-                    }`,
-                    opacity: !canToggleOnline && !isOnDuty ? 0.75 : 1,
-                  }}
-                >
+              {partner?.availabilityStatus === 'on_delivery' ? (
+                <Tooltip title="Active delivery in progress">
                   <Box
-                    className={isOnDuty ? 'online-pulse' : undefined}
+                    onClick={() => navigate(primaryActiveAssignment ? `/deliveries/${primaryActiveAssignment.id}` : '/active')}
+                    role="button"
+                    tabIndex={0}
                     sx={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: '50%',
-                      bgcolor: isOnDuty ? '#10B981' : !isFullyVerified || !geo.isGpsReady ? '#EF4444' : '#94A3B8',
-                    }}
-                  />
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      fontWeight: 800,
-                      color: isOnDuty ? '#047857' : !isFullyVerified || !geo.isGpsReady ? '#991B1B' : '#475569',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 0.75,
+                      px: 1.25,
+                      py: 0.55,
+                      borderRadius: 999,
+                      bgcolor: '#ECFDF5',
+                      border: '1px solid #A7F3D0',
+                      cursor: 'pointer',
                     }}
                   >
-                    {partner?.availabilityStatus === 'on_delivery'
-                      ? 'On Trip'
-                      : isOnDuty
+                    <Box
+                      className="online-pulse"
+                      sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#10B981' }}
+                    />
+                    <Typography variant="caption" sx={{ fontWeight: 800, fontSize: '0.73rem', color: '#047857', lineHeight: 1 }}>
+                      On Trip
+                    </Typography>
+                  </Box>
+                </Tooltip>
+              ) : (
+                <Tooltip title={toggleDisabledReason || (isOnDuty ? 'Switch Offline' : 'Go Online')}>
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 0.6,
+                      pl: 1.15,
+                      pr: 0.65,
+                      py: 0.15,
+                      borderRadius: 999,
+                      bgcolor: isOnDuty ? '#ECFDF5' : !isFullyVerified || !geo.isGpsReady ? '#FEF2F2' : '#F1F5F9',
+                      border: `1px solid ${
+                        isOnDuty ? '#6EE7B7' : !isFullyVerified || !geo.isGpsReady ? '#FECACA' : '#CBD5E1'
+                      }`,
+                      opacity: !canToggleOnline && !isOnDuty ? 0.8 : 1,
+                    }}
+                  >
+                    <Box
+                      className={isOnDuty ? 'online-pulse' : undefined}
+                      sx={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        bgcolor: isOnDuty ? '#10B981' : !isFullyVerified || !geo.isGpsReady ? '#EF4444' : '#94A3B8',
+                      }}
+                    />
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        fontWeight: 800,
+                        fontSize: '0.72rem',
+                        color: isOnDuty ? '#047857' : !isFullyVerified || !geo.isGpsReady ? '#991B1B' : '#475569',
+                      }}
+                    >
+                      {isOnDuty
                         ? 'Online'
                         : !isKycVerified
                           ? 'Verify KYC'
                           : !geo.isGpsReady
                             ? 'GPS Req.'
                             : 'Offline'}
-                  </Typography>
-                  <Switch
-                    size="small"
-                    checked={isOnDuty}
-                    disabled={
-                      isTogglingDuty ||
-                      partner?.availabilityStatus === 'on_delivery' ||
-                      (!isOnDuty && !canToggleOnline)
-                    }
-                    onChange={(e) => handleToggleDuty(e.target.checked)}
-                    color="success"
-                  />
-                </Box>
-              </Tooltip>
+                    </Typography>
+                    <Switch
+                      size="small"
+                      checked={isOnDuty}
+                      disabled={isTogglingDuty || (!isOnDuty && !canToggleOnline)}
+                      onChange={(e) => handleToggleDuty(e.target.checked)}
+                      color="success"
+                    />
+                  </Box>
+                </Tooltip>
+              )}
 
               {!isMobile && (
                 <Avatar sx={{ width: 32, height: 32, bgcolor: '#FF7900', fontSize: '0.85rem', fontWeight: 800 }}>
@@ -847,8 +890,8 @@ export default function DeliveryLayout() {
           component="main"
           sx={{
             flex: 1,
-            p: { xs: 1.5, sm: 3 },
-            pb: { xs: 10, md: 4 },
+            p: { xs: 1.5, sm: 2.5 },
+            pb: { xs: 'calc(76px + env(safe-area-inset-bottom))', md: 4 },
             maxWidth: 960,
             width: '100%',
             mx: 'auto',
@@ -867,7 +910,7 @@ export default function DeliveryLayout() {
         </Box>
       </Box>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Fixed Bottom Navigation */}
       {isMobile && !needsMandatoryPermissions && (
         <Paper
           elevation={0}
@@ -877,7 +920,10 @@ export default function DeliveryLayout() {
             left: 0,
             right: 0,
             zIndex: 1200,
-            borderTop: '1px solid #E5E7EB',
+            bgcolor: 'rgba(255, 255, 255, 0.97)',
+            backdropFilter: 'blur(10px)',
+            borderTop: '1px solid #E2E8F0',
+            boxShadow: '0 -2px 10px rgba(15, 23, 42, 0.04)',
             pb: 'env(safe-area-inset-bottom)',
           }}
         >
@@ -886,8 +932,29 @@ export default function DeliveryLayout() {
             value={activeNavIndex}
             onChange={(_e, idx) => navigate(NAV_ITEMS[idx].path)}
             sx={{
-              height: 62,
-              '& .Mui-selected': { color: '#FF7900', fontWeight: 800 },
+              height: 58,
+              bgcolor: 'transparent',
+              '& .MuiBottomNavigationAction-root': {
+                color: '#94A3B8',
+                minWidth: 0,
+                px: 0.5,
+                py: 0.75,
+                '& .MuiBottomNavigationAction-label': {
+                  fontSize: '0.67rem',
+                  fontWeight: 600,
+                  mt: 0.25,
+                },
+                '& .MuiSvgIcon-root': {
+                  fontSize: 21,
+                },
+              },
+              '& .Mui-selected': {
+                color: '#FF7900 !important',
+                '& .MuiBottomNavigationAction-label': {
+                  fontSize: '0.69rem !important',
+                  fontWeight: 800,
+                },
+              },
             }}
           >
             {NAV_ITEMS.map((item) => (

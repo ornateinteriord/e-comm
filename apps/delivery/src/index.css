@@ -60,3 +60,15 @@ body {
   animation: radarSweepClockwise 2.2s linear infinite;
   will-change: transform;
 }
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .online-pulse,
+  .radar-sweep-arm {
+    animation: none !important;
+  }
+}

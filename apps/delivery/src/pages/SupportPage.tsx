@@ -187,16 +187,17 @@ export default function SupportPage() {
 
   return (
     <Box>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5} sx={{ mb: 2 }}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.25} sx={{ mb: 1.5 }}>
         <Box>
-          <Typography variant="h5" sx={{ fontWeight: 800 }}>
+          <Typography variant="h5" sx={{ fontSize: '1.22rem', fontWeight: 800 }}>
             Rider Support &amp; Queries
           </Typography>
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.78rem' }}>
             Raise queries for order issues, COD/payouts, app bugs, or locked profile updates
           </Typography>
         </Box>
         <Button
+          size="small"
           variant="contained"
           startIcon={<AddIcon />}
           onClick={() => {
@@ -210,21 +211,25 @@ export default function SupportPage() {
       </Stack>
 
       {(data?.unreadCount ?? 0) > 0 && (
-        <Alert severity="info" icon={<SupportIcon />} sx={{ mb: 2, borderRadius: 2.5 }}>
-          You have <strong>{data!.unreadCount}</strong> ticket(s) with an unread response from the Support Team.
+        <Alert severity="info" icon={<SupportIcon />} sx={{ mb: 1.5, borderRadius: 2.5, py: 0.4 }}>
+          You have <strong className="tnum">{data!.unreadCount}</strong> ticket(s) with an unread response from Support.
         </Alert>
       )}
 
-      <Paper elevation={0} sx={{ border: '1px solid #E2E8F0', borderRadius: 3, overflow: 'hidden', mb: 2.5 }}>
+      <Paper elevation={0} sx={{ border: '1px solid #E2E8F0', borderRadius: 2.5, overflow: 'hidden', mb: 2 }}>
         <Tabs
           value={tab}
           onChange={(_e, v) => setTab(v)}
           variant="fullWidth"
-          sx={{ borderBottom: '1px solid #E2E8F0' }}
+          sx={{
+            minHeight: 42,
+            borderBottom: '1px solid #E2E8F0',
+            '& .MuiTab-root': { minHeight: 42, py: 0.75, fontSize: '0.79rem', fontWeight: 700 },
+          }}
         >
-          <Tab label="All Queries" value="all" sx={{ fontWeight: 700 }} />
-          <Tab label={`Active${data?.activeCount ? ` (${data.activeCount})` : ''}`} value="active" sx={{ fontWeight: 700 }} />
-          <Tab label="Resolved / Closed" value="completed" sx={{ fontWeight: 700 }} />
+          <Tab label="All Queries" value="all" />
+          <Tab label={`Active${data?.activeCount ? ` (${data.activeCount})` : ''}`} value="active" className="tnum" />
+          <Tab label="Resolved" value="completed" />
         </Tabs>
 
         {isLoading ? (

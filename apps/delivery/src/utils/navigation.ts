@@ -195,3 +195,35 @@ export async function geocodeStopAddress(
   }
   return null;
 }
+
+/**
+ * Formats a concise single-block address with clean comma spacing for store and drop cards.
+ */
+export function formatStopAddress(stop?: Partial<DeliveryStopLocation> | null): string {
+  if (!stop) return '';
+  const street = [stop.line1, stop.line2]
+    .map((v) => String(v || '').trim().replace(/,+$/, ''))
+    .filter(Boolean)
+    .join(', ');
+  const region = [stop.city, stop.state].filter(Boolean).join(', ');
+  const tail = stop.pincode ? `${region ? `${region} - ` : ''}${stop.pincode}` : region;
+  return [street, tail].filter(Boolean).join(', ');
+}
+
+/**
+ * Normalizes masked destination labels to crisp "City, Pincode" format while drop is locked.
+ */
+export function formatDestinationZone(
+  dropLocation?: Partial<DeliveryStopLocation> | null,
+  dropAreaLabel?: string | null,
+): string {
+  const fromParts = [dropLocation?.city, dropLocation?.pincode]
+    .map((v) => String(v || '').trim())
+    .filter(Boolean)
+    .join(', ');
+  if (fromParts) return fromParts;
+  if (dropAreaLabel) {
+    return dropAreaLabel.replace(/\s*-\s*(\d{5,6})$/, ', $1');
+  }
+  return 'Customer Delivery Zone';
+}

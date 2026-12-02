@@ -118,8 +118,8 @@ export default function SupportTicketDetailPage() {
 
   return (
     <Box>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
-        <Button startIcon={<BackIcon />} onClick={() => navigate('/support')} sx={{ fontWeight: 700 }}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.25 }}>
+        <Button size="small" startIcon={<BackIcon />} onClick={() => navigate('/support')} sx={{ fontWeight: 700, px: 0.5, color: '#475569' }}>
           All Queries
         </Button>
         {ticket.status !== 'closed' && (
@@ -136,7 +136,7 @@ export default function SupportTicketDetailPage() {
         )}
       </Stack>
 
-      <Paper elevation={0} sx={{ p: 2.25, border: '1px solid #E2E8F0', borderRadius: 3, mb: 2 }}>
+      <Paper elevation={0} sx={{ p: 1.75, border: '1px solid #E2E8F0', borderRadius: 2.5, mb: 1.5 }}>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mb: 1 }}>
           <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0F172A' }}>
             {ticket.ticketNumber}

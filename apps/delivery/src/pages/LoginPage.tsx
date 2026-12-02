@@ -82,7 +82,7 @@ export default function LoginPage() {
         <Paper
           elevation={0}
           sx={{
-            p: { xs: 3, sm: 4 },
+            p: { xs: 2.75, sm: 3.5 },
             borderRadius: 3,
             border: '1px solid #E2E8F0',
             textAlign: 'center',
@@ -92,12 +92,12 @@ export default function LoginPage() {
             component="img"
             src="/logo.svg"
             alt="E-Shopy"
-            sx={{ height: 38, width: 'auto', mx: 'auto', mb: 2 }}
+            sx={{ height: 34, width: 'auto', mx: 'auto', mb: 1.5 }}
           />
-          <Typography variant="h5" sx={{ mb: 0.5 }}>
+          <Typography variant="h5" sx={{ fontSize: '1.28rem', mb: 0.4 }}>
             Delivery Partner Sign In
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2.5, lineHeight: 1.4, fontSize: '0.8rem' }}>
             Go online, claim deliveries, navigate routes, and track your earnings
           </Typography>
 

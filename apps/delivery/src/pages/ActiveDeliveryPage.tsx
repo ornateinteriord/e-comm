@@ -10,7 +10,6 @@ import {
   Chip,
   CircularProgress,
   Divider,
-  IconButton,
   Paper,
   Stack,
   Typography,
@@ -18,6 +17,7 @@ import {
 import {
   ArrowBack as BackIcon,
   Call as CallIcon,
+  Check as CheckSimpleIcon,
   CheckCircle as CheckIcon,
   Close as RejectIcon,
   ContentCopy as CopyIcon,
@@ -26,9 +26,10 @@ import {
   Lock as LockIcon,
   MyLocation as LocateIcon,
   Place as DropIcon,
-  ReportProblem as IssueIcon,
   Schedule as TimerIcon,
   Storefront as PickupIcon,
+  SupportAgent as SupportIcon,
+  WarningAmberRounded as IssueIcon,
 } from '@mui/icons-material';
 import type { DeliveryAssignment, DeliveryAssignmentStatus } from '@ornate/types';
 import api from '../api/client';
@@ -44,7 +45,9 @@ import {
   areAllItemsChecked,
   calculateStopDistanceKm,
   evaluateStopGeofence,
+  formatDestinationZone,
   formatRupeesFromPaise,
+  formatStopAddress,
   isAssignmentDropUnlocked,
 } from '../utils/navigation';
 import {
@@ -91,7 +94,7 @@ export default function ActiveDeliveryPage() {
   const [failOpen, setFailOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [checkedItems, setCheckedItems] = useState<Record<number, boolean>>({});
-  const [copiedAddress, setCopiedAddress] = useState(false);
+  const [copiedTarget, setCopiedTarget] = useState<'pickup' | 'drop' | null>(null);
   const [resolvedDropCoords, setResolvedDropCoords] = useState<{ lat: number; lng: number } | null>(
     null,
   );
@@ -121,6 +124,7 @@ export default function ActiveDeliveryPage() {
   useEffect(() => {
     setCheckedItems({});
     setResolvedDropCoords(null);
+    setCopiedTarget(null);
   }, [assignment?.id]);
 
   const handleDropCoordsResolved = useCallback((coords: { lat: number; lng: number } | null) => {
@@ -202,12 +206,12 @@ export default function ActiveDeliveryPage() {
 
   if (!assignment) {
     return (
-      <Paper elevation={0} sx={{ p: 4.5, textAlign: 'center', border: '1px solid #E5E7EB', borderRadius: 2 }}>
-        <BikeIcon sx={{ fontSize: 44, color: '#9CA3AF', mb: 1 }} />
-        <Typography variant="h6" sx={{ mb: 1 }}>
+      <Paper elevation={0} sx={{ p: 4, textAlign: 'center', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
+        <BikeIcon sx={{ fontSize: 42, color: '#94A3B8', mb: 1 }} />
+        <Typography variant="h6" sx={{ mb: 0.75 }}>
           No Active Delivery Trip
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
           Claim an available order from the dispatch feed or wait for an assigned task.
         </Typography>
         <Button variant="contained" onClick={() => navigate('/')}>
@@ -253,34 +257,29 @@ export default function ActiveDeliveryPage() {
     dropLocation: effectiveDropLocation,
   });
 
-  const allItemsChecked = areAllItemsChecked(assignment.itemsSummary.length, checkedItems);
+  const totalItems = assignment.itemsSummary.length;
+  const allItemsChecked = areAllItemsChecked(totalItems, checkedItems);
   const checkedCount = assignment.itemsSummary.filter((_, idx) => Boolean(checkedItems[idx])).length;
   const confirmPickupDisabled = Boolean(pickupBlockReason) || !allItemsChecked;
 
   const stageTimerLabel =
     assignment.status === 'arrived_pickup'
-      ? `Store Wait: ${formatElapsedSince(assignment.arrivedPickupAt, nowMs) || '00:00'}`
+      ? `Wait ${formatElapsedSince(assignment.arrivedPickupAt, nowMs) || '00:00'}`
       : dropUnlocked && !isTerminal
-        ? `Ride: ${formatElapsedSince(assignment.pickedUpAt || assignment.acceptedAt, nowMs) || '00:00'}`
+        ? `Ride ${formatElapsedSince(assignment.pickedUpAt || assignment.acceptedAt, nowMs) || '00:00'}`
         : !isTerminal && assignment.acceptedAt
-          ? `Trip: ${formatElapsedSince(assignment.acceptedAt, nowMs) || '00:00'}`
+          ? `Trip ${formatElapsedSince(assignment.acceptedAt, nowMs) || '00:00'}`
           : null;
 
-  const fullDropAddress = [
-    assignment.dropLocation.line1,
-    assignment.dropLocation.line2,
-    assignment.dropLocation.city,
-    assignment.dropLocation.state,
-    assignment.dropLocation.pincode,
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const fullPickupAddress = formatStopAddress(assignment.pickupLocation);
+  const fullDropAddress = formatStopAddress(assignment.dropLocation);
+  const lockedDestinationArea = formatDestinationZone(assignment.dropLocation, assignment.dropAreaLabel);
 
-  const handleCopyAddress = async () => {
+  const handleCopyAddress = async (text: string, target: 'pickup' | 'drop') => {
     try {
-      await navigator.clipboard?.writeText(fullDropAddress);
-      setCopiedAddress(true);
-      window.setTimeout(() => setCopiedAddress(false), 2000);
+      await navigator.clipboard?.writeText(text);
+      setCopiedTarget(target);
+      window.setTimeout(() => setCopiedTarget((prev) => (prev === target ? null : prev)), 2000);
     } catch {
       // Clipboard unsupported
     }
@@ -288,69 +287,82 @@ export default function ActiveDeliveryPage() {
 
   return (
     <Box>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
-        <Button startIcon={<BackIcon />} onClick={() => navigate('/')} size="small" color="inherit">
-          All Orders
+      {/* Top Context Bar */}
+      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.25 }}>
+        <Button
+          startIcon={<BackIcon sx={{ fontSize: 17 }} />}
+          onClick={() => navigate('/')}
+          size="small"
+          color="inherit"
+          sx={{ px: 0.75, color: '#475569', fontWeight: 700, minHeight: 32 }}
+        >
+          Orders
         </Button>
         <Stack direction="row" spacing={0.75} alignItems="center">
           {stageTimerLabel && (
             <Chip
               size="small"
-              icon={<TimerIcon sx={{ fontSize: '14px !important' }} />}
+              icon={<TimerIcon sx={{ fontSize: '13px !important' }} />}
               label={stageTimerLabel}
-              sx={{ bgcolor: '#EFF6FF', color: '#1D4ED8', fontWeight: 700 }}
+              className="tnum"
+              sx={{
+                height: 24,
+                bgcolor: '#EFF6FF',
+                color: '#1D4ED8',
+                fontWeight: 700,
+                fontSize: '0.7rem',
+              }}
             />
           )}
           <Chip
             size="small"
             label={assignment.status.replace(/_/g, ' ').toUpperCase()}
             color={assignment.status === 'delivered' ? 'success' : assignment.status === 'failed' ? 'error' : 'primary'}
-            sx={{ fontWeight: 700 }}
+            sx={{ height: 24, fontWeight: 800, fontSize: '0.68rem' }}
           />
         </Stack>
       </Stack>
 
       {actionError && (
-        <Alert severity="error" onClose={() => setActionError(null)} sx={{ mb: 1.5 }}>
+        <Alert severity="error" onClose={() => setActionError(null)} sx={{ mb: 1.25, borderRadius: 2 }}>
           {actionError}
         </Alert>
       )}
 
-      {/* Compact Order Header & Non-Scrolling 5-Step Progress Track */}
-      <Paper elevation={0} sx={{ p: 2, mb: 1.75, border: '1px solid #E5E7EB', borderRadius: 2 }}>
+      {/* Compact Manifest Summary & 5-Step Progress Track */}
+      <Paper elevation={0} sx={{ p: 1.5, mb: 1.25, border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
           <Box sx={{ minWidth: 0 }}>
-            <Typography variant="h6" sx={{ fontWeight: 800, fontSize: '1.05rem' }}>
+            <Typography className="tnum" sx={{ fontWeight: 800, fontSize: '1rem', color: '#0F172A', lineHeight: 1.2 }}>
               Order #{assignment.orderNumber}
             </Typography>
-            <Typography variant="caption" color="text.secondary">
-              {assignment.assignmentCode} • Payout {formatRupeesFromPaise(assignment.payoutPaise)}
-              {displayDistanceKm !== null
-                ? ` • ~${displayDistanceKm} km to ${dropUnlocked ? 'drop' : 'pickup'}`
-                : ''}
+            <Typography variant="caption" className="tnum" sx={{ color: '#64748B', fontWeight: 600 }}>
+              Payout {formatRupeesFromPaise(assignment.payoutPaise)}
+              {displayDistanceKm !== null ? ` • ~${displayDistanceKm} km to ${dropUnlocked ? 'drop' : 'store'}` : ''}
             </Typography>
           </Box>
           {assignment.isCod ? (
             <Chip
               size="small"
               label={`COD ${formatRupeesFromPaise(assignment.codAmountPaise)}`}
-              sx={{ bgcolor: '#FEF3C7', color: '#92400E', fontWeight: 700, flexShrink: 0 }}
+              className="tnum"
+              sx={{ bgcolor: '#FEF3C7', color: '#92400E', fontWeight: 800, height: 24, fontSize: '0.7rem', flexShrink: 0 }}
             />
           ) : (
             <Chip
               size="small"
               label="PREPAID"
-              sx={{ bgcolor: '#DCFCE7', color: '#166534', fontWeight: 700, flexShrink: 0 }}
+              sx={{ bgcolor: '#ECFDF5', color: '#047857', fontWeight: 800, height: 24, fontSize: '0.68rem', flexShrink: 0 }}
             />
           )}
         </Stack>
 
         <Box
           sx={{
-            mt: 2,
+            mt: 1.25,
             display: 'grid',
             gridTemplateColumns: `repeat(${COMPACT_MILESTONES.length}, 1fr)`,
-            gap: 0.75,
+            gap: 0.65,
           }}
         >
           {COMPACT_MILESTONES.map((step, idx) => {
@@ -360,10 +372,10 @@ export default function ActiveDeliveryPage() {
               <Box key={step.key} sx={{ textAlign: 'center', minWidth: 0 }}>
                 <Box
                   sx={{
-                    height: 4,
+                    height: 3.5,
                     borderRadius: 999,
-                    mb: 0.65,
-                    bgcolor: done ? (step.key === 'picked_up' || step.key === 'delivered' ? '#059669' : '#FF7900') : '#E5E7EB',
+                    mb: 0.5,
+                    bgcolor: done ? (step.key === 'picked_up' || step.key === 'delivered' ? '#059669' : '#FF7900') : '#E2E8F0',
                   }}
                 />
                 <Typography
@@ -371,9 +383,9 @@ export default function ActiveDeliveryPage() {
                   noWrap
                   sx={{
                     display: 'block',
-                    fontSize: '0.64rem',
+                    fontSize: '0.62rem',
                     fontWeight: current ? 800 : 600,
-                    color: current ? '#111827' : done ? '#374151' : '#9CA3AF',
+                    color: current ? '#0F172A' : done ? '#475569' : '#94A3B8',
                   }}
                 >
                   {step.key === 'in_transit' && assignment.status === 'arrived_customer' ? 'At Door' : step.label}
@@ -384,9 +396,9 @@ export default function ActiveDeliveryPage() {
         </Box>
       </Paper>
 
-      {/* Route Map with Road Polyline */}
-      <Paper elevation={0} sx={{ p: 1.75, mb: 1.75, border: '1px solid #E5E7EB', borderRadius: 2 }}>
-        <Suspense fallback={<Box sx={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><CircularProgress size={28} /></Box>}>
+      {/* Compact Route Map */}
+      <Paper elevation={0} sx={{ p: 1, mb: 1.25, border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
+        <Suspense fallback={<Box sx={{ height: 210, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><CircularProgress size={26} /></Box>}>
           <DeliveryRouteMap
             pickupLocation={assignment.pickupLocation}
             dropLocation={assignment.dropLocation}
@@ -399,67 +411,148 @@ export default function ActiveDeliveryPage() {
 
       {/* STAGE 1: PICKUP MODE (Before pickup confirmation) */}
       {!dropUnlocked && (
-        <Stack spacing={1.75} sx={{ mb: 1.75 }}>
+        <Stack spacing={1.25} sx={{ mb: 1.25 }}>
           <Paper
             elevation={0}
-            sx={{ p: 2, border: '1px solid #FED7AA', bgcolor: '#FFFBF7', borderRadius: 2 }}
+            sx={{ p: 1.75, border: '1px solid #FED7AA', bgcolor: '#FFFBF7', borderRadius: 2.5 }}
           >
-            <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1.5}>
-              <Box sx={{ display: 'flex', gap: 1.25, minWidth: 0, flex: 1 }}>
-                <PickupIcon sx={{ color: '#EA580C', mt: 0.25, flexShrink: 0 }} />
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="caption" sx={{ fontWeight: 800, color: '#C2410C' }}>
-                    STEP 1 • PICKUP FROM STORE
-                  </Typography>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#111827' }}>
-                    {assignment.pickupLocation.name}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {assignment.pickupLocation.line1}
-                    {assignment.pickupLocation.line2 ? `, ${assignment.pickupLocation.line2}` : ''},{' '}
-                    {assignment.pickupLocation.city} - {assignment.pickupLocation.pincode}
-                  </Typography>
-                </Box>
-              </Box>
-              <Button
-                size="small"
-                variant="outlined"
-                color="primary"
-                component="a"
-                href={`tel:${assignment.pickupLocation.phone}`}
-                startIcon={<CallIcon />}
-                sx={{ flexShrink: 0, whiteSpace: 'nowrap', bgcolor: '#FFFFFF' }}
-              >
-                Call Store
-              </Button>
+            {/* Eyebrow + Compact Secondary Actions */}
+            <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+              <Stack direction="row" spacing={0.65} alignItems="center" sx={{ minWidth: 0 }}>
+                <PickupIcon sx={{ color: '#EA580C', fontSize: 16, flexShrink: 0 }} />
+                <Typography
+                  variant="caption"
+                  noWrap
+                  sx={{ fontWeight: 800, color: '#C2410C', fontSize: '0.69rem', letterSpacing: '0.04em' }}
+                >
+                  STEP 1 • PICKUP FROM STORE
+                </Typography>
+              </Stack>
+
+              <Stack direction="row" spacing={0.65} alignItems="center" sx={{ flexShrink: 0 }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="inherit"
+                  onClick={() => handleCopyAddress(fullPickupAddress, 'pickup')}
+                  startIcon={
+                    copiedTarget === 'pickup' ? (
+                      <CheckSimpleIcon sx={{ fontSize: '14px !important', color: '#059669' }} />
+                    ) : (
+                      <CopyIcon sx={{ fontSize: '13px !important' }} />
+                    )
+                  }
+                  sx={{
+                    minHeight: 28,
+                    px: 1,
+                    py: 0.25,
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    borderColor: copiedTarget === 'pickup' ? '#A7F3D0' : '#E2E8F0',
+                    bgcolor: copiedTarget === 'pickup' ? '#ECFDF5' : '#FFFFFF',
+                    color: copiedTarget === 'pickup' ? '#047857' : '#475569',
+                  }}
+                >
+                  {copiedTarget === 'pickup' ? 'Copied' : 'Copy'}
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  component="a"
+                  href={`tel:${assignment.pickupLocation.phone}`}
+                  startIcon={<CallIcon sx={{ fontSize: '14px !important' }} />}
+                  sx={{
+                    minHeight: 28,
+                    px: 1.1,
+                    py: 0.25,
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    borderColor: '#FDBA74',
+                    bgcolor: '#FFFFFF',
+                    color: '#C2410C',
+                    whiteSpace: 'nowrap',
+                    '&:hover': { borderColor: '#EA580C', bgcolor: '#FFF7ED' },
+                  }}
+                >
+                  Call Store
+                </Button>
+              </Stack>
             </Stack>
 
-            <Divider sx={{ my: 1.5, borderColor: '#FED7AA' }} />
+            {/* Prominent Store Name + Tight Address */}
+            <Typography
+              sx={{
+                fontSize: '1.14rem',
+                fontWeight: 800,
+                color: '#0F172A',
+                lineHeight: 1.2,
+                mt: 0.9,
+                mb: 0.4,
+              }}
+            >
+              {assignment.pickupLocation.name}
+            </Typography>
+            <Typography
+              sx={{
+                fontSize: '0.82rem',
+                lineHeight: 1.35,
+                color: '#475569',
+              }}
+            >
+              {fullPickupAddress}
+            </Typography>
 
+            {/* Clean Hairline Order Number Row */}
             <Stack
               direction="row"
               justifyContent="space-between"
               alignItems="center"
-              sx={{ mb: 1.25, px: 1.5, py: 1, bgcolor: '#FFFFFF', borderRadius: 1.5, border: '1px solid #FDBA74' }}
+              sx={{
+                mt: 1.25,
+                pt: 1.1,
+                pb: 1.1,
+                borderTop: '1px dashed #FED7AA',
+                borderBottom: '1px solid #F1F5F9',
+              }}
             >
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
-                PICKUP ORDER #
+              <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 700, fontSize: '0.73rem' }}>
+                Pickup order
               </Typography>
-              <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#EA580C' }}>
+              <Typography className="tnum" sx={{ fontWeight: 800, fontSize: '0.92rem', color: '#EA580C' }}>
                 #{assignment.orderNumber}
               </Typography>
             </Stack>
 
-            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-              <Typography variant="caption" sx={{ fontWeight: 800, color: '#374151' }}>
-                CONFIRM PRODUCTS ({checkedCount}/{assignment.itemsSummary.length} checked)
+            {/* Unified Product Verification Header + List */}
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 1.2, mb: 0.85 }}>
+              <Typography sx={{ fontWeight: 800, fontSize: '0.8rem', color: '#0F172A' }}>
+                Confirm products
               </Typography>
-              <Typography
-                variant="caption"
-                sx={{ fontWeight: 700, color: allItemsChecked ? '#059669' : '#B45309' }}
+              <Stack
+                direction="row"
+                spacing={0.5}
+                alignItems="center"
+                sx={{
+                  px: 1,
+                  py: 0.25,
+                  borderRadius: 999,
+                  bgcolor: allItemsChecked ? '#ECFDF5' : '#FFFBEB',
+                  border: `1px solid ${allItemsChecked ? '#A7F3D0' : '#FDE68A'}`,
+                }}
               >
-                {allItemsChecked ? 'All items verified' : 'Tick all items first'}
-              </Typography>
+                {allItemsChecked && <CheckIcon sx={{ fontSize: 13, color: '#059669' }} />}
+                <Typography
+                  className="tnum"
+                  variant="caption"
+                  sx={{
+                    fontWeight: 700,
+                    fontSize: '0.7rem',
+                    color: allItemsChecked ? '#047857' : '#B45309',
+                  }}
+                >
+                  {checkedCount} of {totalItems} verified
+                </Typography>
+              </Stack>
             </Stack>
 
             <Stack spacing={0.75}>
@@ -470,48 +563,90 @@ export default function ActiveDeliveryPage() {
                     key={idx}
                     onClick={() => setCheckedItems((prev) => ({ ...prev, [idx]: !prev[idx] }))}
                     sx={{
-                      p: 1,
-                      borderRadius: 1.5,
+                      px: 1.1,
+                      py: 0.9,
+                      borderRadius: 2,
                       bgcolor: isChecked ? '#ECFDF5' : '#FFFFFF',
-                      border: `1px solid ${isChecked ? '#6EE7B7' : '#E5E7EB'}`,
+                      border: `1px solid ${isChecked ? '#6EE7B7' : '#E2E8F0'}`,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: 1,
                       cursor: 'pointer',
+                      transition: 'background-color 140ms ease, border-color 140ms ease',
                     }}
                   >
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
                       <Checkbox checked={isChecked} size="small" color="success" sx={{ p: 0.25 }} />
                       {it.image && (
-                        <Avatar src={it.image} variant="rounded" sx={{ width: 30, height: 30 }} />
+                        <Avatar src={it.image} variant="rounded" sx={{ width: 32, height: 32, flexShrink: 0 }} />
                       )}
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.84rem', lineHeight: 1.3, color: '#0F172A' }}>
                         {it.name}
                       </Typography>
                     </Stack>
-                    <Chip label={`x${it.quantity}`} size="small" sx={{ fontWeight: 700, flexShrink: 0 }} />
+                    <Chip
+                      label={`x${it.quantity}`}
+                      size="small"
+                      className="tnum"
+                      sx={{
+                        height: 22,
+                        fontWeight: 700,
+                        fontSize: '0.72rem',
+                        bgcolor: isChecked ? '#D1FAE5' : '#F1F5F9',
+                        color: isChecked ? '#065F46' : '#334155',
+                        flexShrink: 0,
+                      }}
+                    />
                   </Box>
                 );
               })}
             </Stack>
           </Paper>
 
-          {/* Compact Drop Zone Lock Strip */}
+          {/* Locked Destination Card */}
           <Paper
             elevation={0}
-            sx={{ px: 2, py: 1.5, border: '1px solid #E5E7EB', bgcolor: '#FFFFFF', borderRadius: 2 }}
+            sx={{ px: 1.75, py: 1.25, border: '1px solid #E2E8F0', bgcolor: '#F8FAFC', borderRadius: 2.5 }}
           >
-            <Stack direction="row" spacing={1.25} alignItems="center">
-              <LockIcon fontSize="small" sx={{ color: '#6B7280', flexShrink: 0 }} />
-              <Typography variant="caption" color="text.secondary">
-                <strong>
-                  Drop Zone:{' '}
-                  {assignment.dropAreaLabel ||
-                    [assignment.dropLocation.city, assignment.dropLocation.pincode].filter(Boolean).join(' - ')}
-                </strong>{' '}
-                — Customer address & phone unlock after pickup confirmation.
-              </Typography>
+            <Stack direction="row" spacing={1.25} alignItems="flex-start">
+              <Box
+                sx={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 1.75,
+                  bgcolor: '#E2E8F0',
+                  color: '#64748B',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                  mt: 0.15,
+                }}
+              >
+                <LockIcon sx={{ fontSize: 15 }} />
+              </Box>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  variant="caption"
+                  sx={{
+                    display: 'block',
+                    fontSize: '0.68rem',
+                    fontWeight: 800,
+                    color: '#64748B',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.04em',
+                  }}
+                >
+                  Destination
+                </Typography>
+                <Typography sx={{ fontWeight: 800, fontSize: '0.94rem', color: '#0F172A', lineHeight: 1.25, my: 0.15 }}>
+                  {lockedDestinationArea}
+                </Typography>
+                <Typography variant="caption" sx={{ display: 'block', fontSize: '0.74rem', color: '#64748B', lineHeight: 1.35 }}>
+                  Customer address and phone number unlock after pickup confirmation.
+                </Typography>
+              </Box>
             </Stack>
           </Paper>
         </Stack>
@@ -519,20 +654,20 @@ export default function ActiveDeliveryPage() {
 
       {/* STAGE 2: CUSTOMER DELIVERY MODE (Unlocked after pickup confirmation) */}
       {dropUnlocked && (
-        <Stack spacing={1.75} sx={{ mb: 1.75 }}>
+        <Stack spacing={1.25} sx={{ mb: 1.25 }}>
           <Paper
             elevation={0}
             sx={{
-              px: 2,
-              py: 1.15,
-              borderRadius: 2,
+              px: 1.5,
+              py: 0.9,
+              borderRadius: 2.5,
               bgcolor: '#ECFDF5',
               border: '1px solid #A7F3D0',
             }}
           >
             <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-                <CheckIcon fontSize="small" sx={{ color: '#059669', flexShrink: 0 }} />
+              <Stack direction="row" spacing={0.85} alignItems="center" sx={{ minWidth: 0 }}>
+                <CheckIcon sx={{ fontSize: 17, color: '#059669', flexShrink: 0 }} />
                 <Typography variant="caption" noWrap sx={{ fontWeight: 700, color: '#065F46' }}>
                   Picked up from {assignment.pickupLocation.name}
                   {assignment.pickedUpAt
@@ -547,7 +682,7 @@ export default function ActiveDeliveryPage() {
                 size="small"
                 component="a"
                 href={`tel:${assignment.pickupLocation.phone}`}
-                sx={{ flexShrink: 0, minWidth: 'auto', fontSize: '0.72rem', color: '#065F46' }}
+                sx={{ flexShrink: 0, minHeight: 24, px: 0.75, fontSize: '0.72rem', color: '#047857', fontWeight: 700 }}
               >
                 Call Store
               </Button>
@@ -556,73 +691,87 @@ export default function ActiveDeliveryPage() {
 
           <Paper
             elevation={0}
-            sx={{ p: 2, border: '1px solid #A7F3D0', bgcolor: '#FFFFFF', borderRadius: 2 }}
+            sx={{ p: 1.75, border: '1px solid #A7F3D0', bgcolor: '#FFFFFF', borderRadius: 2.5 }}
           >
             <Alert
               severity={assignment.isCod ? 'warning' : 'success'}
-              sx={{ mb: 1.75, fontWeight: 700, borderRadius: 1.5, py: 0.5 }}
+              sx={{ mb: 1.4, fontWeight: 700, borderRadius: 2, py: 0.35, fontSize: '0.8rem' }}
             >
               {assignment.isCod
                 ? `Collect Cash on Delivery: ${formatRupeesFromPaise(assignment.codAmountPaise)}`
                 : 'Prepaid Order — Do NOT collect cash from customer.'}
             </Alert>
 
-            <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1.5}>
-              <Box sx={{ display: 'flex', gap: 1.25, minWidth: 0, flex: 1 }}>
-                <DropIcon sx={{ color: '#059669', mt: 0.25, flexShrink: 0 }} />
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="caption" sx={{ fontWeight: 800, color: '#059669' }}>
-                    STEP 2 • DELIVER TO CUSTOMER
-                  </Typography>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
-                    {assignment.dropLocation.name}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {fullDropAddress}
-                  </Typography>
-                </Box>
-              </Box>
-              <Stack direction="row" spacing={0.75} alignItems="center" sx={{ flexShrink: 0 }}>
-                <IconButton
-                  size="small"
-                  onClick={handleCopyAddress}
-                  title="Copy customer address"
-                  sx={{ border: '1px solid #E5E7EB' }}
+            <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+              <Stack direction="row" spacing={0.65} alignItems="center" sx={{ minWidth: 0 }}>
+                <DropIcon sx={{ color: '#059669', fontSize: 17, flexShrink: 0 }} />
+                <Typography
+                  variant="caption"
+                  noWrap
+                  sx={{ fontWeight: 800, color: '#047857', fontSize: '0.69rem', letterSpacing: '0.04em' }}
                 >
-                  <CopyIcon fontSize="small" />
-                </IconButton>
+                  STEP 2 • DELIVER TO CUSTOMER
+                </Typography>
+              </Stack>
+              <Stack direction="row" spacing={0.65} alignItems="center" sx={{ flexShrink: 0 }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="inherit"
+                  onClick={() => handleCopyAddress(fullDropAddress, 'drop')}
+                  startIcon={
+                    copiedTarget === 'drop' ? (
+                      <CheckSimpleIcon sx={{ fontSize: '14px !important', color: '#059669' }} />
+                    ) : (
+                      <CopyIcon sx={{ fontSize: '13px !important' }} />
+                    )
+                  }
+                  sx={{
+                    minHeight: 28,
+                    px: 1,
+                    py: 0.25,
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    borderColor: copiedTarget === 'drop' ? '#A7F3D0' : '#E2E8F0',
+                    bgcolor: copiedTarget === 'drop' ? '#ECFDF5' : '#FFFFFF',
+                    color: copiedTarget === 'drop' ? '#047857' : '#475569',
+                  }}
+                >
+                  {copiedTarget === 'drop' ? 'Copied' : 'Copy'}
+                </Button>
                 <Button
                   size="small"
                   variant="contained"
                   color="success"
                   component="a"
                   href={`tel:${assignment.dropLocation.phone}`}
-                  startIcon={<CallIcon />}
-                  sx={{ whiteSpace: 'nowrap' }}
+                  startIcon={<CallIcon sx={{ fontSize: '14px !important' }} />}
+                  sx={{ minHeight: 28, px: 1.15, py: 0.25, fontSize: '0.72rem', whiteSpace: 'nowrap' }}
                 >
-                  Call
+                  Call Customer
                 </Button>
               </Stack>
             </Stack>
 
-            {copiedAddress && (
-              <Typography variant="caption" sx={{ color: '#059669', fontWeight: 700, display: 'block', mt: 0.75 }}>
-                ✓ Address copied
-              </Typography>
-            )}
+            <Typography sx={{ fontSize: '1.14rem', fontWeight: 800, color: '#0F172A', lineHeight: 1.2, mt: 0.9, mb: 0.4 }}>
+              {assignment.dropLocation.name}
+            </Typography>
+            <Typography sx={{ fontSize: '0.82rem', lineHeight: 1.35, color: '#475569' }}>
+              {fullDropAddress}
+            </Typography>
 
-            <Divider sx={{ my: 1.5 }} />
-            <Typography variant="caption" sx={{ fontWeight: 800, color: '#4B5563', display: 'block', mb: 0.75 }}>
-              PARCEL ITEMS ({assignment.itemsSummary.length})
+            <Divider sx={{ my: 1.25 }} />
+            <Typography variant="caption" sx={{ fontWeight: 800, color: '#64748B', display: 'block', mb: 0.6 }}>
+              PARCEL ITEMS ({totalItems})
             </Typography>
             <Stack spacing={0.5}>
               {assignment.itemsSummary.map((it, idx) => (
                 <Stack key={idx} direction="row" justifyContent="space-between" spacing={1}>
-                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.83rem' }}>
                     {it.name}
                   </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
-                    Qty: {it.quantity}
+                  <Typography variant="body2" className="tnum" color="text.secondary" sx={{ flexShrink: 0, fontSize: '0.83rem' }}>
+                    x{it.quantity}
                   </Typography>
                 </Stack>
               ))}
@@ -631,9 +780,9 @@ export default function ActiveDeliveryPage() {
         </Stack>
       )}
 
-      {/* Primary Action Controls */}
+      {/* Primary Action & Secondary Issue Controls */}
       {!isTerminal && (
-        <Paper elevation={0} sx={{ p: 2, border: '1px solid #E5E7EB', borderRadius: 2 }}>
+        <Paper elevation={0} sx={{ p: 1.5, border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
           <Stack spacing={1.25}>
             {assignment.status === 'assigned' && (
               <Stack direction="row" spacing={1.25}>
@@ -663,39 +812,29 @@ export default function ActiveDeliveryPage() {
             )}
 
             {/* Pickup GPS & Geofence Warning */}
-            {!dropUnlocked &&
-              assignment.status !== 'assigned' &&
-              pickupBlockReason && (
-                <Alert
-                  severity={!liveRiderCoords ? 'warning' : 'info'}
-                  icon={!liveRiderCoords ? <GpsIcon /> : <LocateIcon />}
-                  action={
-                    !liveRiderCoords ? (
-                      <Button size="small" color="inherit" onClick={() => outletCtx?.geo?.pingNow()}>
-                        Refresh GPS
-                      </Button>
-                    ) : undefined
-                  }
-                  sx={{ borderRadius: 1.5 }}
-                >
-                  {pickupBlockReason}
-                </Alert>
-              )}
-
-            {/* Product Checkbox Gate Notice */}
-            {!dropUnlocked &&
-              assignment.status !== 'assigned' &&
-              !allItemsChecked && (
-                <Alert severity="warning" sx={{ borderRadius: 1.5 }}>
-                  Tick all {assignment.itemsSummary.length} product checkboxes above before confirming pickup ({checkedCount}/{assignment.itemsSummary.length} verified).
-                </Alert>
-              )}
+            {!dropUnlocked && assignment.status !== 'assigned' && pickupBlockReason && (
+              <Alert
+                severity={!liveRiderCoords ? 'warning' : 'info'}
+                icon={!liveRiderCoords ? <GpsIcon /> : <LocateIcon />}
+                action={
+                  !liveRiderCoords ? (
+                    <Button size="small" color="inherit" onClick={() => outletCtx?.geo?.pingNow()}>
+                      Refresh GPS
+                    </Button>
+                  ) : undefined
+                }
+                sx={{ borderRadius: 2, py: 0.35, fontSize: '0.78rem' }}
+              >
+                {pickupBlockReason}
+              </Alert>
+            )}
 
             {assignment.status === 'accepted' && (
               <>
                 <SwipeToConfirmButton
                   label="Slide When Arrived at Pickup"
                   loadingLabel="Marking Arrived..."
+                  helperText="Slide once you reach the store counter."
                   color="orange"
                   disabled={Boolean(pickupBlockReason)}
                   isLoading={progressMutation.isPending}
@@ -706,7 +845,7 @@ export default function ActiveDeliveryPage() {
                   color="inherit"
                   disabled={confirmPickupDisabled || progressMutation.isPending}
                   onClick={() => progressMutation.mutate('picked_up')}
-                  sx={{ color: '#4B5563', fontSize: '0.78rem' }}
+                  sx={{ color: '#475569', fontSize: '0.76rem', minHeight: 28 }}
                 >
                   Verified all items? Confirm Pickup Now
                 </Button>
@@ -717,6 +856,11 @@ export default function ActiveDeliveryPage() {
               <SwipeToConfirmButton
                 label="Slide to Confirm Pickup"
                 loadingLabel="Unlocking Delivery..."
+                helperText={
+                  allItemsChecked
+                    ? "Slide to confirm you've collected all items."
+                    : `Tick all ${totalItems} item(s) above to unlock pickup confirmation.`
+                }
                 color="green"
                 disabled={confirmPickupDisabled}
                 isLoading={progressMutation.isPending}
@@ -736,7 +880,7 @@ export default function ActiveDeliveryPage() {
                         Refresh GPS
                       </Button>
                     }
-                    sx={{ borderRadius: 1.5 }}
+                    sx={{ borderRadius: 2, py: 0.35, fontSize: '0.78rem' }}
                   >
                     Turn on live GPS before starting your ride to the customer.
                   </Alert>
@@ -744,6 +888,7 @@ export default function ActiveDeliveryPage() {
                 <SwipeToConfirmButton
                   label="Slide to Start Customer Ride"
                   loadingLabel="Starting Transit..."
+                  helperText="Slide when leaving the store with the parcel."
                   color="blue"
                   disabled={!liveRiderCoords}
                   isLoading={progressMutation.isPending}
@@ -764,7 +909,7 @@ export default function ActiveDeliveryPage() {
                       </Button>
                     ) : undefined
                   }
-                  sx={{ borderRadius: 1.5 }}
+                  sx={{ borderRadius: 2, py: 0.35, fontSize: '0.78rem' }}
                 >
                   {customerBlockReason}
                 </Alert>
@@ -774,6 +919,7 @@ export default function ActiveDeliveryPage() {
               <SwipeToConfirmButton
                 label="Slide When Arrived at Customer"
                 loadingLabel="Marking Arrived..."
+                helperText="Slide once you arrive at the customer drop pin."
                 color="orange"
                 disabled={Boolean(customerBlockReason)}
                 isLoading={progressMutation.isPending}
@@ -790,27 +936,42 @@ export default function ActiveDeliveryPage() {
                 disabled={Boolean(customerBlockReason)}
                 onClick={() => setPodOpen(true)}
                 startIcon={<CheckIcon />}
-                sx={{ fontWeight: 700 }}
+                sx={{ fontWeight: 700, py: 1.25 }}
               >
-                Complete Delivery (Customer OTP & POD)
+                Complete Delivery (Customer OTP &amp; POD)
               </Button>
             )}
 
+            {/* Subdued Secondary Issue Button + Quiet Dispatch Help Link */}
             {assignment.status !== 'assigned' && (
-              <>
+              <Stack spacing={0.75} sx={{ pt: 0.25 }}>
                 <Button
                   fullWidth
+                  size="small"
                   variant="outlined"
-                  color="error"
-                  startIcon={<IssueIcon />}
+                  startIcon={<IssueIcon sx={{ fontSize: '16px !important', color: '#D97706' }} />}
                   onClick={() => setFailOpen(true)}
+                  sx={{
+                    minHeight: 36,
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    color: '#475569',
+                    borderColor: '#E2E8F0',
+                    bgcolor: '#FFFFFF',
+                    '&:hover': {
+                      borderColor: '#FCA5A5',
+                      bgcolor: '#FEF2F2',
+                      color: '#B91C1C',
+                    },
+                  }}
                 >
-                  Report Delivery Issue / Customer Unavailable
+                  Report an issue
                 </Button>
                 <Button
                   fullWidth
                   size="small"
                   variant="text"
+                  startIcon={<SupportIcon sx={{ fontSize: '14px !important' }} />}
                   onClick={() =>
                     navigate(
                       `/support?category=order_delivery&orderNumber=${encodeURIComponent(
@@ -818,18 +979,23 @@ export default function ActiveDeliveryPage() {
                       )}&assignmentId=${encodeURIComponent(assignment.id)}`,
                     )
                   }
-                  sx={{ fontWeight: 700, color: '#475569' }}
+                  sx={{
+                    minHeight: 28,
+                    fontWeight: 600,
+                    fontSize: '0.73rem',
+                    color: '#64748B',
+                  }}
                 >
-                  Need Dispatch Help? Raise Support Query for {assignment.orderNumber}
+                  Dispatch help for #{assignment.orderNumber}
                 </Button>
-              </>
+              </Stack>
             )}
           </Stack>
         </Paper>
       )}
 
       {assignment.status === 'delivered' && (
-        <Alert severity="success" sx={{ borderRadius: 2 }}>
+        <Alert severity="success" sx={{ borderRadius: 2.5 }}>
           Delivered on {assignment.deliveredAt ? new Date(assignment.deliveredAt).toLocaleString('en-IN') : 'today'} •
           Trip payout {formatRupeesFromPaise(assignment.payoutPaise)} credited!
         </Alert>
