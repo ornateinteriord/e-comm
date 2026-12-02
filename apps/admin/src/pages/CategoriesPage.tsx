@@ -4,7 +4,7 @@ import {
   Box, Typography, Paper, Table, TableBody, TableCell, TableHead,
   TableRow, Button, Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, IconButton, CircularProgress, Alert, Snackbar, MenuItem,
-  Chip, Tabs, Tab, Stack, Collapse, InputAdornment, Tooltip,
+  Chip, Tabs, Tab, Stack, Collapse, Tooltip,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -14,7 +14,6 @@ import {
   Folder as FolderIcon,
   ExpandMore as ExpandMoreIcon,
   ChevronRight as ChevronRightIcon,
-  Search as SearchIcon,
   UnfoldMore as UnfoldMoreIcon,
   UnfoldLess as UnfoldLessIcon,
   AccountTree as TreeIcon,
@@ -22,6 +21,13 @@ import {
 } from '@mui/icons-material';
 import api from '../api/client';
 import type { Category } from '@ornate/types';
+import FilterOptions from '../components/FilterOptions';
+import {
+  DEFAULT_DATE_FILTER,
+  matchesDateFilter,
+  matchesSearch,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 
 export default function CategoriesPage() {
   const queryClient = useQueryClient();
@@ -33,6 +39,10 @@ export default function CategoriesPage() {
   const [parentId, setParentId] = useState('');
   const [filterTab, setFilterTab] = useState<'tree' | 'root' | 'sub'>('tree');
   const [searchQuery, setSearchQuery] = useState('');
+  const [parentFilter, setParentFilter] = useState('all');
+  const [subPresenceFilter, setSubPresenceFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [sortBy, setSortBy] = useState('default');
   const [expandedRoots, setExpandedRoots] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -60,7 +70,7 @@ export default function CategoriesPage() {
     setToast({ open: true, message, severity });
   };
 
-  const { data: categories, isLoading } = useQuery<Category[]>({
+  const { data: categories, isLoading, isFetching, refetch } = useQuery<Category[]>({
     queryKey: ['admin-categories'],
     queryFn: async () => {
       try {
@@ -118,31 +128,53 @@ export default function CategoriesPage() {
   const query = searchQuery.trim().toLowerCase();
 
   const filteredRoots = useMemo(() => {
-    if (!query) return rootCategories;
-    return rootCategories.filter((rc) => {
+    const filtered = rootCategories.filter((rc) => {
       const rcId = String(rc.id || (rc as any)._id);
-      const matchesSelf =
-        rc.name.toLowerCase().includes(query) || rc.slug.toLowerCase().includes(query);
+      if (parentFilter !== 'all' && rcId !== parentFilter) return false;
+
       const subs = subcategoriesByParent.get(rcId) || [];
-      const matchesAnySub = subs.some(
-        (s) => s.name.toLowerCase().includes(query) || s.slug.toLowerCase().includes(query),
-      );
+      if (subPresenceFilter === 'with_subs' && subs.length === 0) return false;
+      if (subPresenceFilter === 'empty' && subs.length > 0) return false;
+
+      if (!matchesDateFilter(rc.createdAt, dateFilter)) {
+        const anySubMatchesDate = subs.some((s) => matchesDateFilter(s.createdAt, dateFilter));
+        if (!anySubMatchesDate) return false;
+      }
+
+      if (!query) return true;
+      const matchesSelf = matchesSearch(searchQuery, [rc.name, rc.slug, rc.description]);
+      const matchesAnySub = subs.some((s) => matchesSearch(searchQuery, [s.name, s.slug, s.description]));
       return matchesSelf || matchesAnySub;
     });
-  }, [rootCategories, subcategoriesByParent, query]);
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'name_asc') return a.name.localeCompare(b.name);
+      if (sortBy === 'name_desc') return b.name.localeCompare(a.name);
+      if (sortBy === 'newest') {
+        return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+      }
+      return (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name);
+    });
+  }, [rootCategories, subcategoriesByParent, parentFilter, subPresenceFilter, dateFilter, query, searchQuery, sortBy]);
 
   const filteredAllSubcategories = useMemo(() => {
-    if (!query) return allSubcategories;
-    return allSubcategories.filter((s) => {
+    const filtered = allSubcategories.filter((s) => {
       const pId = String(s.parent || s.parentId || '');
+      if (parentFilter !== 'all' && pId !== parentFilter) return false;
+      if (!matchesDateFilter(s.createdAt, dateFilter)) return false;
       const pName = parentMap.get(pId) || '';
-      return (
-        s.name.toLowerCase().includes(query) ||
-        s.slug.toLowerCase().includes(query) ||
-        pName.toLowerCase().includes(query)
-      );
+      return matchesSearch(searchQuery, [s.name, s.slug, s.description, pName]);
     });
-  }, [allSubcategories, parentMap, query]);
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'name_asc') return a.name.localeCompare(b.name);
+      if (sortBy === 'name_desc') return b.name.localeCompare(a.name);
+      if (sortBy === 'newest') {
+        return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+      }
+      return (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name);
+    });
+  }, [allSubcategories, parentMap, parentFilter, dateFilter, searchQuery, sortBy]);
 
   const isRootExpanded = (rootId: string) => expandedRoots[rootId] !== false;
 
@@ -290,94 +322,138 @@ export default function CategoriesPage() {
         </Button>
       </Box>
 
-      {/* Control Bar: Filter Tabs & Live Search */}
+      {/* Control Bar: View Tabs + Dynamic FilterOptions */}
       <Paper
         elevation={0}
         sx={{
           mb: 3,
-          p: 1.5,
           borderRadius: 3,
           border: '1px solid #E2E8F0',
           bgcolor: '#FFFFFF',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 2,
+          overflow: 'hidden',
         }}
       >
-        <Tabs
-          value={filterTab}
-          onChange={(_, val) => setFilterTab(val)}
-          sx={{
-            '& .MuiTab-root': { fontWeight: 800, textTransform: 'none', fontSize: '0.875rem', minHeight: 42 },
-            '& .Mui-selected': { color: '#FF7900' },
-            '& .MuiTabs-indicator': { bgcolor: '#FF7900', height: 3, borderRadius: '2px 2px 0 0' },
-          }}
-        >
-          <Tab
-            value="tree"
-            icon={<TreeIcon fontSize="small" />}
-            iconPosition="start"
-            label={`Hierarchical Tree (${rootCategories.length} Departments)`}
-          />
-          <Tab
-            value="root"
-            icon={<FolderIcon fontSize="small" />}
-            iconPosition="start"
-            label={`Main Categories Only (${rootCategories.length})`}
-          />
-          <Tab
-            value="sub"
-            icon={<SubIcon fontSize="small" />}
-            iconPosition="start"
-            label={`All Subcategories (${allSubcategories.length})`}
-          />
-        </Tabs>
-
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          {filterTab === 'tree' && (
-            <Stack direction="row" spacing={0.5}>
-              <Tooltip title="Expand all main categories">
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<UnfoldMoreIcon fontSize="small" />}
-                  onClick={handleExpandAll}
-                  sx={{ color: '#64748B', borderColor: '#E2E8F0', fontWeight: 700, fontSize: '0.75rem' }}
-                >
-                  Expand All
-                </Button>
-              </Tooltip>
-              <Tooltip title="Collapse all main categories">
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<UnfoldLessIcon fontSize="small" />}
-                  onClick={handleCollapseAll}
-                  sx={{ color: '#64748B', borderColor: '#E2E8F0', fontWeight: 700, fontSize: '0.75rem' }}
-                >
-                  Collapse All
-                </Button>
-              </Tooltip>
-            </Stack>
-          )}
-
-          <TextField
-            size="small"
-            placeholder="Search categories or subcategories..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            sx={{ width: 280 }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" sx={{ color: '#94A3B8' }} />
-                </InputAdornment>
-              ),
+        <Box sx={{ px: 2, pt: 1, borderBottom: '1px solid #E2E8F0', bgcolor: '#F8FAFC' }}>
+          <Tabs
+            value={filterTab}
+            onChange={(_, val) => setFilterTab(val)}
+            variant="scrollable"
+            scrollButtons="auto"
+            sx={{
+              '& .MuiTab-root': { fontWeight: 800, textTransform: 'none', fontSize: '0.875rem', minHeight: 42 },
+              '& .Mui-selected': { color: '#FF7900' },
+              '& .MuiTabs-indicator': { bgcolor: '#FF7900', height: 3, borderRadius: '2px 2px 0 0' },
             }}
-          />
+          >
+            <Tab
+              value="tree"
+              icon={<TreeIcon fontSize="small" />}
+              iconPosition="start"
+              label={`Hierarchical Tree (${rootCategories.length} Departments)`}
+            />
+            <Tab
+              value="root"
+              icon={<FolderIcon fontSize="small" />}
+              iconPosition="start"
+              label={`Main Categories Only (${rootCategories.length})`}
+            />
+            <Tab
+              value="sub"
+              icon={<SubIcon fontSize="small" />}
+              iconPosition="start"
+              label={`All Subcategories (${allSubcategories.length})`}
+            />
+          </Tabs>
         </Box>
+
+        <FilterOptions
+          variant="embedded"
+          search={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search category, subcategory, slug, or description..."
+          filters={[
+            {
+              key: 'parent',
+              label: 'Department',
+              type: 'select',
+              value: parentFilter,
+              onChange: setParentFilter,
+              minWidth: 190,
+              options: [
+                { value: 'all', label: 'All Departments' },
+                ...rootCategories.map((rc) => ({
+                  value: String(rc.id || (rc as any)._id),
+                  label: rc.name,
+                })),
+              ],
+            },
+            ...(filterTab !== 'sub'
+              ? [
+                  {
+                    key: 'subPresence',
+                    label: 'Subcategories',
+                    type: 'select' as const,
+                    value: subPresenceFilter,
+                    onChange: setSubPresenceFilter,
+                    minWidth: 170,
+                    options: [
+                      { value: 'all', label: 'All Departments' },
+                      { value: 'with_subs', label: 'Has Subcategories' },
+                      { value: 'empty', label: 'No Subcategories' },
+                    ],
+                  },
+                ]
+              : []),
+          ]}
+          dateFilter={{
+            label: 'Created',
+            value: dateFilter,
+            onChange: setDateFilter,
+          }}
+          sort={{
+            value: sortBy,
+            onChange: setSortBy,
+            options: [
+              { value: 'default', label: 'Display Order' },
+              { value: 'name_asc', label: 'Name: A → Z' },
+              { value: 'name_desc', label: 'Name: Z → A' },
+              { value: 'newest', label: 'Newest Created' },
+            ],
+          }}
+          totalCount={filterTab === 'sub' ? allSubcategories.length : rootCategories.length}
+          filteredCount={filterTab === 'sub' ? filteredAllSubcategories.length : filteredRoots.length}
+          itemLabel={filterTab === 'sub' ? 'subcategories' : 'departments'}
+          onRefresh={() => refetch()}
+          isRefreshing={isFetching}
+          extraActions={
+            filterTab === 'tree' ? (
+              <Stack direction="row" spacing={0.5}>
+                <Tooltip title="Expand all main categories">
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<UnfoldMoreIcon fontSize="small" />}
+                    onClick={handleExpandAll}
+                    sx={{ color: '#64748B', borderColor: '#E2E8F0', fontWeight: 700, fontSize: '0.75rem', textTransform: 'none' }}
+                  >
+                    Expand All
+                  </Button>
+                </Tooltip>
+                <Tooltip title="Collapse all main categories">
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<UnfoldLessIcon fontSize="small" />}
+                    onClick={handleCollapseAll}
+                    sx={{ color: '#64748B', borderColor: '#E2E8F0', fontWeight: 700, fontSize: '0.75rem', textTransform: 'none' }}
+                  >
+                    Collapse All
+                  </Button>
+                </Tooltip>
+              </Stack>
+            ) : undefined
+          }
+        />
       </Paper>
 
       {/* Main Content Area */}
@@ -400,14 +476,21 @@ export default function CategoriesPage() {
               const subs = subcategoriesByParent.get(rootId) || [];
               const isExpanded = isRootExpanded(rootId);
 
-              const displayedSubs = query
-                ? subs.filter(
-                    (s) =>
-                      s.name.toLowerCase().includes(query) ||
-                      s.slug.toLowerCase().includes(query) ||
-                      root.name.toLowerCase().includes(query),
-                  )
-                : subs;
+              const displayedSubs = subs
+                .filter((s) => {
+                  const matchesDate = matchesDateFilter(s.createdAt, dateFilter) || matchesDateFilter(root.createdAt, dateFilter);
+                  if (!matchesDate) return false;
+                  if (!query) return true;
+                  return matchesSearch(searchQuery, [s.name, s.slug, s.description, root.name]);
+                })
+                .sort((a, b) => {
+                  if (sortBy === 'name_asc') return a.name.localeCompare(b.name);
+                  if (sortBy === 'name_desc') return b.name.localeCompare(a.name);
+                  if (sortBy === 'newest') {
+                    return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+                  }
+                  return (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name);
+                });
 
               return (
                 <Paper

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -16,7 +16,6 @@ import {
   Divider,
   Grid,
   IconButton,
-  InputAdornment,
   MenuItem,
   Paper,
   Snackbar,
@@ -37,7 +36,6 @@ import {
   MarkUnreadChatAlt as UnreadIcon,
   OpenInNew as OpenIcon,
   Refresh as RefreshIcon,
-  Search as SearchIcon,
   Send as SendIcon,
   SupportAgent as SupportIcon,
   Visibility as ViewIcon,
@@ -50,6 +48,15 @@ import type {
   RiderSupportTicket,
 } from '@ornate/types';
 import api from '../api/client';
+import FilterOptions from '../components/FilterOptions';
+import {
+  buildDateQueryParams,
+  DEFAULT_DATE_FILTER,
+  matchesDateFilter,
+  matchesSearch,
+  useDebouncedValue,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 
 const CATEGORY_LABELS: Record<RiderSupportCategory, string> = {
   order_delivery: 'Order / Delivery Issue',
@@ -83,9 +90,13 @@ export default function RiderSupportPage() {
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [sortBy, setSortBy] = useState('newest');
 
   const [activeTicketId, setActiveTicketId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
@@ -105,13 +116,15 @@ export default function RiderSupportPage() {
     items: RiderSupportTicket[];
     counts: RiderSupportCounts;
   }>({
-    queryKey: ['admin-rider-support', statusFilter, categoryFilter, unreadOnly, search],
+    queryKey: ['admin-rider-support', statusFilter, categoryFilter, priorityFilter, unreadOnly, debouncedSearch, dateFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (statusFilter !== 'all') params.append('status', statusFilter);
       if (categoryFilter !== 'all') params.append('category', categoryFilter);
+      if (priorityFilter !== 'all') params.append('priority', priorityFilter);
       if (unreadOnly) params.append('unreadOnly', 'true');
-      if (search.trim()) params.append('search', search.trim());
+      if (debouncedSearch.trim()) params.append('search', debouncedSearch.trim());
+      buildDateQueryParams(params, dateFilter);
       const resp = await api.get(`/admin/delivery-support?${params.toString()}`);
       return resp.data.data;
     },
@@ -210,6 +223,37 @@ export default function RiderSupportPage() {
   };
   const items = data?.items || [];
 
+  const filteredItems = useMemo(() => {
+    const PRIORITY_WEIGHT: Record<string, number> = { urgent: 4, high: 3, normal: 2, low: 1 };
+    const filtered = items.filter((t) => {
+      if (statusFilter !== 'all' && t.status !== statusFilter) return false;
+      if (categoryFilter !== 'all' && t.category !== categoryFilter) return false;
+      if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
+      if (unreadOnly && !t.hasUnreadRiderMessage) return false;
+      if (!matchesDateFilter(t.lastMessageAt || t.createdAt, dateFilter)) return false;
+
+      return matchesSearch(search, [
+        t.ticketNumber,
+        t.partnerName,
+        t.partnerCode,
+        t.partnerMobile,
+        t.subject,
+        t.relatedOrderNumber,
+        CATEGORY_LABELS[t.category],
+      ]);
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.lastMessageAt || a.createdAt || 0).getTime() - new Date(b.lastMessageAt || b.createdAt || 0).getTime();
+      }
+      if (sortBy === 'priority_desc') {
+        return (PRIORITY_WEIGHT[b.priority] || 0) - (PRIORITY_WEIGHT[a.priority] || 0);
+      }
+      return new Date(b.lastMessageAt || b.createdAt || 0).getTime() - new Date(a.lastMessageAt || a.createdAt || 0).getTime();
+    });
+  }, [items, statusFilter, categoryFilter, priorityFilter, unreadOnly, dateFilter, search, sortBy]);
+
   return (
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 1.5 }}>
@@ -257,63 +301,87 @@ export default function RiderSupportPage() {
       </Grid>
 
       {/* Filters */}
-      <Paper elevation={0} sx={{ p: 2, mb: 2.5, border: '1px solid #e2e8f0', borderRadius: 2.5 }}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }}>
-          <TextField
-            size="small"
-            placeholder="Search ticket #, rider ID, name, mobile, order #..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            sx={{ flex: 1 }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-            }}
-          />
-          <TextField
-            select
-            size="small"
-            label="Status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            sx={{ minWidth: 165 }}
-          >
-            <MenuItem value="all">All Statuses</MenuItem>
-            <MenuItem value="open">Open</MenuItem>
-            <MenuItem value="in_progress">In Progress</MenuItem>
-            <MenuItem value="waiting_on_rider">Waiting on Rider</MenuItem>
-            <MenuItem value="resolved">Resolved</MenuItem>
-            <MenuItem value="closed">Closed</MenuItem>
-          </TextField>
-          <TextField
-            select
-            size="small"
-            label="Category"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            sx={{ minWidth: 210 }}
-          >
-            <MenuItem value="all">All Categories</MenuItem>
-            {(Object.keys(CATEGORY_LABELS) as RiderSupportCategory[]).map((cat) => (
-              <MenuItem key={cat} value={cat}>
-                {CATEGORY_LABELS[cat]}
-              </MenuItem>
-            ))}
-          </TextField>
-          <Chip
-            clickable
-            icon={<UnreadIcon fontSize="small" />}
-            label={`Unread (${counts.unread})`}
-            color={unreadOnly ? 'warning' : 'default'}
-            variant={unreadOnly ? 'filled' : 'outlined'}
-            onClick={() => setUnreadOnly((v) => !v)}
-            sx={{ fontWeight: 700 }}
-          />
-        </Stack>
-      </Paper>
+      <FilterOptions
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search ticket #, rider ID, name, mobile, order #..."
+        filters={[
+          {
+            key: 'status',
+            label: 'Status',
+            type: 'select',
+            value: statusFilter,
+            onChange: setStatusFilter,
+            minWidth: 160,
+            options: [
+              { value: 'all', label: 'All Statuses' },
+              { value: 'open', label: 'Open' },
+              { value: 'in_progress', label: 'In Progress' },
+              { value: 'waiting_on_rider', label: 'Waiting on Rider' },
+              { value: 'resolved', label: 'Resolved' },
+              { value: 'closed', label: 'Closed' },
+            ],
+          },
+          {
+            key: 'category',
+            label: 'Category',
+            type: 'select',
+            value: categoryFilter,
+            onChange: setCategoryFilter,
+            minWidth: 200,
+            options: [
+              { value: 'all', label: 'All Categories' },
+              ...(Object.keys(CATEGORY_LABELS) as RiderSupportCategory[]).map((cat) => ({
+                value: cat,
+                label: CATEGORY_LABELS[cat],
+              })),
+            ],
+          },
+          {
+            key: 'priority',
+            label: 'Priority',
+            type: 'select',
+            value: priorityFilter,
+            onChange: setPriorityFilter,
+            minWidth: 145,
+            options: [
+              { value: 'all', label: 'All Priorities' },
+              { value: 'urgent', label: 'Urgent' },
+              { value: 'high', label: 'High' },
+              { value: 'normal', label: 'Normal' },
+              { value: 'low', label: 'Low' },
+            ],
+          },
+          {
+            key: 'unread',
+            label: 'Unread Only',
+            type: 'toggle',
+            value: unreadOnly,
+            onChange: setUnreadOnly,
+            icon: <UnreadIcon fontSize="small" />,
+            count: counts.unread,
+          },
+        ]}
+        dateFilter={{
+          label: 'Last Activity',
+          value: dateFilter,
+          onChange: setDateFilter,
+        }}
+        sort={{
+          value: sortBy,
+          onChange: setSortBy,
+          options: [
+            { value: 'newest', label: 'Latest Activity' },
+            { value: 'oldest', label: 'Oldest Activity' },
+            { value: 'priority_desc', label: 'Highest Priority' },
+          ],
+        }}
+        totalCount={items.length}
+        filteredCount={filteredItems.length}
+        itemLabel="tickets"
+        onRefresh={() => refetch()}
+        isRefreshing={isFetching}
+      />
 
       {/* Tickets Table */}
       <Paper elevation={0} sx={{ border: '1px solid #e2e8f0', borderRadius: 2.5, overflow: 'hidden' }}>
@@ -321,7 +389,7 @@ export default function RiderSupportPage() {
           <Box sx={{ py: 8, textAlign: 'center' }}>
             <CircularProgress />
           </Box>
-        ) : items.length === 0 ? (
+        ) : filteredItems.length === 0 ? (
           <Box sx={{ py: 8, textAlign: 'center' }}>
             <SupportIcon sx={{ fontSize: 48, color: '#CBD5E1', mb: 1 }} />
             <Typography variant="h6" fontWeight={700}>
@@ -348,7 +416,7 @@ export default function RiderSupportPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {items.map((ticket) => {
+                {filteredItems.map((ticket) => {
                   const st = STATUS_META[ticket.status] || STATUS_META.open;
                   return (
                     <TableRow

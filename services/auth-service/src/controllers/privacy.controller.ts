@@ -5,6 +5,7 @@ import { Address } from '../models/address.model.js';
 import { Wishlist } from '../models/wishlist.model.js';
 import { DataDeletionRequest } from '../models/data-deletion-request.model.js';
 import { AuditLog } from '../models/audit-log.model.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 import { createLogger } from '@ornate/logger';
 
 const log = createLogger('privacy-controller');
@@ -141,6 +142,10 @@ export async function adminListDataDeletionRequests(req: Request, res: Response,
     const skip = (pageNum - 1) * limitNum;
 
     const filter: Record<string, any> = {};
+    const dateRange = buildDateRangeCondition(req.query.dateFrom, req.query.dateTo);
+    if (dateRange) {
+      filter.requestedAt = dateRange;
+    }
 
     if (status && ['pending', 'completed', 'rejected', 'cancelled'].includes(status)) {
       filter.status = status;

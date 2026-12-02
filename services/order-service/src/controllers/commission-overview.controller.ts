@@ -7,7 +7,12 @@ import {
   buildVendorQuery,
   findCustomerForOrder,
   traceReferralChain,
+  collectCustomerIdentifiers,
+  collectVendorIdentifiers,
+  matchesAnyIdentifier,
+  setsOverlap,
 } from '../utils/commission.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 
 export interface ProductPriceWaterfall {
   productId: string;
@@ -257,12 +262,17 @@ export async function adminListCommissionsOverview(
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
     const search = req.query.search ? String(req.query.search).trim() : '';
     const statusFilter = req.query.status ? String(req.query.status).trim() : 'all';
+    const sortParam = req.query.sort ? String(req.query.sort).trim() : 'newest';
+    const dateRange = buildDateRangeCondition(req.query.dateFrom, req.query.dateTo);
 
     const authDb = getDb('ornate_auth');
     const productDb = getDb('ornate_products');
     const ecashDb = getDb('e-cash');
 
     const filterParts: any[] = [];
+    if (dateRange) {
+      filterParts.push({ createdAt: dateRange });
+    }
     if (statusFilter === 'processed') {
       filterParts.push({ commissionProcessed: true, commissionTotal: { $gt: 0 } });
     } else if (statusFilter === 'paid_pending') {
@@ -331,6 +341,15 @@ export async function adminListCommissionsOverview(
         ? filterParts[0]
         : {};
 
+    const sortSpec: Record<string, 1 | -1> =
+      sortParam === 'oldest'
+        ? { createdAt: 1, _id: 1 }
+        : sortParam === 'amount_desc'
+        ? { 'pricing.grandTotal': -1, createdAt: -1 }
+        : sortParam === 'commission_desc'
+        ? { commissionTotal: -1, createdAt: -1 }
+        : { createdAt: -1, _id: -1 };
+
     const [
       orders,
       total,
@@ -341,7 +360,7 @@ export async function adminListCommissionsOverview(
       commAgg,
     ] = await Promise.all([
       Order.find(queryFilter)
-        .sort({ createdAt: -1, _id: -1 })
+        .sort(sortSpec)
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
@@ -576,6 +595,12 @@ export async function adminGetCommissionOverviewTree(
       }
     };
 
+    const rawOrderUserId = String(order.userId || '').trim();
+    const buyerKeys = collectCustomerIdentifiers(customer, [
+      rawOrderUserId && rawOrderUserId !== 'guest_user' ? rawOrderUserId : '',
+      order.customerEmail,
+    ]);
+
     const sponsorId = customer?.referralCode || customer?.vendor_id || null;
     const vendorId = customer?.vendor_id || customer?.referralCode || null;
     const isSameSponsorAndVendor = Boolean(
@@ -615,6 +640,10 @@ export async function adminGetCommissionOverviewTree(
       const isVendorSponsor = customer?.referralType === 'vendor';
       const sponsorCust = !isVendorSponsor ? await lookupCustomer(String(sponsorId)) : null;
       const sponsorVendor = isVendorSponsor || !sponsorCust ? await lookupVendor(String(sponsorId)) : null;
+      const isSelfSponsor =
+        matchesAnyIdentifier(String(sponsorId), buyerKeys) ||
+        Boolean(sponsorCust && setsOverlap(collectCustomerIdentifiers(sponsorCust), buyerKeys)) ||
+        Boolean(sponsorVendor && setsOverlap(collectVendorIdentifiers(sponsorVendor), buyerKeys));
 
       const resolvedType: 'customer' | 'vendor' =
         commRec?.beneficiary_type === 'MEMBER' || sponsorVendor ? 'vendor' : 'customer';
@@ -630,7 +659,7 @@ export async function adminGetCommissionOverviewTree(
         ? 'CREDITED'
         : !hasMargin
         ? 'ZERO_MARGIN'
-        : isProcessed
+        : isSelfSponsor || isProcessed
         ? 'SKIPPED'
         : 'PROJECTED_CREDIT';
 
@@ -650,10 +679,12 @@ export async function adminGetCommissionOverviewTree(
         status,
         userLevel: sponsorCust ? Number(sponsorCust.level ?? 0) : null,
         requiredLevel: null,
-        levelMatched: true,
+        levelMatched: !isSelfSponsor,
         reason:
           status === 'ZERO_MARGIN'
             ? 'Direct Referrer (5% rule), but order net margin is ₹0'
+            : isSelfSponsor && !commRec
+            ? 'Skipped: Self-referral commission is blocked for buyer'
             : `Direct Referrer of ${customer?.fullName || customer?.name || order.customerName} — unconditional 5% Level 1 Sponsor bonus on net margin`,
         commissionId: commRec?.commission_id,
         creditedAt: commRec?.credited_at || commRec?.createdAt || null,
@@ -667,6 +698,9 @@ export async function adminGetCommissionOverviewTree(
       if (commRec) usedCommIds.add(String(commRec.commission_id || commRec._id));
 
       const vendorDoc = await lookupVendor(String(vendorId));
+      const isSelfVendor =
+        matchesAnyIdentifier(String(vendorId), buyerKeys) ||
+        Boolean(vendorDoc && setsOverlap(collectVendorIdentifiers(vendorDoc), buyerKeys));
       const resolvedId = commRec?.beneficiary_id || (vendorDoc ? getVendorCode(vendorDoc, String(vendorId)) : String(vendorId));
       const resolvedName =
         commRec?.beneficiary_name ||
@@ -678,7 +712,7 @@ export async function adminGetCommissionOverviewTree(
         ? 'CREDITED'
         : !hasMargin
         ? 'ZERO_MARGIN'
-        : isProcessed
+        : isSelfVendor || isProcessed
         ? 'SKIPPED'
         : 'PROJECTED_CREDIT';
 
@@ -698,10 +732,12 @@ export async function adminGetCommissionOverviewTree(
         status,
         userLevel: vendorDoc?.level != null ? Number(vendorDoc.level) : null,
         requiredLevel: null,
-        levelMatched: true,
+        levelMatched: !isSelfVendor,
         reason:
           status === 'ZERO_MARGIN'
             ? 'Direct Vendor Bonus (5% rule), but order net margin is ₹0'
+            : isSelfVendor && !commRec
+            ? 'Skipped: Self-vendor commission is blocked for buyer'
             : isSameSponsorAndVendor
             ? 'Direct Vendor attributed to buyer — earns 5% Vendor Bonus in addition to Level 1 Sponsor 5% (10% combined)'
             : 'Direct Vendor attributed to buyer — unconditional 5% Vendor Margin Bonus',

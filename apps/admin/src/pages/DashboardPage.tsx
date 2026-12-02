@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link as RouterLink } from 'react-router';
 import {
@@ -19,15 +19,58 @@ import {
 } from '@mui/icons-material';
 import api from '../api/client';
 import type { DashboardMetrics } from '@ornate/types';
+import FilterOptions from '../components/FilterOptions';
+import {
+  DEFAULT_DATE_FILTER,
+  matchesDateFilter,
+  matchesSearch,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 
 export default function DashboardPage() {
-  const { data: metrics, isLoading } = useQuery<DashboardMetrics>({
+  const [search, setSearch] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState('all');
+  const [fulfilmentFilter, setFulfilmentFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [sortBy, setSortBy] = useState('newest');
+
+  const { data: metrics, isLoading, isFetching, refetch } = useQuery<DashboardMetrics>({
     queryKey: ['admin-dashboard'],
     queryFn: async () => {
       const { data } = await api.get('/admin/dashboard');
       return data.data;
     },
   });
+
+  const recentOrders = metrics?.recentOrders || [];
+
+  const filteredRecentOrders = useMemo(() => {
+    const filtered = recentOrders.filter((order) => {
+      if (paymentFilter !== 'all' && order.paymentStatus !== paymentFilter) return false;
+      if (fulfilmentFilter !== 'all' && order.fulfilmentStatus !== fulfilmentFilter) return false;
+      if (!matchesDateFilter(order.createdAt, dateFilter)) return false;
+      return matchesSearch(search, [
+        order.orderNumber,
+        (order as any).customerName,
+        (order as any).customerEmail,
+        (order as any).shippingAddress?.city,
+        (order as any).shippingAddress?.state,
+      ]);
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === 'amount_desc') {
+        return Number(b.pricing?.grandTotal ?? 0) - Number(a.pricing?.grandTotal ?? 0);
+      }
+      if (sortBy === 'amount_asc') {
+        return Number(a.pricing?.grandTotal ?? 0) - Number(b.pricing?.grandTotal ?? 0);
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+  }, [recentOrders, paymentFilter, fulfilmentFilter, dateFilter, search, sortBy]);
 
   if (isLoading) {
     return (
@@ -293,9 +336,75 @@ export default function DashboardPage() {
           </Button>
         </Box>
 
-        {!metrics?.recentOrders || metrics.recentOrders.length === 0 ? (
+        <FilterOptions
+          variant="embedded"
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search order #, customer, email, city..."
+          filters={[
+            {
+              key: 'payment',
+              label: 'Payment',
+              type: 'select',
+              value: paymentFilter,
+              onChange: setPaymentFilter,
+              minWidth: 150,
+              options: [
+                { value: 'all', label: 'All Payments' },
+                { value: 'paid', label: 'Paid' },
+                { value: 'pending', label: 'Pending' },
+                { value: 'failed', label: 'Failed' },
+                { value: 'refunded', label: 'Refunded' },
+              ],
+            },
+            {
+              key: 'fulfilment',
+              label: 'Fulfillment',
+              type: 'select',
+              value: fulfilmentFilter,
+              onChange: setFulfilmentFilter,
+              minWidth: 165,
+              options: [
+                { value: 'all', label: 'All Fulfillment' },
+                { value: 'pending', label: 'Pending' },
+                { value: 'confirmed', label: 'Confirmed' },
+                { value: 'processing', label: 'Processing' },
+                { value: 'packed', label: 'Packed' },
+                { value: 'shipped', label: 'Shipped' },
+                { value: 'delivered', label: 'Delivered' },
+                { value: 'cancelled', label: 'Cancelled' },
+              ],
+            },
+          ]}
+          dateFilter={{
+            label: 'Order Date',
+            value: dateFilter,
+            onChange: setDateFilter,
+          }}
+          sort={{
+            value: sortBy,
+            onChange: setSortBy,
+            options: [
+              { value: 'newest', label: 'Newest First' },
+              { value: 'oldest', label: 'Oldest First' },
+              { value: 'amount_desc', label: 'Amount: High → Low' },
+              { value: 'amount_asc', label: 'Amount: Low → High' },
+            ],
+          }}
+          totalCount={recentOrders.length}
+          filteredCount={filteredRecentOrders.length}
+          itemLabel="recent orders"
+          onRefresh={() => refetch()}
+          isRefreshing={isFetching}
+        />
+
+        {recentOrders.length === 0 ? (
           <Box sx={{ py: 8, textAlign: 'center' }}>
             <Typography variant="body2" color="text.secondary">No customer orders recorded yet.</Typography>
+          </Box>
+        ) : filteredRecentOrders.length === 0 ? (
+          <Box sx={{ py: 8, textAlign: 'center' }}>
+            <Typography variant="body2" color="text.secondary">No recent orders match the selected filters.</Typography>
           </Box>
         ) : (
           <TableContainer sx={{ overflowX: 'auto' }}>
@@ -312,7 +421,7 @@ export default function DashboardPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {metrics.recentOrders.map((order) => (
+                {filteredRecentOrders.map((order) => (
                   <TableRow key={order.id || order.orderNumber} hover sx={{ '&:last-child td': { border: 0 } }}>
                     <TableCell sx={{ fontWeight: 800, color: '#0f172a' }}>
                       {order.orderNumber}

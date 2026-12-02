@@ -22,6 +22,7 @@ import {
   validateStopGeofence,
 } from '../domain/delivery-lifecycle.js';
 import { geocodeStopLocation } from '../utils/geocode.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 import { canTransitionOrder } from '../domain/order-lifecycle.js';
 import { distributeOrderCommissions } from '../utils/commission.js';
 import { triggerInvoiceGeneration } from './order.controller.js';
@@ -2048,7 +2049,9 @@ export async function adminListWithdrawalRequests(
   try {
     const statusParam = String(req.query.status || '').trim();
     const partnerIdParam = String(req.query.partnerId || '').trim();
+    const payoutMethodParam = String(req.query.payoutMethod || '').trim();
     const searchParam = String(req.query.search || '').trim();
+    const dateRange = buildDateRangeCondition(req.query.dateFrom, req.query.dateTo);
 
     const filter: Record<string, unknown> = {};
     if (statusParam && ['pending', 'approved', 'paid', 'rejected', 'cancelled'].includes(statusParam)) {
@@ -2056,6 +2059,12 @@ export async function adminListWithdrawalRequests(
     }
     if (partnerIdParam) {
       filter.partnerId = partnerIdParam;
+    }
+    if (payoutMethodParam && ['bank_transfer', 'upi'].includes(payoutMethodParam)) {
+      filter.payoutMethod = payoutMethodParam;
+    }
+    if (dateRange) {
+      filter.requestedAt = dateRange;
     }
     if (searchParam) {
       const escaped = searchParam.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

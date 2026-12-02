@@ -23,6 +23,7 @@ import {
   nextOrderFulfilmentStatuses,
 } from '../domain/order-lifecycle.js';
 import { shadowfaxService } from '../services/shadowfax.service.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 
 const log = createLogger('order-controller');
 
@@ -555,16 +556,29 @@ export async function adminListOrders(req: Request, res: Response, next: NextFun
   try {
     const page = Math.max(1, Number(req.query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
-    const { status, paymentStatus, search } = req.query;
+    const { status, paymentStatus, sellerAcceptanceStatus, search, dateFrom, dateTo } = req.query;
 
     const filter: Record<string, unknown> = {};
-    if (status) filter.fulfilmentStatus = status;
-    if (paymentStatus) filter.paymentStatus = paymentStatus;
+    if (status && status !== 'all') filter.fulfilmentStatus = status;
+    if (paymentStatus && paymentStatus !== 'all') filter.paymentStatus = paymentStatus;
+    if (sellerAcceptanceStatus && sellerAcceptanceStatus !== 'all') {
+      filter.sellerAcceptanceStatus = sellerAcceptanceStatus;
+    }
+    const dateRange = buildDateRangeCondition(dateFrom, dateTo);
+    if (dateRange) {
+      filter.createdAt = dateRange;
+    }
     if (search) {
+      const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
-        { orderNumber: { $regex: String(search), $options: 'i' } },
-        { customerEmail: { $regex: String(search), $options: 'i' } },
-        { customerName: { $regex: String(search), $options: 'i' } },
+        { orderNumber: { $regex: escaped, $options: 'i' } },
+        { customerEmail: { $regex: escaped, $options: 'i' } },
+        { customerName: { $regex: escaped, $options: 'i' } },
+        { 'shippingAddress.name': { $regex: escaped, $options: 'i' } },
+        { 'shippingAddress.phone': { $regex: escaped, $options: 'i' } },
+        { trackingNumber: { $regex: escaped, $options: 'i' } },
+        { 'deliveryDetails.partnerId': { $regex: escaped, $options: 'i' } },
+        { 'shadowfaxDetails.awbNumber': { $regex: escaped, $options: 'i' } },
       ];
     }
 

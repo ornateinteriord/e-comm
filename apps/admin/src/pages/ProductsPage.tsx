@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Box, Typography, Paper, Table, TableBody, TableCell, TableHead,
@@ -11,7 +11,6 @@ import {
   Add as AddIcon,
   Edit as EditIcon,
   Delete as DeleteIcon,
-  Search as SearchIcon,
   TrendingUp as TrendingUpIcon,
   Star as StarIcon,
   CloudUpload as CloudUploadIcon,
@@ -20,6 +19,14 @@ import {
 import api from '../api/client';
 import type { AdminProduct } from '@ornate/types';
 import { ProductImageUploader, type ProductImageItem } from '../components/ProductImageUploader';
+import FilterOptions from '../components/FilterOptions';
+import {
+  DEFAULT_DATE_FILTER,
+  exportRowsToCsv,
+  matchesDateFilter,
+  matchesSearch,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 
 export const DEFAULT_CATEGORIES = [
   { id: '6ad1ef935be79206b89816e5', _id: '6ad1ef935be79206b89816e5', name: 'Electronics & Audio', slug: 'electronics', parent: null, parentId: null, children: [] as any[] },
@@ -117,6 +124,12 @@ export default function ProductsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'draft' | 'archived'>('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [stockFilter, setStockFilter] = useState('all');
+  const [assignmentFilter, setAssignmentFilter] = useState('all');
+  const [sponsorOnly, setSponsorOnly] = useState(false);
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [sortBy, setSortBy] = useState('newest');
 
   // Toast notification state
   const [toast, setToast] = useState<{
@@ -167,7 +180,7 @@ export default function ProductsPage() {
     images: [] as ProductImageItem[],
   });
 
-  const { data: productsData, isLoading } = useQuery<{ items: AdminProduct[]; total?: number; pagination?: { total?: number } }>({
+  const { data: productsData, isLoading, isFetching, refetch } = useQuery<{ items: AdminProduct[]; total?: number; pagination?: { total?: number } }>({
     queryKey: ['admin-products'],
     queryFn: async () => {
       const { data } = await api.get('/admin/products?limit=100');
@@ -468,27 +481,75 @@ export default function ProductsPage() {
     setDialogOpen(true);
   };
 
-  const filteredProducts = productsData?.items?.filter((p) => {
-    // Status filter
-    if (statusFilter === 'active') {
-      if (p.status !== 'active' || !p.isPublished) return false;
-    } else if (statusFilter === 'inactive') {
-      if (p.status === 'active' && p.isPublished) return false;
-      if (p.status === 'archived') return false;
-    } else if (statusFilter === 'draft') {
-      if (p.status !== 'draft') return false;
-    } else if (statusFilter === 'archived') {
-      if (p.status !== 'archived') return false;
-    }
+  const filteredProducts = useMemo(() => {
+    const items = productsData?.items || [];
+    const filtered = items.filter((p) => {
+      // Status filter
+      if (statusFilter === 'active') {
+        if (p.status !== 'active' || !p.isPublished) return false;
+      } else if (statusFilter === 'inactive') {
+        if (p.status === 'active' && p.isPublished) return false;
+        if (p.status === 'archived') return false;
+      } else if (statusFilter === 'draft') {
+        if (p.status !== 'draft') return false;
+      } else if (statusFilter === 'archived') {
+        if (p.status !== 'archived') return false;
+      }
 
-    if (!searchQuery.trim()) return true;
-    const term = searchQuery.toLowerCase();
-    return (
-      p.name.toLowerCase().includes(term) ||
-      p.sku.toLowerCase().includes(term) ||
-      (p.brand && p.brand.toLowerCase().includes(term))
-    );
-  }) || [];
+      if (categoryFilter !== 'all') {
+        const prodCatId = String((p as any).category?._id || (p as any).category?.id || p.categoryId || (p as any).category || '');
+        const prodCatName = p.categoryName || '';
+        if (prodCatId !== categoryFilter && prodCatName !== categoryFilter) return false;
+      }
+
+      if (stockFilter !== 'all') {
+        const stock = Number(p.stock ?? 0);
+        const threshold = Number(p.lowStockThreshold ?? 5);
+        if (stockFilter === 'out_of_stock' && stock > 0) return false;
+        if (stockFilter === 'low_stock' && (stock <= 0 || stock > threshold)) return false;
+        if (stockFilter === 'in_stock' && stock <= threshold) return false;
+      }
+
+      if (assignmentFilter !== 'all') {
+        const effectiveSeller = p.sellerId || p.storeId;
+        const assignStatus = p.assignmentStatus || (effectiveSeller ? 'assigned' : 'unassigned');
+        if (assignStatus !== assignmentFilter) return false;
+      }
+
+      if (sponsorOnly && !p.isFeatured) return false;
+
+      if (!matchesDateFilter(p.createdAt, dateFilter)) return false;
+
+      return matchesSearch(searchQuery, [
+        p.name,
+        p.sku,
+        p.brand,
+        p.categoryName,
+        p.subcategoryName,
+        p.sellerName,
+        p.storeName,
+      ]);
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === 'price_desc') {
+        return Number(b.pricing?.sellingPrice ?? 0) - Number(a.pricing?.sellingPrice ?? 0);
+      }
+      if (sortBy === 'price_asc') {
+        return Number(a.pricing?.sellingPrice ?? 0) - Number(b.pricing?.sellingPrice ?? 0);
+      }
+      if (sortBy === 'stock_asc') {
+        return Number(a.stock ?? 0) - Number(b.stock ?? 0);
+      }
+      if (sortBy === 'name_asc') {
+        return a.name.localeCompare(b.name);
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+  }, [productsData?.items, statusFilter, categoryFilter, stockFilter, assignmentFilter, sponsorOnly, dateFilter, searchQuery, sortBy]);
 
   const mrpNum = Number(form.mrp) || 0;
   const sellingNum = Number(form.sellingPrice) || 0;
@@ -594,45 +655,132 @@ export default function ProductsPage() {
       </Paper>
 
       {/* Filter / Search Bar */}
-      <Paper elevation={0} sx={{ p: 2, mb: 3, borderRadius: '8px', border: '1px solid #e2e8f0', bgcolor: 'background.paper', display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-        <TextField
-          size="small"
-          placeholder="Filter by name, brand, or SKU…"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon sx={{ color: '#94a3b8', fontSize: 20 }} />
-              </InputAdornment>
-            ),
-          }}
-          sx={{ maxWidth: 320, width: '100%' }}
-        />
-        <TextField
-          select
-          size="small"
-          label="Filter Status"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as any)}
-          sx={{ minWidth: 180 }}
-        >
-          <MenuItem value="all">All Statuses</MenuItem>
-          <MenuItem value="active">Active Only</MenuItem>
-          <MenuItem value="inactive">Inactive / Disabled Only</MenuItem>
-          <MenuItem value="draft">Draft Only</MenuItem>
-          <MenuItem value="archived">Archived Only</MenuItem>
-        </TextField>
-        <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 700, ml: 'auto' }}>
-          Showing {filteredProducts.length} of {productsData?.pagination?.total ?? productsData?.total ?? filteredProducts.length} products
-        </Typography>
-      </Paper>
+      <FilterOptions
+        search={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Search product name, brand, SKU, category, seller..."
+        filters={[
+          {
+            key: 'status',
+            label: 'Status',
+            type: 'select',
+            value: statusFilter,
+            onChange: (val) => setStatusFilter(val as any),
+            minWidth: 155,
+            options: [
+              { value: 'all', label: 'All Statuses' },
+              { value: 'active', label: 'Active Only' },
+              { value: 'inactive', label: 'Inactive Only' },
+              { value: 'draft', label: 'Draft Only' },
+              { value: 'archived', label: 'Archived Only' },
+            ],
+          },
+          {
+            key: 'category',
+            label: 'Department',
+            type: 'select',
+            value: categoryFilter,
+            onChange: setCategoryFilter,
+            minWidth: 180,
+            options: [
+              { value: 'all', label: 'All Departments' },
+              ...categories.map((c: any) => ({
+                value: String(c.id || c._id),
+                label: c.name,
+              })),
+            ],
+          },
+          {
+            key: 'stock',
+            label: 'Stock',
+            type: 'select',
+            value: stockFilter,
+            onChange: setStockFilter,
+            minWidth: 150,
+            options: [
+              { value: 'all', label: 'All Stock' },
+              { value: 'in_stock', label: 'Healthy Stock' },
+              { value: 'low_stock', label: 'Low Stock' },
+              { value: 'out_of_stock', label: 'Out of Stock' },
+            ],
+          },
+          {
+            key: 'assignment',
+            label: 'Seller Assignment',
+            type: 'select',
+            value: assignmentFilter,
+            onChange: setAssignmentFilter,
+            minWidth: 170,
+            options: [
+              { value: 'all', label: 'All Assignments' },
+              { value: 'assigned', label: 'Assigned' },
+              { value: 'partially_assigned', label: 'Partially Assigned' },
+              { value: 'unassigned', label: 'Unassigned' },
+            ],
+          },
+          {
+            key: 'sponsor',
+            label: 'Sponsor Only',
+            type: 'toggle',
+            value: sponsorOnly,
+            onChange: setSponsorOnly,
+            icon: <StarIcon fontSize="small" />,
+          },
+        ]}
+        dateFilter={{
+          label: 'Added',
+          value: dateFilter,
+          onChange: setDateFilter,
+        }}
+        sort={{
+          value: sortBy,
+          onChange: setSortBy,
+          options: [
+            { value: 'newest', label: 'Newest Added' },
+            { value: 'oldest', label: 'Oldest Added' },
+            { value: 'price_desc', label: 'Price: High → Low' },
+            { value: 'price_asc', label: 'Price: Low → High' },
+            { value: 'stock_asc', label: 'Stock: Low → High' },
+            { value: 'name_asc', label: 'Name: A → Z' },
+          ],
+        }}
+        totalCount={productsData?.pagination?.total ?? productsData?.total ?? productsData?.items?.length ?? 0}
+        filteredCount={filteredProducts.length}
+        itemLabel="products"
+        onRefresh={() => refetch()}
+        isRefreshing={isFetching}
+        onExportCsv={() =>
+          exportRowsToCsv(
+            'products-catalog',
+            [
+              { header: 'Name', value: (p) => p.name },
+              { header: 'SKU', value: (p) => p.sku },
+              { header: 'Brand', value: (p) => p.brand || '' },
+              { header: 'Department', value: (p) => p.categoryName || '' },
+              { header: 'Subcategory', value: (p) => p.subcategoryName || '' },
+              { header: 'MRP (INR)', value: (p) => ((p.pricing?.mrp ?? 0) / 100).toFixed(2) },
+              { header: 'Selling Price (INR)', value: (p) => ((p.pricing?.sellingPrice ?? 0) / 100).toFixed(2) },
+              { header: 'Inward Cost (INR)', value: (p) => ((p.pricing?.inwardPrice ?? 0) / 100).toFixed(2) },
+              { header: 'Stock', value: (p) => p.stock },
+              { header: 'Status', value: (p) => p.status },
+            ],
+            filteredProducts,
+          )
+        }
+        exportDisabled={filteredProducts.length === 0}
+      />
 
       {/* Products Table with Responsive Container */}
       <Paper elevation={0} sx={{ borderRadius: '8px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
         {isLoading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 12 }}>
             <CircularProgress />
+          </Box>
+        ) : filteredProducts.length === 0 ? (
+          <Box sx={{ py: 8, textAlign: 'center' }}>
+            <Typography variant="body2" color="text.secondary">
+              No products match the current search or filters.
+            </Typography>
           </Box>
         ) : (
           <TableContainer sx={{ overflowX: 'auto' }}>

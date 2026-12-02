@@ -10,6 +10,7 @@ import { validatePrices } from '@ornate/pricing-utils';
 import { createLogger } from '@ornate/logger';
 import { emitSearchEvent } from '../utils/search-event.js';
 import { allocateStockForProduct, autoAssignUnassignedStockToSeller } from '../utils/stock-allocation.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 
 const log = createLogger('product-controller');
 
@@ -199,10 +200,12 @@ export async function adminListProducts(req: Request, res: Response, next: NextF
     const search = req.query.search as string | undefined;
     const status = req.query.status as string | undefined;
     const category = req.query.category as string | undefined;
+    const dateRange = buildDateRangeCondition(req.query.dateFrom, req.query.dateTo);
 
     const filter: Record<string, unknown> = {};
     if (status && status !== 'all') filter.status = status;
-    if (category) filter.category = category;
+    if (category && category !== 'all') filter.category = category;
+    if (dateRange) filter.createdAt = dateRange;
     if (search) filter.$text = { $search: search };
 
     const [products, total] = await Promise.all([

@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { Customer } from '../models/customer.model.js';
 import { ReferralRewardEvent } from '../models/referral-reward-event.model.js';
 import { buildCustomerQuery, buildVendorQuery } from '../utils/referral.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 
 const MAX_TOTAL_TOKENS = 20;
 
@@ -397,6 +398,8 @@ export async function adminListMembersOverview(req: Request, res: Response, next
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
     const search = req.query.search ? String(req.query.search).trim() : '';
     const filterMode = req.query.filter ? String(req.query.filter).trim() : 'all';
+    const sortParam = req.query.sort ? String(req.query.sort).trim() : 'newest';
+    const dateRange = buildDateRangeCondition(req.query.dateFrom, req.query.dateTo);
 
     const baseFilter: any = buildSearchFilter(search);
     const modeConditions: any[] = [];
@@ -406,14 +409,30 @@ export async function adminListMembersOverview(req: Request, res: Response, next
       modeConditions.push({ referralType: 'vendor' });
     } else if (filterMode === 'with_growth') {
       modeConditions.push({ $or: [{ level: { $gt: 0 } }, { token: { $gt: 0 } }] });
+    } else if (filterMode === 'no_growth') {
+      modeConditions.push({ level: { $lte: 0 }, token: { $lte: 0 } });
+    }
+    if (dateRange) {
+      modeConditions.push({ createdAt: dateRange });
     }
 
     const queryFilter =
       Object.keys(baseFilter).length > 0 && modeConditions.length > 0
         ? { $and: [baseFilter, ...modeConditions] }
-        : modeConditions.length > 0
+        : modeConditions.length > 1
+        ? { $and: modeConditions }
+        : modeConditions.length === 1
         ? modeConditions[0]
         : baseFilter;
+
+    const sortSpec: Record<string, 1 | -1> =
+      sortParam === 'oldest'
+        ? { createdAt: 1, _id: 1 }
+        : sortParam === 'level_desc'
+        ? { level: -1, token: -1, createdAt: -1 }
+        : sortParam === 'token_desc'
+        ? { token: -1, level: -1, createdAt: -1 }
+        : { createdAt: -1, _id: -1 };
 
     const [
       items,
@@ -425,7 +444,7 @@ export async function adminListMembersOverview(req: Request, res: Response, next
       recordedEventsCount,
     ] = await Promise.all([
       Customer.find(queryFilter)
-        .sort({ createdAt: -1, _id: -1 })
+        .sort(sortSpec)
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { ContactMessage } from '../models/contact.model.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 import { createLogger } from '@ornate/logger';
 
 const log = createLogger('contact-controller');
@@ -60,9 +61,13 @@ export async function submitContactMessage(req: Request, res: Response, next: Ne
 // GET /api/v1/admin/contact
 export async function listContactMessages(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { status, search, page = '1', limit = '50' } = req.query;
+    const { status, search, dateFrom, dateTo, page = '1', limit = '50' } = req.query;
 
     const filter: Record<string, any> = {};
+    const dateRange = buildDateRangeCondition(dateFrom, dateTo);
+    if (dateRange) {
+      filter.createdAt = dateRange;
+    }
 
     if (status && status !== 'all') {
       filter.status = status;

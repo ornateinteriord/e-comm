@@ -6,6 +6,7 @@ import { Admin } from '../models/admin.model.js';
 import { AuditLog } from '../models/audit-log.model.js';
 import { lookupReferralCode, applyReferralRewards } from '../utils/referral.js';
 import { triggerCustomerWelcomeNotification } from '../utils/welcome-notification.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 import {
   signAccessToken,
   signRefreshToken,
@@ -806,10 +807,30 @@ export async function getAuditLogs(req: Request, res: Response, next: NextFuncti
     const page = Math.max(1, Number(req.query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
     const skip = (page - 1) * limit;
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const action = req.query.action ? String(req.query.action).trim() : '';
+    const targetModel = req.query.targetModel ? String(req.query.targetModel).trim() : '';
+    const dateRange = buildDateRangeCondition(req.query.dateFrom, req.query.dateTo);
+
+    const filter: Record<string, unknown> = {};
+    if (action && action !== 'all') filter.action = action;
+    if (targetModel && targetModel !== 'all') filter.targetModel = targetModel;
+    if (dateRange) filter.createdAt = dateRange;
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      filter.$or = [
+        { action: regex },
+        { targetModel: regex },
+        { targetId: regex },
+        { actorId: regex },
+        { actorRole: regex },
+      ];
+    }
 
     const [logs, total] = await Promise.all([
-      AuditLog.find({}).skip(skip).limit(limit).sort({ createdAt: -1 }),
-      AuditLog.countDocuments(),
+      AuditLog.find(filter).skip(skip).limit(limit).sort({ createdAt: -1 }),
+      AuditLog.countDocuments(filter),
     ]);
 
     res.json({

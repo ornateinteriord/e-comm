@@ -214,12 +214,109 @@ export function buildVendorQuery(code: string): { $or: any[] } {
   return { $or: conditions.length > 0 ? conditions : [{ Member_id: code }] };
 }
 
+const HEX_OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
+
+function isHexObjectId(value: string | null | undefined): boolean {
+  return Boolean(value && HEX_OBJECT_ID_RE.test(String(value).trim()));
+}
+
+export function collectCustomerIdentifiers(
+  customer: any,
+  extraValues: Array<string | null | undefined> = [],
+): Set<string> {
+  const keys = new Set<string>();
+  const rawVals = [
+    customer?._id ? String(customer._id) : '',
+    customer?.userId,
+    customer?.customerId,
+    customer?.customer_id,
+    customer?.email,
+    customer?.username,
+    customer?.mobileNumber,
+    customer?.phone,
+    ...extraValues,
+  ];
+  for (const val of rawVals) {
+    if (!val) continue;
+    const { strings } = getSearchVariants(String(val));
+    for (const s of strings) {
+      keys.add(s.toLowerCase());
+    }
+  }
+  return keys;
+}
+
+export function collectVendorIdentifiers(
+  vendorDoc: any,
+  extraValues: Array<string | null | undefined> = [],
+): Set<string> {
+  const keys = new Set<string>();
+  const rawVals = [
+    vendorDoc?._id ? String(vendorDoc._id) : '',
+    vendorDoc?.Member_id,
+    vendorDoc?.member_id,
+    vendorDoc?.member_code,
+    vendorDoc?.Member_Code,
+    vendorDoc?.Member_code,
+    vendorDoc?.member_Code,
+    vendorDoc?.mobileno,
+    vendorDoc?.MobileNo,
+    vendorDoc?.contactno,
+    vendorDoc?.ContactNo,
+    vendorDoc?.email,
+    vendorDoc?.Email,
+    vendorDoc?.emailid,
+    vendorDoc?.EmailId,
+    vendorDoc?.email_id,
+    ...extraValues,
+  ];
+  for (const val of rawVals) {
+    if (!val) continue;
+    const { strings } = getSearchVariants(String(val));
+    for (const s of strings) {
+      keys.add(s.toLowerCase());
+    }
+  }
+  return keys;
+}
+
+export function matchesAnyIdentifier(
+  candidate: string | null | undefined,
+  identifierSet: Set<string>,
+): boolean {
+  const raw = String(candidate || '').trim();
+  if (!raw || identifierSet.size === 0) return false;
+  const { strings } = getSearchVariants(raw);
+  return strings.some((s) => identifierSet.has(s.toLowerCase()));
+}
+
+export function setsOverlap(a: Set<string>, b: Set<string>): boolean {
+  for (const v of a) {
+    if (b.has(v)) return true;
+  }
+  return false;
+}
+
+function addAllToSet(target: Set<string>, items: Set<string>): void {
+  for (const v of items) {
+    target.add(v);
+  }
+}
+
+/**
+ * Builds MongoDB $or query for customers matching:
+ * customerId, customer_id, email, mobileNumber, phone, username, userId.
+ * NOTE: referralCode is explicitly NOT included here, as referralCode indicates WHO referred
+ * this customer, not the customer's own identity. Including referralCode caused sponsor lookups
+ * to match downline/buyer accounts when the sponsor ID was absent or queried via $or.
+ */
 export function buildCustomerQuery(code: string): { $or: any[] } {
-  const { strings, numbers, regexes } = getSearchVariants(code);
+  const trimmed = String(code || '').trim();
+  const { strings, numbers, regexes } = getSearchVariants(trimmed);
   const conditions: any[] = [];
 
-  if (mongoose.Types.ObjectId.isValid(code)) {
-    conditions.push({ _id: new mongoose.Types.ObjectId(code) });
+  if (isHexObjectId(trimmed)) {
+    conditions.push({ _id: new mongoose.Types.ObjectId(trimmed) });
   }
 
   const customerFields = [
@@ -229,7 +326,7 @@ export function buildCustomerQuery(code: string): { $or: any[] } {
     'mobileNumber',
     'phone',
     'username',
-    'referralCode',
+    'userId',
   ];
 
   for (const field of customerFields) {
@@ -241,7 +338,7 @@ export function buildCustomerQuery(code: string): { $or: any[] } {
     }
   }
 
-  const numericCustomerFields = ['mobileNumber', 'phone', 'username'];
+  const numericCustomerFields = ['customerId', 'customer_id', 'mobileNumber', 'phone', 'username'];
   for (const field of numericCustomerFields) {
     for (const n of numbers) {
       conditions.push({ [field]: n });
@@ -255,23 +352,25 @@ export function buildCustomerQuery(code: string): { $or: any[] } {
  * Finds customer document from ornate_auth.customers matching the order's user identifier.
  */
 export async function findCustomerForOrder(order: any, authDb: any): Promise<any | null> {
-  const query: any[] = [];
-  if (mongoose.Types.ObjectId.isValid(order.userId)) {
-    query.push({ _id: new mongoose.Types.ObjectId(order.userId) });
-  }
-  if (order.userId) {
-    const custQ = buildCustomerQuery(order.userId);
-    query.push(...custQ.$or);
-  }
-  if (order.customerEmail) {
-    const emailQ = buildCustomerQuery(order.customerEmail);
-    query.push(...emailQ.$or);
-  }
-
-  if (query.length === 0) return null;
-
   try {
-    return await authDb.collection('customers').findOne({ $or: query });
+    const rawUserId = String(order.userId || '').trim();
+    if (rawUserId && rawUserId !== 'guest_user') {
+      if (isHexObjectId(rawUserId)) {
+        const byObjectId = await authDb
+          .collection('customers')
+          .findOne({ _id: new mongoose.Types.ObjectId(rawUserId) });
+        if (byObjectId) return byObjectId;
+      }
+      const byUserId = await authDb.collection('customers').findOne(buildCustomerQuery(rawUserId));
+      if (byUserId) return byUserId;
+    }
+
+    const rawEmail = String(order.customerEmail || '').trim();
+    if (rawEmail) {
+      return await authDb.collection('customers').findOne(buildCustomerQuery(rawEmail));
+    }
+
+    return null;
   } catch (err) {
     log.error({ err, orderId: order._id }, 'Error looking up customer for order');
     return null;
@@ -290,11 +389,22 @@ export async function traceReferralChain(
   sponsorId: string | null,
 ): Promise<UplineMember[]> {
   const upline: UplineMember[] = [];
-  const visited = new Set<string>();
+  const buyerKeys = collectCustomerIdentifiers(customer);
+  const visited = new Set<string>(buyerKeys);
 
-  const customerId = String(customer?.customerId || customer?.customer_id || customer?.mobileNumber || customer?._id || '').trim();
-  if (customerId) visited.add(customerId.toLowerCase());
-  if (sponsorId) visited.add(String(sponsorId).trim().toLowerCase());
+  const buyerObjId = isHexObjectId(customer?._id ? String(customer._id) : '')
+    ? new mongoose.Types.ObjectId(String(customer._id))
+    : null;
+
+  if (sponsorId && matchesAnyIdentifier(sponsorId, buyerKeys)) {
+    return upline;
+  }
+
+  if (sponsorId) {
+    for (const s of getSearchVariants(String(sponsorId)).strings) {
+      visited.add(s.toLowerCase());
+    }
+  }
 
   let currentLevel = 2;
   let currentCode: string | null = null;
@@ -302,39 +412,63 @@ export async function traceReferralChain(
 
   // Determine where Level 2 starts based on the direct sponsor
   if (sponsorId) {
-    try {
-      const sponsorCust = await authDb.collection('customers').findOne(buildCustomerQuery(sponsorId));
-      if (sponsorCust) {
-        const parentRef = String(sponsorCust.referralCode || '').trim();
-        const parentType = sponsorCust.referralType;
-        if (parentType === 'vendor') {
-          reachedVendorId = sponsorCust.vendor_id || parentRef;
-        } else if (parentRef) {
-          currentCode = parentRef;
-        } else if (sponsorCust.vendor_id) {
-          reachedVendorId = sponsorCust.vendor_id;
+    if (customer?.referralType === 'vendor') {
+      reachedVendorId = customer.vendor_id || sponsorId;
+    } else {
+      try {
+        const sponsorQuery = {
+          ...buildCustomerQuery(sponsorId),
+          ...(buyerObjId ? { _id: { $ne: buyerObjId } } : {}),
+        };
+        const sponsorCust = await authDb.collection('customers').findOne(sponsorQuery);
+        if (sponsorCust) {
+          const sponsorKeys = collectCustomerIdentifiers(sponsorCust);
+          if (!setsOverlap(sponsorKeys, buyerKeys)) {
+            addAllToSet(visited, sponsorKeys);
+            const parentRef = String(sponsorCust.referralCode || '').trim();
+            const parentType = sponsorCust.referralType;
+            if (parentType === 'vendor') {
+              reachedVendorId = sponsorCust.vendor_id || parentRef;
+            } else if (parentRef) {
+              currentCode = parentRef;
+            } else if (sponsorCust.vendor_id) {
+              reachedVendorId = sponsorCust.vendor_id;
+            }
+          }
+        } else {
+          // Direct sponsor is a vendor in vendor_tbl
+          reachedVendorId = sponsorId;
         }
-      } else {
-        // Direct sponsor is a vendor in vendor_tbl
-        reachedVendorId = sponsorId;
+      } catch (err) {
+        log.warn({ err, sponsorId }, 'Error looking up sponsor for upline trace');
       }
-    } catch (err) {
-      log.warn({ err, sponsorId }, 'Error looking up sponsor for upline trace');
     }
   }
 
   // 1. Trace upstream customers
   while (currentCode && currentLevel <= 20) {
     const custId = String(currentCode).trim();
-    if (!custId || visited.has(custId.toLowerCase())) break;
+    if (!custId || matchesAnyIdentifier(custId, visited)) break;
 
     try {
-      const custDoc = await authDb.collection('customers').findOne(buildCustomerQuery(custId));
+      const custQuery = {
+        ...buildCustomerQuery(custId),
+        ...(buyerObjId ? { _id: { $ne: buyerObjId } } : {}),
+      };
+      const custDoc = await authDb.collection('customers').findOne(custQuery);
 
       if (custDoc) {
+        const custKeys = collectCustomerIdentifiers(custDoc);
+        if (setsOverlap(custKeys, buyerKeys) || setsOverlap(custKeys, visited)) {
+          addAllToSet(visited, custKeys);
+          break;
+        }
+
         const canonicalId = String(custDoc.customerId || custDoc.customer_id || custDoc.mobileNumber || custId);
-        visited.add(canonicalId.toLowerCase());
-        visited.add(custId.toLowerCase());
+        addAllToSet(visited, custKeys);
+        for (const s of getSearchVariants(custId).strings) {
+          visited.add(s.toLowerCase());
+        }
         const userLevel = Number(custDoc.level ?? 0);
 
         upline.push({
@@ -389,11 +523,14 @@ export async function traceReferralChain(
           reachedVendorId
         ).trim();
 
-        // If this vendor is not the direct sponsor (which was added to visited at startup),
+        const vendorKeys = collectVendorIdentifiers(vendorDoc, [reachedVendorId]);
+        const isBuyerVendor = setsOverlap(vendorKeys, buyerKeys);
+        const alreadyVisited = setsOverlap(vendorKeys, visited);
+
+        // If this vendor is neither the buyer nor already visited (e.g. direct sponsor),
         // add this vendor into the upline chain:
-        if (!visited.has(canonicalVendorId.toLowerCase()) && !visited.has(reachedVendorId.toLowerCase())) {
-          visited.add(canonicalVendorId.toLowerCase());
-          visited.add(reachedVendorId.toLowerCase());
+        if (!isBuyerVendor && !alreadyVisited) {
+          addAllToSet(visited, vendorKeys);
           const userLevel = Number(vendorDoc.level ?? 0);
 
           upline.push({
@@ -405,6 +542,8 @@ export async function traceReferralChain(
             rate: currentLevel === 2 ? 5 : 0.5,
           });
           currentLevel++;
+        } else {
+          addAllToSet(visited, vendorKeys);
         }
 
         // Trace vendor's upline introducers
@@ -413,27 +552,31 @@ export async function traceReferralChain(
           for (const uplineId of vendorDoc.introducer_hierarchy) {
             if (currentLevel > 20) break;
             const cleanId = String(uplineId || '').trim();
-            if (cleanId && !visited.has(cleanId.toLowerCase())) {
-              visited.add(cleanId.toLowerCase());
-              let vName = 'Vendor';
-              let vLevel = 0;
-              try {
-                const uDoc = await ecashDb.collection('vendor_tbl').findOne(buildVendorQuery(cleanId));
-                if (uDoc) {
-                  vName = uDoc.Name || uDoc.name || uDoc.firm_name || 'Vendor';
-                  vLevel = Number(uDoc.level ?? 0);
-                }
-              } catch {}
-              upline.push({
-                id: cleanId,
-                name: vName,
-                type: 'vendor',
-                level: currentLevel,
-                userLevel: vLevel,
-                rate: currentLevel === 2 ? 5 : 0.5,
-              });
-              currentLevel++;
+            if (!cleanId || matchesAnyIdentifier(cleanId, visited)) continue;
+
+            let uDoc: any = null;
+            try {
+              uDoc = await ecashDb.collection('vendor_tbl').findOne(buildVendorQuery(cleanId));
+            } catch {}
+
+            const uKeys = collectVendorIdentifiers(uDoc, [cleanId]);
+            if (setsOverlap(uKeys, buyerKeys) || setsOverlap(uKeys, visited)) {
+              addAllToSet(visited, uKeys);
+              continue;
             }
+            addAllToSet(visited, uKeys);
+
+            const vName = uDoc?.Name || uDoc?.name || uDoc?.firm_name || 'Vendor';
+            const vLevel = Number(uDoc?.level ?? 0);
+            upline.push({
+              id: cleanId,
+              name: vName,
+              type: 'vendor',
+              level: currentLevel,
+              userLevel: vLevel,
+              rate: currentLevel === 2 ? 5 : 0.5,
+            });
+            currentLevel++;
           }
         }
 
@@ -449,8 +592,9 @@ export async function traceReferralChain(
             nextDoc = await ecashDb.collection('vendor_tbl').findOne(buildVendorQuery(nextVId));
           } catch {}
 
-          if (!visited.has(nextVId.toLowerCase())) {
-            visited.add(nextVId.toLowerCase());
+          const nextKeys = collectVendorIdentifiers(nextDoc, [nextVId]);
+          if (!setsOverlap(nextKeys, buyerKeys) && !setsOverlap(nextKeys, visited)) {
+            addAllToSet(visited, nextKeys);
             const vName = nextDoc?.Name || nextDoc?.name || nextDoc?.firm_name || currentVendor.Sponsor_name || currentVendor.introducer_name || 'Vendor';
             const vLevel = Number(nextDoc?.level ?? 0);
             upline.push({
@@ -462,8 +606,11 @@ export async function traceReferralChain(
               rate: currentLevel === 2 ? 5 : 0.5,
             });
             currentLevel++;
+          } else {
+            addAllToSet(visited, nextKeys);
           }
 
+          if (!nextDoc || String(nextDoc._id) === String(currentVendor._id)) break;
           currentVendor = nextDoc;
           vHops++;
         }
@@ -550,10 +697,21 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
     return null;
   }
 
-  // 5. Identify Customer
+  // 5. Identify Customer & full set of buyer identifiers to prevent any self-commission
   const customer = await findCustomerForOrder(lockedOrder, authDb);
   const sourceId = String(customer?.mobileNumber || customer?.customerId || lockedOrder.userId || 'CUSTOMER');
   const sourceName = String(customer?.fullName || customer?.name || lockedOrder.customerName || 'Customer');
+  const rawOrderUserId = String(lockedOrder.userId || '').trim();
+  const buyerKeys = collectCustomerIdentifiers(customer, [
+    rawOrderUserId && rawOrderUserId !== 'guest_user' ? rawOrderUserId : '',
+    lockedOrder.customerEmail,
+  ]);
+  const buyerObjId =
+    customer?._id && isHexObjectId(String(customer._id))
+      ? new mongoose.Types.ObjectId(String(customer._id))
+      : isHexObjectId(rawOrderUserId)
+      ? new mongoose.Types.ObjectId(rawOrderUserId)
+      : null;
 
   // Sponsor & Vendor determination
   const sponsorId = customer?.referralCode || customer?.vendor_id || null;
@@ -571,93 +729,160 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
   const now = new Date();
   let totalDistributed = 0;
 
-  // Level 1: Sponsor (5%)
+  // Level 1: Sponsor (5%) — never credit the buyer themselves
   const level1Amount = Number(((marginRupees * 5) / 100).toFixed(2));
   if (level1Amount > 0 && sponsorId) {
-    const commId = `COM-${Date.now()}-1-${Math.floor(1000 + Math.random() * 9000)}`;
-    records.push({
-      commission_id: commId,
-      userId: sponsorId,
-      beneficiary_id: sponsorId,
-      beneficiary_name: customer?.referralName || '',
-      beneficiary_type: customer?.referralType === 'vendor' ? 'MEMBER' : 'CUSTOMER',
-      source_id: sourceId,
-      source_name: sourceName,
-      source_type: 'CUSTOMER',
-      transaction_id: orderNumber,
-      transaction_date: now,
-      account_type: 'Level 1 Sponsor Bonus (Order Margin)',
-      account_type_id: 'COMMISSION_MARGIN',
-      transaction_amount: marginRupees,
-      commission_rate: 5,
-      commission_amount: level1Amount,
-      level: 1,
-      status: 'CREDITED',
-      credited_at: now,
-      failure_reason: null,
-      notes: `Level 1 Sponsor (${sponsorId}) - 5% Margin Commission for Order ${orderNumber}`,
-      createdAt: now,
-      updatedAt: now,
-      __v: 0,
-    });
-    breakdown.push({
-      level: 1,
-      role: 'Level 1 Sponsor',
-      beneficiaryId: sponsorId,
-      beneficiaryName: customer?.referralName,
-      rate: 5,
-      amount: level1Amount,
-      commissionId: commId,
-    });
-    totalDistributed += level1Amount;
+    let isSelfSponsor = matchesAnyIdentifier(sponsorId, buyerKeys);
+    if (!isSelfSponsor) {
+      try {
+        if (customer?.referralType === 'vendor') {
+          const vDoc = await ecashDb.collection('vendor_tbl').findOne(buildVendorQuery(sponsorId));
+          if (vDoc && setsOverlap(collectVendorIdentifiers(vDoc), buyerKeys)) {
+            isSelfSponsor = true;
+          }
+        } else {
+          const sDoc = await authDb.collection('customers').findOne(buildCustomerQuery(sponsorId));
+          if (sDoc && (
+            (buyerObjId && String(sDoc._id) === String(buyerObjId)) ||
+            setsOverlap(collectCustomerIdentifiers(sDoc), buyerKeys)
+          )) {
+            isSelfSponsor = true;
+          }
+        }
+      } catch {}
+    }
+
+    if (isSelfSponsor) {
+      log.warn({ orderNumber, sponsorId, sourceId }, '[COMMISSION] Skipping Level 1 Sponsor: beneficiary matches buyer');
+      skippedBreakdown.push({
+        level: 1,
+        role: 'Level 1 Sponsor',
+        beneficiaryId: sponsorId,
+        beneficiaryName: customer?.referralName || sourceName,
+        beneficiaryType: customer?.referralType === 'vendor' ? 'vendor' : 'customer',
+        userLevel: Number(customer?.level ?? 0),
+        requiredLevel: 1,
+        rate: 5,
+        skippedAmount: level1Amount,
+        reason: 'Self-referral commission is blocked for buyer',
+      });
+    } else {
+      const commId = `COM-${Date.now()}-1-${Math.floor(1000 + Math.random() * 9000)}`;
+      records.push({
+        commission_id: commId,
+        userId: sponsorId,
+        beneficiary_id: sponsorId,
+        beneficiary_name: customer?.referralName || '',
+        beneficiary_type: customer?.referralType === 'vendor' ? 'MEMBER' : 'CUSTOMER',
+        source_id: sourceId,
+        source_name: sourceName,
+        source_type: 'CUSTOMER',
+        transaction_id: orderNumber,
+        transaction_date: now,
+        account_type: 'Level 1 Sponsor Bonus (Order Margin)',
+        account_type_id: 'COMMISSION_MARGIN',
+        transaction_amount: marginRupees,
+        commission_rate: 5,
+        commission_amount: level1Amount,
+        level: 1,
+        status: 'CREDITED',
+        credited_at: now,
+        failure_reason: null,
+        notes: `Level 1 Sponsor (${sponsorId}) - 5% Margin Commission for Order ${orderNumber}`,
+        createdAt: now,
+        updatedAt: now,
+        __v: 0,
+      });
+      breakdown.push({
+        level: 1,
+        role: 'Level 1 Sponsor',
+        beneficiaryId: sponsorId,
+        beneficiaryName: customer?.referralName,
+        rate: 5,
+        amount: level1Amount,
+        commissionId: commId,
+      });
+      totalDistributed += level1Amount;
+    }
   }
 
-  // Vendor Margin Bonus (5%)
-  // If sponsor and vendor are the same entity, both entries are created so they receive 5% two times (10% total).
+  // Vendor Margin Bonus (5%) — never credit the buyer themselves
+  // If sponsor and vendor are the same entity (and not the buyer), both entries are created so they receive 5% two times (10% total).
   const vendorAmount = Number(((marginRupees * 5) / 100).toFixed(2));
   if (vendorAmount > 0 && vendorId) {
-    const commId = `COM-${Date.now()}-0-${Math.floor(1000 + Math.random() * 9000)}`;
-    records.push({
-      commission_id: commId,
-      userId: vendorId,
-      beneficiary_id: vendorId,
-      beneficiary_name: customer?.vendor_name || '',
-      beneficiary_type: 'MEMBER',
-      source_id: sourceId,
-      source_name: sourceName,
-      source_type: 'CUSTOMER',
-      transaction_id: orderNumber,
-      transaction_date: now,
-      account_type: 'Vendor Margin Bonus (Order Margin)',
-      account_type_id: 'COMMISSION_MARGIN',
-      transaction_amount: marginRupees,
-      commission_rate: 5,
-      commission_amount: vendorAmount,
-      level: 0,
-      status: 'CREDITED',
-      credited_at: now,
-      failure_reason: null,
-      notes: `Vendor (${vendorId}) - 5% Margin Commission for Order ${orderNumber}`,
-      createdAt: now,
-      updatedAt: now,
-      __v: 0,
-    });
-    breakdown.push({
-      level: 0,
-      role: 'Vendor Bonus',
-      beneficiaryId: vendorId,
-      beneficiaryName: customer?.vendor_name,
-      rate: 5,
-      amount: vendorAmount,
-      commissionId: commId,
-    });
-    totalDistributed += vendorAmount;
+    let isSelfVendor = matchesAnyIdentifier(vendorId, buyerKeys);
+    if (!isSelfVendor) {
+      try {
+        const vDoc = await ecashDb.collection('vendor_tbl').findOne(buildVendorQuery(vendorId));
+        if (vDoc && setsOverlap(collectVendorIdentifiers(vDoc), buyerKeys)) {
+          isSelfVendor = true;
+        }
+      } catch {}
+    }
+
+    if (isSelfVendor) {
+      log.warn({ orderNumber, vendorId, sourceId }, '[COMMISSION] Skipping Vendor Bonus: beneficiary matches buyer');
+      skippedBreakdown.push({
+        level: 0,
+        role: 'Vendor Bonus',
+        beneficiaryId: vendorId,
+        beneficiaryName: customer?.vendor_name || sourceName,
+        beneficiaryType: 'vendor',
+        userLevel: Number(customer?.level ?? 0),
+        requiredLevel: 0,
+        rate: 5,
+        skippedAmount: vendorAmount,
+        reason: 'Self-vendor commission is blocked for buyer',
+      });
+    } else {
+      const commId = `COM-${Date.now()}-0-${Math.floor(1000 + Math.random() * 9000)}`;
+      records.push({
+        commission_id: commId,
+        userId: vendorId,
+        beneficiary_id: vendorId,
+        beneficiary_name: customer?.vendor_name || '',
+        beneficiary_type: 'MEMBER',
+        source_id: sourceId,
+        source_name: sourceName,
+        source_type: 'CUSTOMER',
+        transaction_id: orderNumber,
+        transaction_date: now,
+        account_type: 'Vendor Margin Bonus (Order Margin)',
+        account_type_id: 'COMMISSION_MARGIN',
+        transaction_amount: marginRupees,
+        commission_rate: 5,
+        commission_amount: vendorAmount,
+        level: 0,
+        status: 'CREDITED',
+        credited_at: now,
+        failure_reason: null,
+        notes: `Vendor (${vendorId}) - 5% Margin Commission for Order ${orderNumber}`,
+        createdAt: now,
+        updatedAt: now,
+        __v: 0,
+      });
+      breakdown.push({
+        level: 0,
+        role: 'Vendor Bonus',
+        beneficiaryId: vendorId,
+        beneficiaryName: customer?.vendor_name,
+        rate: 5,
+        amount: vendorAmount,
+        commissionId: commId,
+      });
+      totalDistributed += vendorAmount;
+    }
   }
 
   // Upline Referral Chain: Level 2 (5%) and Levels 3 to 20 (0.5% each)
   const uplineChain = await traceReferralChain(customer || {}, authDb, ecashDb, sponsorId);
 
   for (const member of uplineChain) {
+    if (matchesAnyIdentifier(member.id, buyerKeys)) {
+      log.warn({ orderNumber, beneficiaryId: member.id, level: member.level }, '[COMMISSION] Skipping upline member matching buyer');
+      continue;
+    }
+
     const levelNumber = member.level;
     const userLevel = member.userLevel;
 
@@ -770,11 +995,27 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
 
         if (!benId || amountPaise <= 0) continue;
 
+        if (matchesAnyIdentifier(benId, buyerKeys)) {
+          log.warn({ orderNumber, benId, level: rec.level }, '[COMMISSION] Blocked wallet credit for buyer self-beneficiary');
+          continue;
+        }
+
         // 1. If beneficiary is a CUSTOMER -> Credit customer wallet in ornate_auth.customers
         if (rec.beneficiary_type === 'CUSTOMER') {
-          const customerDoc = await authDb.collection('customers').findOne(buildCustomerQuery(benId));
+          const customerDoc = await authDb.collection('customers').findOne({
+            ...buildCustomerQuery(benId),
+            ...(buyerObjId ? { _id: { $ne: buyerObjId } } : {}),
+          });
 
           if (customerDoc) {
+            if (setsOverlap(collectCustomerIdentifiers(customerDoc), buyerKeys)) {
+              log.warn(
+                { orderNumber, benId, matchedCustomerId: customerDoc.customerId, level: rec.level },
+                '[COMMISSION] Blocked customer wallet credit: resolved customer matches buyer',
+              );
+              continue;
+            }
+
             // Atomically update customer's wallet balance
             const updatedCust = await authDb.collection('customers').findOneAndUpdate(
               { _id: customerDoc._id },
@@ -830,6 +1071,14 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
           const vendorDoc = await ecashDb.collection('vendor_tbl').findOne(buildVendorQuery(benId));
 
           if (vendorDoc) {
+            if (setsOverlap(collectVendorIdentifiers(vendorDoc), buyerKeys)) {
+              log.warn(
+                { orderNumber, benId, vendorId: vendorDoc.Member_id || vendorDoc.member_id, level: rec.level },
+                '[COMMISSION] Blocked vendor wallet credit: resolved vendor matches buyer',
+              );
+              continue;
+            }
+
             await ecashDb.collection('vendor_tbl').updateOne(
               { _id: vendorDoc._id },
               { $inc: { wallet_balance: amountRupees, commission_balance: amountRupees } },

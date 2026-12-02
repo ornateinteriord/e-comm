@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Alert,
@@ -8,7 +8,6 @@ import {
   CircularProgress,
   Collapse,
   IconButton,
-  InputAdornment,
   Paper,
   Stack,
   Tab,
@@ -19,21 +18,27 @@ import {
   TableHead,
   TableRow,
   Tabs,
-  TextField,
   Typography,
 } from '@mui/material';
 import {
   AccountTree as TreeIcon,
-  Clear as ClearIcon,
   KeyboardArrowDown as ExpandDownIcon,
   KeyboardArrowRight as ExpandRightIcon,
   Refresh as RefreshIcon,
-  Search as SearchIcon,
 } from '@mui/icons-material';
 import api from '../api/client';
 import LevelTokenCoinBadge from '../components/members-overview/LevelTokenCoinBadge';
 import LevelTokenTreeView from '../components/members-overview/LevelTokenTreeView';
 import CommissionTreeView from '../components/members-overview/CommissionTreeView';
+import FilterOptions from '../components/FilterOptions';
+import {
+  buildDateQueryParams,
+  DEFAULT_DATE_FILTER,
+  exportRowsToCsv,
+  matchesDateFilter,
+  useDebouncedValue,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 import type {
   CommissionOverviewOrderItem,
   MemberOverviewItem,
@@ -75,72 +80,81 @@ function fmt(val: number): string {
   })}`;
 }
 
-function useDebouncedValue<T>(value: T, delayMs = 300): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
-
 export default function MembersOverviewPage() {
   const [activeTab, setActiveTab] = useState<'level-token' | 'commission'>('level-token');
 
   // Tab 1 state
   const [memberSearch, setMemberSearch] = useState('');
   const debouncedMemberSearch = useDebouncedValue(memberSearch, 300);
-  const [memberFilter, setMemberFilter] = useState<'all' | 'customer_referred' | 'vendor_referred'>('all');
+  const [memberFilter, setMemberFilter] = useState<'all' | 'customer_referred' | 'vendor_referred' | 'with_growth' | 'no_growth'>('all');
+  const [memberDateFilter, setMemberDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [memberSort, setMemberSort] = useState('newest');
   const [memberPage, setMemberPage] = useState(1);
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
 
   // Tab 2 state
   const [commSearch, setCommSearch] = useState('');
   const debouncedCommSearch = useDebouncedValue(commSearch, 300);
-  const [commStatusFilter, setCommStatusFilter] = useState<'all' | 'processed' | 'paid_pending' | 'unpaid'>('all');
+  const [commStatusFilter, setCommStatusFilter] = useState<'all' | 'processed' | 'paid_pending' | 'unpaid' | 'zero_margin'>('all');
+  const [commDateFilter, setCommDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [commSort, setCommSort] = useState('newest');
   const [commPage, setCommPage] = useState(1);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     setMemberPage(1);
-  }, [debouncedMemberSearch, memberFilter]);
+  }, [debouncedMemberSearch, memberFilter, memberDateFilter, memberSort]);
 
   useEffect(() => {
     setCommPage(1);
-  }, [debouncedCommSearch, commStatusFilter]);
+  }, [debouncedCommSearch, commStatusFilter, commDateFilter, commSort]);
 
   const membersQuery = useQuery<MembersOverviewListResponse>({
-    queryKey: ['admin-members-overview-list', memberPage, debouncedMemberSearch, memberFilter],
+    queryKey: ['admin-members-overview-list', memberPage, debouncedMemberSearch, memberFilter, memberDateFilter, memberSort],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: String(memberPage),
         limit: '15',
         filter: memberFilter,
+        sort: memberSort,
       });
       if (debouncedMemberSearch.trim()) {
         params.set('search', debouncedMemberSearch.trim());
       }
+      buildDateQueryParams(params, memberDateFilter);
       const { data } = await api.get(`/admin/customers/members-overview?${params.toString()}`);
       return data.data;
     },
   });
 
   const commissionsQuery = useQuery<CommissionsOverviewListResponse>({
-    queryKey: ['admin-commissions-overview-list', commPage, debouncedCommSearch, commStatusFilter],
+    queryKey: ['admin-commissions-overview-list', commPage, debouncedCommSearch, commStatusFilter, commDateFilter, commSort],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: String(commPage),
         limit: '15',
         status: commStatusFilter,
+        sort: commSort,
       });
       if (debouncedCommSearch.trim()) {
         params.set('search', debouncedCommSearch.trim());
       }
+      buildDateQueryParams(params, commDateFilter);
       const { data } = await api.get(`/admin/orders/commissions-overview?${params.toString()}`);
       return data.data;
     },
     enabled: activeTab === 'commission',
   });
+
+  const visibleMembers = useMemo(() => {
+    const raw = membersQuery.data?.items || [];
+    return raw.filter((m) => matchesDateFilter(m.createdAt, memberDateFilter));
+  }, [membersQuery.data?.items, memberDateFilter]);
+
+  const visibleCommissions = useMemo(() => {
+    const raw = commissionsQuery.data?.items || [];
+    return raw.filter((o) => matchesDateFilter(o.createdAt, commDateFilter));
+  }, [commissionsQuery.data?.items, commDateFilter]);
 
   const toggleMemberTree = (id: string) => {
     setExpandedMemberId((prev) => (prev === id ? null : id));
@@ -228,71 +242,66 @@ export default function MembersOverviewPage() {
          ============================================================ */}
       {activeTab === 'level-token' && (
         <Box>
-          {/* Search + Filter */}
-          <Paper
-            elevation={0}
-            sx={{
-              p: 1.5,
-              mb: 2,
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              bgcolor: '#ffffff',
+          <FilterOptions
+            mb={2}
+            search={memberSearch}
+            onSearchChange={setMemberSearch}
+            searchPlaceholder="Search mobile number, member ID, user ID, email..."
+            filters={[
+              {
+                key: 'referralType',
+                label: 'Referral',
+                type: 'chips',
+                value: memberFilter,
+                onChange: (val) => setMemberFilter(val as any),
+                options: [
+                  { value: 'all', label: 'All', count: memberSummary?.totalMembers },
+                  { value: 'customer_referred', label: 'Member Referred', count: memberSummary?.customerReferredCount },
+                  { value: 'vendor_referred', label: 'Vendor Referred', count: memberSummary?.vendorReferredCount },
+                  { value: 'with_growth', label: 'With Growth', count: memberSummary?.membersWithGrowthCount },
+                  { value: 'no_growth', label: 'Level 0' },
+                ],
+              },
+            ]}
+            dateFilter={{
+              label: 'Joined',
+              value: memberDateFilter,
+              onChange: setMemberDateFilter,
             }}
-          >
-            <Stack
-              direction={{ xs: 'column', md: 'row' }}
-              spacing={1.5}
-              alignItems={{ xs: 'stretch', md: 'center' }}
-              justifyContent="space-between"
-            >
-              <TextField
-                size="small"
-                placeholder="Search mobile number, member ID, user ID, email..."
-                value={memberSearch}
-                onChange={(e) => setMemberSearch(e.target.value)}
-                sx={{ flex: 1, maxWidth: { md: 480 } }}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" sx={{ color: '#64748b' }} />
-                    </InputAdornment>
-                  ),
-                  endAdornment: memberSearch ? (
-                    <InputAdornment position="end">
-                      <IconButton size="small" aria-label="Clear search" onClick={() => setMemberSearch('')}>
-                        <ClearIcon fontSize="small" />
-                      </IconButton>
-                    </InputAdornment>
-                  ) : null,
-                }}
-              />
-
-              <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap alignItems="center">
-                {[
-                  { key: 'all', label: 'All' },
-                  { key: 'customer_referred', label: 'Member Referred' },
-                  { key: 'vendor_referred', label: 'Vendor Referred' },
-                ].map((f) => (
-                  <Chip
-                    key={f.key}
-                    clickable
-                    label={f.label}
-                    size="small"
-                    onClick={() => setMemberFilter(f.key as any)}
-                    sx={{
-                      fontWeight: 800,
-                      fontSize: '0.73rem',
-                      bgcolor: memberFilter === f.key ? '#FF7900' : '#f1f5f9',
-                      color: memberFilter === f.key ? '#ffffff' : '#334155',
-                    }}
-                  />
-                ))}
-                <IconButton size="small" onClick={() => membersQuery.refetch()} aria-label="Refresh">
-                  <RefreshIcon fontSize="small" />
-                </IconButton>
-              </Stack>
-            </Stack>
-          </Paper>
+            sort={{
+              value: memberSort,
+              onChange: setMemberSort,
+              options: [
+                { value: 'newest', label: 'Newest Joined' },
+                { value: 'oldest', label: 'Oldest Joined' },
+                { value: 'level_desc', label: 'Highest Level' },
+                { value: 'token_desc', label: 'Most Tokens' },
+              ],
+            }}
+            totalCount={membersQuery.data?.pagination.total}
+            filteredCount={visibleMembers.length}
+            itemLabel="members on page"
+            onRefresh={() => membersQuery.refetch()}
+            isRefreshing={membersQuery.isFetching}
+            onExportCsv={() =>
+              exportRowsToCsv(
+                `members-overview-page-${memberPage}`,
+                [
+                  { header: 'Member ID', value: (m) => m.customerId },
+                  { header: 'Name', value: (m) => m.name },
+                  { header: 'Mobile', value: (m) => m.mobileNumber || '' },
+                  { header: 'Email', value: (m) => m.email },
+                  { header: 'Level', value: (m) => m.level },
+                  { header: 'Token', value: (m) => m.token },
+                  { header: 'Referred By', value: (m) => (m.referrer ? `${m.referrer.name} (${m.referrer.code})` : '') },
+                  { header: 'Vendor', value: (m) => (m.vendor ? `${m.vendor.vendorName} (${m.vendor.vendorId})` : '') },
+                  { header: 'Joined On', value: (m) => new Date(m.createdAt).toLocaleDateString('en-IN') },
+                ],
+                visibleMembers,
+              )
+            }
+            exportDisabled={visibleMembers.length === 0}
+          />
 
           {/* Members Table */}
           <Paper elevation={0} sx={{ borderRadius: '8px', border: '1px solid #e2e8f0', bgcolor: '#ffffff', overflow: 'hidden' }}>
@@ -313,7 +322,7 @@ export default function MembersOverviewPage() {
                   {(membersQuery.error as any)?.response?.data?.error?.message || 'Failed to load members.'}
                 </Alert>
               </Box>
-            ) : !membersQuery.data?.items || membersQuery.data.items.length === 0 ? (
+            ) : visibleMembers.length === 0 ? (
               <Box sx={{ py: 6, textAlign: 'center' }}>
                 <Typography variant="body2" color="text.secondary">
                   No members found.
@@ -335,7 +344,7 @@ export default function MembersOverviewPage() {
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {membersQuery.data.items.map((member) => {
+                      {visibleMembers.map((member) => {
                         const isExpanded = expandedMemberId === member.id;
                         return (
                           <React.Fragment key={member.id}>
@@ -516,72 +525,65 @@ export default function MembersOverviewPage() {
          ============================================================ */}
       {activeTab === 'commission' && (
         <Box>
-          {/* Search + Status Filter */}
-          <Paper
-            elevation={0}
-            sx={{
-              p: 1.5,
-              mb: 2,
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              bgcolor: '#ffffff',
+          <FilterOptions
+            mb={2}
+            search={commSearch}
+            onSearchChange={setCommSearch}
+            searchPlaceholder="Search order #, product, mobile, member ID, email..."
+            filters={[
+              {
+                key: 'commStatus',
+                label: 'Commission Status',
+                type: 'chips',
+                value: commStatusFilter,
+                onChange: (val) => setCommStatusFilter(val as any),
+                options: [
+                  { value: 'all', label: 'All', count: commSummary?.totalOrders },
+                  { value: 'processed', label: 'Credited', count: commSummary?.processedOrdersCount },
+                  { value: 'paid_pending', label: 'Pending' },
+                  { value: 'unpaid', label: 'Unpaid' },
+                  { value: 'zero_margin', label: 'Zero Margin' },
+                ],
+              },
+            ]}
+            dateFilter={{
+              label: 'Order Date',
+              value: commDateFilter,
+              onChange: setCommDateFilter,
             }}
-          >
-            <Stack
-              direction={{ xs: 'column', md: 'row' }}
-              spacing={1.5}
-              alignItems={{ xs: 'stretch', md: 'center' }}
-              justifyContent="space-between"
-            >
-              <TextField
-                size="small"
-                placeholder="Search order #, product, mobile, member ID, email..."
-                value={commSearch}
-                onChange={(e) => setCommSearch(e.target.value)}
-                sx={{ flex: 1, maxWidth: { md: 480 } }}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" sx={{ color: '#64748b' }} />
-                    </InputAdornment>
-                  ),
-                  endAdornment: commSearch ? (
-                    <InputAdornment position="end">
-                      <IconButton size="small" aria-label="Clear search" onClick={() => setCommSearch('')}>
-                        <ClearIcon fontSize="small" />
-                      </IconButton>
-                    </InputAdornment>
-                  ) : null,
-                }}
-              />
-
-              <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap alignItems="center">
-                {[
-                  { key: 'all', label: 'All' },
-                  { key: 'processed', label: 'Credited' },
-                  { key: 'paid_pending', label: 'Pending' },
-                  { key: 'unpaid', label: 'Unpaid' },
-                ].map((f) => (
-                  <Chip
-                    key={f.key}
-                    clickable
-                    label={f.label}
-                    size="small"
-                    onClick={() => setCommStatusFilter(f.key as any)}
-                    sx={{
-                      fontWeight: 800,
-                      fontSize: '0.73rem',
-                      bgcolor: commStatusFilter === f.key ? '#FF7900' : '#f1f5f9',
-                      color: commStatusFilter === f.key ? '#ffffff' : '#334155',
-                    }}
-                  />
-                ))}
-                <IconButton size="small" onClick={() => commissionsQuery.refetch()} aria-label="Refresh">
-                  <RefreshIcon fontSize="small" />
-                </IconButton>
-              </Stack>
-            </Stack>
-          </Paper>
+            sort={{
+              value: commSort,
+              onChange: setCommSort,
+              options: [
+                { value: 'newest', label: 'Newest First' },
+                { value: 'oldest', label: 'Oldest First' },
+                { value: 'amount_desc', label: 'Order Total: High → Low' },
+                { value: 'commission_desc', label: 'Commission: High → Low' },
+              ],
+            }}
+            totalCount={commissionsQuery.data?.pagination.total}
+            filteredCount={visibleCommissions.length}
+            itemLabel="orders on page"
+            onRefresh={() => commissionsQuery.refetch()}
+            isRefreshing={commissionsQuery.isFetching}
+            onExportCsv={() =>
+              exportRowsToCsv(
+                `commissions-overview-page-${commPage}`,
+                [
+                  { header: 'Order #', value: (o) => o.orderNumber },
+                  { header: 'Date', value: (o) => new Date(o.createdAt).toLocaleDateString('en-IN') },
+                  { header: 'Payment Status', value: (o) => o.paymentStatus },
+                  { header: 'Member', value: (o) => `${o.customer.name} (${o.customer.customerId})` },
+                  { header: 'Grand Total (INR)', value: (o) => o.pricing.grandTotalRupees.toFixed(2) },
+                  { header: 'Margin (INR)', value: (o) => o.marginRupees.toFixed(2) },
+                  { header: 'Commission Distributed (INR)', value: (o) => o.totalDistributedRupees.toFixed(2) },
+                  { header: 'Credited Count', value: (o) => o.creditedCount },
+                ],
+                visibleCommissions,
+              )
+            }
+            exportDisabled={visibleCommissions.length === 0}
+          />
 
           {/* Commission Orders Table */}
           <Paper elevation={0} sx={{ borderRadius: '8px', border: '1px solid #e2e8f0', bgcolor: '#ffffff', overflow: 'hidden' }}>
@@ -602,7 +604,7 @@ export default function MembersOverviewPage() {
                   {(commissionsQuery.error as any)?.response?.data?.error?.message || 'Failed to load commissions.'}
                 </Alert>
               </Box>
-            ) : !commissionsQuery.data?.items || commissionsQuery.data.items.length === 0 ? (
+            ) : visibleCommissions.length === 0 ? (
               <Box sx={{ py: 6, textAlign: 'center' }}>
                 <Typography variant="body2" color="text.secondary">
                   No orders found.
@@ -624,7 +626,7 @@ export default function MembersOverviewPage() {
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {commissionsQuery.data.items.map((order) => {
+                      {visibleCommissions.map((order) => {
                         const isExpanded = expandedOrderId === order.id;
 
                         return (

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Box, Typography, Paper, Table, TableBody, TableCell, TableHead,
@@ -21,6 +21,16 @@ import {
 } from '@mui/icons-material';
 import api from '../api/client';
 import InvoiceViewerDialog from '../components/InvoiceViewerDialog';
+import FilterOptions from '../components/FilterOptions';
+import {
+  buildDateQueryParams,
+  DEFAULT_DATE_FILTER,
+  exportRowsToCsv,
+  matchesDateFilter,
+  matchesSearch,
+  useDebouncedValue,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 import type { DeliveryAssignment, DeliveryPartnerProfile, Order } from '@ornate/types';
 
 const FULFILMENT_STATUSES = [
@@ -38,13 +48,98 @@ export default function OrdersPage() {
   const [shippingProvider, setShippingProvider] = useState('');
   const [note, setNote] = useState('');
 
-  const { data: ordersData, isLoading } = useQuery<{ items: Order[]; total: number }>({
-    queryKey: ['admin-orders-list'],
+  // Search & Filter state
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const [fulfilmentFilter, setFulfilmentFilter] = useState('all');
+  const [paymentFilter, setPaymentFilter] = useState('all');
+  const [pickupFilter, setPickupFilter] = useState('all');
+  const [dispatchFilter, setDispatchFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [sortBy, setSortBy] = useState('newest');
+
+  const { data: ordersData, isLoading, isFetching, refetch } = useQuery<{ items: Order[]; total?: number; pagination?: { total?: number } }>({
+    queryKey: ['admin-orders-list', debouncedSearch, fulfilmentFilter, paymentFilter, pickupFilter, dateFilter],
     queryFn: async () => {
-      const { data } = await api.get('/admin/orders?limit=50');
+      const params = new URLSearchParams({ limit: '100' });
+      if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+      if (fulfilmentFilter !== 'all') params.set('status', fulfilmentFilter);
+      if (paymentFilter !== 'all') params.set('paymentStatus', paymentFilter);
+      if (pickupFilter !== 'all') params.set('sellerAcceptanceStatus', pickupFilter);
+      buildDateQueryParams(params, dateFilter);
+
+      const { data } = await api.get(`/admin/orders?${params.toString()}`);
       return data.data;
     },
   });
+
+  const allOrders = ordersData?.items || [];
+
+  const filteredOrders = useMemo(() => {
+    const filtered = allOrders.filter((order) => {
+      if (fulfilmentFilter !== 'all' && order.fulfilmentStatus !== fulfilmentFilter) return false;
+      if (paymentFilter !== 'all' && order.paymentStatus !== paymentFilter) return false;
+
+      const pickupStatus = order.sellerAcceptanceStatus || 'pending';
+      if (pickupFilter !== 'all' && pickupStatus !== pickupFilter) return false;
+
+      if (dispatchFilter !== 'all') {
+        const internal = order.deliveryDetails;
+        const sfx = (order as any).shadowfaxDetails;
+        const awb = sfx?.awbNumber || (order.shippingProvider === 'Shadowfax' ? order.trackingNumber : null);
+        const hasRider = Boolean(internal?.assignmentCode && internal.status !== 'cancelled');
+        const hasShadowfax = Boolean(awb);
+        if (dispatchFilter === 'eshopy_rider' && !hasRider) return false;
+        if (dispatchFilter === 'shadowfax' && !hasShadowfax) return false;
+        if (dispatchFilter === 'unassigned' && (hasRider || hasShadowfax)) return false;
+      }
+
+      if (!matchesDateFilter(order.createdAt, dateFilter)) return false;
+
+      return matchesSearch(search, [
+        order.orderNumber,
+        (order as any).customerName,
+        (order as any).customerEmail,
+        order.shippingAddress?.name,
+        order.shippingAddress?.phone,
+        order.shippingAddress?.city,
+        order.trackingNumber,
+        order.deliveryDetails?.partnerId,
+        order.deliveryDetails?.partnerName,
+        (order as any).shadowfaxDetails?.awbNumber,
+      ]);
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === 'total_desc') {
+        return Number(b.pricing?.grandTotal ?? 0) - Number(a.pricing?.grandTotal ?? 0);
+      }
+      if (sortBy === 'total_asc') {
+        return Number(a.pricing?.grandTotal ?? 0) - Number(b.pricing?.grandTotal ?? 0);
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+  }, [allOrders, fulfilmentFilter, paymentFilter, pickupFilter, dispatchFilter, dateFilter, search, sortBy]);
+
+  const handleExportCsv = () => {
+    exportRowsToCsv(
+      'orders',
+      [
+        { header: 'Order #', value: (o) => o.orderNumber },
+        { header: 'Customer Name', value: (o) => (o as any).customerName || o.shippingAddress?.name || 'Customer' },
+        { header: 'Email', value: (o) => (o as any).customerEmail || '-' },
+        { header: 'Date', value: (o) => new Date(o.createdAt).toLocaleDateString('en-IN') },
+        { header: 'Total (INR)', value: (o) => ((o.pricing?.grandTotal ?? 0) / 100).toFixed(2) },
+        { header: 'Payment Status', value: (o) => o.paymentStatus },
+        { header: 'Ready to Pickup', value: (o) => o.sellerAcceptanceStatus || 'pending' },
+        { header: 'Fulfillment Status', value: (o) => o.fulfilmentStatus },
+      ],
+      filteredOrders,
+    );
+  };
 
   const updateMutation = useMutation({
     mutationFn: async () => {
@@ -228,10 +323,104 @@ export default function OrdersPage() {
         </Typography>
       </Box>
 
+      <FilterOptions
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search order #, customer, email, phone, AWB, rider..."
+        filters={[
+          {
+            key: 'payment',
+            label: 'Payment',
+            type: 'select',
+            value: paymentFilter,
+            onChange: setPaymentFilter,
+            minWidth: 145,
+            options: [
+              { value: 'all', label: 'All Payments' },
+              { value: 'paid', label: 'Paid' },
+              { value: 'pending', label: 'Pending' },
+              { value: 'failed', label: 'Failed' },
+              { value: 'refunded', label: 'Refunded' },
+            ],
+          },
+          {
+            key: 'fulfilment',
+            label: 'Fulfillment',
+            type: 'select',
+            value: fulfilmentFilter,
+            onChange: setFulfilmentFilter,
+            minWidth: 155,
+            options: [
+              { value: 'all', label: 'All Stages' },
+              ...FULFILMENT_STATUSES.map((s) => ({
+                value: s,
+                label: s.charAt(0).toUpperCase() + s.slice(1),
+              })),
+            ],
+          },
+          {
+            key: 'pickup',
+            label: 'Ready to Pickup',
+            type: 'select',
+            value: pickupFilter,
+            onChange: setPickupFilter,
+            minWidth: 160,
+            options: [
+              { value: 'all', label: 'All Pickup States' },
+              { value: 'accepted', label: 'Ready (Yes)' },
+              { value: 'pending', label: 'Awaiting (No)' },
+              { value: 'rejected', label: 'Rejected (No)' },
+            ],
+          },
+          {
+            key: 'dispatch',
+            label: 'Dispatch',
+            type: 'select',
+            value: dispatchFilter,
+            onChange: setDispatchFilter,
+            minWidth: 160,
+            options: [
+              { value: 'all', label: 'All Dispatch' },
+              { value: 'eshopy_rider', label: 'E-Shopy Rider' },
+              { value: 'shadowfax', label: 'Shadowfax' },
+              { value: 'unassigned', label: 'Not Dispatched' },
+            ],
+          },
+        ]}
+        dateFilter={{
+          label: 'Order Date',
+          value: dateFilter,
+          onChange: setDateFilter,
+        }}
+        sort={{
+          value: sortBy,
+          onChange: setSortBy,
+          options: [
+            { value: 'newest', label: 'Newest First' },
+            { value: 'oldest', label: 'Oldest First' },
+            { value: 'total_desc', label: 'Total: High → Low' },
+            { value: 'total_asc', label: 'Total: Low → High' },
+          ],
+        }}
+        totalCount={ordersData?.pagination?.total ?? ordersData?.total ?? allOrders.length}
+        filteredCount={filteredOrders.length}
+        itemLabel="orders"
+        onRefresh={() => refetch()}
+        isRefreshing={isFetching}
+        onExportCsv={handleExportCsv}
+        exportDisabled={filteredOrders.length === 0}
+      />
+
       <Paper elevation={0} sx={{ borderRadius: '8px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
         {isLoading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
             <CircularProgress />
+          </Box>
+        ) : filteredOrders.length === 0 ? (
+          <Box sx={{ py: 7, textAlign: 'center' }}>
+            <Typography variant="body2" color="text.secondary">
+              {allOrders.length === 0 ? 'No customer orders recorded yet.' : 'No orders match the current filters.'}
+            </Typography>
           </Box>
         ) : (
           <TableContainer sx={{ overflowX: 'auto' }}>
@@ -251,7 +440,7 @@ export default function OrdersPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {ordersData?.items?.map((order) => (
+                {filteredOrders.map((order) => (
                   <TableRow key={order.id || order.orderNumber} hover>
                     <TableCell sx={{ fontWeight: 800, color: '#0f172a' }}>{order.orderNumber}</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>{(order as any).customerName || order.shippingAddress?.name || 'Customer'}</TableCell>

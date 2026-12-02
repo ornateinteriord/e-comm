@@ -5,6 +5,7 @@ import { Address } from '../models/address.model.js';
 import { Wishlist } from '../models/wishlist.model.js';
 import { uploadToImageKit } from '../utils/imagekit.js';
 import { sendEmailVerificationOtp } from '../utils/mailer.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 import { createLogger } from '@ornate/logger';
 
 const log = createLogger('user-controller');
@@ -476,13 +477,22 @@ export async function adminListCustomers(req: Request, res: Response, next: Next
     const page = Math.max(1, Number(req.query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
     const search = req.query.search ? String(req.query.search).trim() : '';
+    const dateRange = buildDateRangeCondition(req.query.dateFrom, req.query.dateTo);
 
     const filter: Record<string, unknown> = {};
+    if (dateRange) {
+      filter.createdAt = dateRange;
+    }
     if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
+        { name: { $regex: escaped, $options: 'i' } },
+        { fullName: { $regex: escaped, $options: 'i' } },
+        { email: { $regex: escaped, $options: 'i' } },
+        { phone: { $regex: escaped, $options: 'i' } },
+        { mobileNumber: { $regex: escaped, $options: 'i' } },
+        { customerId: { $regex: escaped, $options: 'i' } },
+        { customer_id: { $regex: escaped, $options: 'i' } },
       ];
     }
 

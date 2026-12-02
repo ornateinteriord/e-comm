@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Box,
   Typography,
@@ -25,12 +25,10 @@ import {
   Tooltip,
   ToggleButtonGroup,
   ToggleButton,
-  InputAdornment,
   Snackbar,
 } from '@mui/material';
 import {
   Add as AddIcon,
-  Search as SearchIcon,
   Storefront as StorefrontIcon,
   Place as PlaceIcon,
   TableChart as TableViewIcon,
@@ -43,12 +41,29 @@ import {
 } from '@mui/icons-material';
 import maplibregl from 'maplibre-gl';
 import api from '../api/client';
+import FilterOptions from '../components/FilterOptions';
+import {
+  buildDateQueryParams,
+  DEFAULT_DATE_FILTER,
+  exportRowsToCsv,
+  matchesDateFilter,
+  matchesSearch,
+  useDebouncedValue,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 
 export default function SellersPage() {
   const [sellers, setSellers] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [capacityFilter, setCapacityFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [sortBy, setSortBy] = useState('newest');
   const [viewMode, setViewMode] = useState<'table' | 'map'>('table');
   const [isAssigningStock, setIsAssigningStock] = useState<string | null>(null);
   const [toast, setToast] = useState<{ open: boolean; message: string; severity: 'success' | 'error' | 'info' }>({
@@ -125,8 +140,15 @@ export default function SellersPage() {
   const loadData = async () => {
     setIsLoading(true);
     try {
+      const params = new URLSearchParams();
+      if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+      if (statusFilter !== 'all') params.set('status', statusFilter);
+      if (categoryFilter !== 'all') params.set('categoryId', categoryFilter);
+      buildDateQueryParams(params, dateFilter);
+
+      const queryString = params.toString();
       const [sellersResp, catsResp] = await Promise.all([
-        api.get(`/admin/sellers?search=${encodeURIComponent(search.trim())}`).catch(() => api.get(`/admin/stores?search=${encodeURIComponent(search.trim())}`)),
+        api.get(`/admin/sellers?${queryString}`).catch(() => api.get(`/admin/stores?${queryString}`)),
         api.get('/seller/categories/available').catch(() => api.get('/store/categories/available')).catch(() => ({ data: { data: [] } })),
       ]);
 
@@ -145,7 +167,7 @@ export default function SellersPage() {
 
   useEffect(() => {
     loadData();
-  }, [search]);
+  }, [debouncedSearch, statusFilter, categoryFilter, dateFilter]);
 
   // Handle Status Toggle
   const handleStatusChange = async (sellerId: string, newStatus: string) => {
@@ -284,6 +306,57 @@ export default function SellersPage() {
     }
   };
 
+  const filteredSellers = useMemo(() => {
+    const filtered = sellers.filter((s) => {
+      if (statusFilter !== 'all' && s.status !== statusFilter) return false;
+      if (categoryFilter !== 'all' && String(s.categoryId || '') !== categoryFilter) return false;
+
+      const effectiveType = String(s.typeOfSeller || s.typeOfStore || '');
+      if (typeFilter !== 'all' && !effectiveType.toLowerCase().includes(typeFilter.toLowerCase())) return false;
+
+      if (capacityFilter !== 'all') {
+        const total = Number(s.currentStockTotal ?? 0);
+        const max = Number(s.maxStockLimit ?? 2500);
+        const pct = Math.min(100, Math.round((total / (max || 1)) * 100));
+        if (capacityFilter === 'full' && pct < 100) return false;
+        if (capacityFilter === 'near_full' && (pct < 70 || pct >= 100)) return false;
+        if (capacityFilter === 'available' && pct >= 70) return false;
+      }
+
+      if (!matchesDateFilter(s.createdAt, dateFilter)) return false;
+
+      return matchesSearch(search, [
+        s.name,
+        s.sellerId,
+        s.storeId,
+        s.ownerName,
+        s.mobileNumber,
+        s.email,
+        s.address?.city,
+        s.address?.state,
+        s.categoryName,
+        s.subcategoryName,
+        s.referralCode,
+        s.referralName,
+      ]);
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === 'name_asc') {
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      }
+      if (sortBy === 'stock_pct_desc' || sortBy === 'stock_pct_asc') {
+        const pctA = Number(a.currentStockTotal ?? 0) / (Number(a.maxStockLimit ?? 2500) || 1);
+        const pctB = Number(b.currentStockTotal ?? 0) / (Number(b.maxStockLimit ?? 2500) || 1);
+        return sortBy === 'stock_pct_desc' ? pctB - pctA : pctA - pctB;
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+  }, [sellers, statusFilter, categoryFilter, typeFilter, capacityFilter, dateFilter, search, sortBy]);
+
   // MapLibre Integration
   useEffect(() => {
     if (viewMode !== 'map' || !mapContainerRef.current) return;
@@ -321,7 +394,7 @@ export default function SellersPage() {
     const bounds = new maplibregl.LngLatBounds();
     let hasCoords = false;
 
-    sellers.forEach((s) => {
+    filteredSellers.forEach((s) => {
       const sLat = s.location?.lat;
       const sLng = s.location?.lng;
       if (!sLat || !sLng) return;
@@ -413,7 +486,7 @@ export default function SellersPage() {
       map.remove();
       mapInstanceRef.current = null;
     };
-  }, [viewMode, sellers]);
+  }, [viewMode, filteredSellers]);
 
   // Metric counts
   const totalSellers = sellers.length;
@@ -489,23 +562,112 @@ export default function SellersPage() {
         </Grid>
       </Grid>
 
-      {/* Search Bar */}
-      <Paper elevation={0} sx={{ p: 2, mb: 3, borderRadius: 2.5, border: '1px solid #E2E8F0', bgcolor: '#FFFFFF' }}>
-        <TextField
-          placeholder="Search by Seller Name, ID, Mobile, or City..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          size="small"
-          sx={{ maxWidth: 400 }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon fontSize="small" sx={{ color: '#94A3B8' }} />
-              </InputAdornment>
-            ),
-          }}
-        />
-      </Paper>
+      {/* Search & Filter Bar */}
+      <FilterOptions
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search seller name, ID, owner, mobile, city, sponsor..."
+        filters={[
+          {
+            key: 'status',
+            label: 'Status',
+            type: 'chips',
+            value: statusFilter,
+            onChange: setStatusFilter,
+            options: [
+              { value: 'all', label: 'All' },
+              { value: 'active', label: 'Active' },
+              { value: 'pending_approval', label: 'Pending Review' },
+              { value: 'suspended', label: 'Suspended' },
+            ],
+          },
+          {
+            key: 'category',
+            label: 'Department',
+            type: 'select',
+            value: categoryFilter,
+            onChange: setCategoryFilter,
+            minWidth: 175,
+            options: [
+              { value: 'all', label: 'All Departments' },
+              ...categories.map((c: any) => ({
+                value: String(c.id || c._id),
+                label: c.name,
+              })),
+            ],
+          },
+          {
+            key: 'type',
+            label: 'Seller Tier',
+            type: 'select',
+            value: typeFilter,
+            onChange: setTypeFilter,
+            minWidth: 155,
+            options: [
+              { value: 'all', label: 'All Tiers' },
+              { value: 'Basic', label: 'Basic' },
+              { value: 'Standard', label: 'Standard' },
+              { value: 'Advanced', label: 'Advanced' },
+              { value: 'Flagship', label: 'Flagship' },
+              { value: 'Wholesale', label: 'Wholesale' },
+            ],
+          },
+          {
+            key: 'capacity',
+            label: 'Stock Capacity',
+            type: 'select',
+            value: capacityFilter,
+            onChange: setCapacityFilter,
+            minWidth: 165,
+            options: [
+              { value: 'all', label: 'All Capacities' },
+              { value: 'available', label: 'Available (< 70%)' },
+              { value: 'near_full', label: 'Near Full (70–99%)' },
+              { value: 'full', label: 'Capacity Full (100%)' },
+            ],
+          },
+        ]}
+        dateFilter={{
+          label: 'Onboarded',
+          value: dateFilter,
+          onChange: setDateFilter,
+        }}
+        sort={{
+          value: sortBy,
+          onChange: setSortBy,
+          options: [
+            { value: 'newest', label: 'Newest First' },
+            { value: 'oldest', label: 'Oldest First' },
+            { value: 'name_asc', label: 'Name: A → Z' },
+            { value: 'stock_pct_desc', label: 'Capacity %: High → Low' },
+            { value: 'stock_pct_asc', label: 'Capacity %: Low → High' },
+          ],
+        }}
+        totalCount={sellers.length}
+        filteredCount={filteredSellers.length}
+        itemLabel="sellers"
+        onRefresh={loadData}
+        isRefreshing={isLoading}
+        onExportCsv={() =>
+          exportRowsToCsv(
+            'partner-sellers',
+            [
+              { header: 'Seller ID', value: (s) => s.sellerId || s.storeId || s.id },
+              { header: 'Seller Name', value: (s) => s.name },
+              { header: 'Tier', value: (s) => s.typeOfSeller || s.typeOfStore || '' },
+              { header: 'Category', value: (s) => s.categoryName || '' },
+              { header: 'Subcategory', value: (s) => s.subcategoryName || '' },
+              { header: 'Owner', value: (s) => s.ownerName },
+              { header: 'Mobile', value: (s) => s.mobileNumber },
+              { header: 'City', value: (s) => s.address?.city || '' },
+              { header: 'Stock Used', value: (s) => `${s.currentStockTotal ?? 0}/${s.maxStockLimit ?? 2500}` },
+              { header: 'Status', value: (s) => s.status },
+            ],
+            filteredSellers,
+          )
+        }
+        exportDisabled={filteredSellers.length === 0}
+      />
 
       {/* View Mode: Map View */}
       {viewMode === 'map' ? (
@@ -519,10 +681,12 @@ export default function SellersPage() {
             <Box sx={{ py: 8, textAlign: 'center' }}>
               <CircularProgress size={32} sx={{ color: '#FF7900' }} />
             </Box>
-          ) : sellers.length === 0 ? (
+          ) : filteredSellers.length === 0 ? (
             <Box sx={{ py: 8, textAlign: 'center', color: '#94A3B8' }}>
               <StorefrontIcon sx={{ fontSize: 48, mb: 1, opacity: 0.5 }} />
-              <Typography variant="body1" sx={{ fontWeight: 600 }}>No sellers found.</Typography>
+              <Typography variant="body1" sx={{ fontWeight: 600 }}>
+                {sellers.length === 0 ? 'No sellers found.' : 'No sellers match the selected filters.'}
+              </Typography>
             </Box>
           ) : (
             <TableContainer>
@@ -540,7 +704,7 @@ export default function SellersPage() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {sellers.map((s) => {
+                  {filteredSellers.map((s) => {
                     const effectiveId = s.sellerId || s.storeId || s.id;
                     const effectiveType = s.typeOfSeller || s.typeOfStore;
                     return (

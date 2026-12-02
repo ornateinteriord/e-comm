@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Box,
@@ -27,13 +27,11 @@ import {
   Snackbar,
   Card,
   CardContent,
-  InputAdornment,
   Divider,
   Tabs,
   Tab,
 } from '@mui/material';
 import {
-  Search as SearchIcon,
   Refresh as RefreshIcon,
   Delete as DeleteIcon,
   Visibility as VisibilityIcon,
@@ -47,6 +45,16 @@ import {
 } from '@mui/icons-material';
 import api from '../api/client';
 import type { ContactMessage, ContactMessageStatus } from '@ornate/types';
+import FilterOptions from '../components/FilterOptions';
+import {
+  buildDateQueryParams,
+  DEFAULT_DATE_FILTER,
+  exportRowsToCsv,
+  matchesDateFilter,
+  matchesSearch,
+  useDebouncedValue,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 
 const STATUS_CONFIG: Record<
   ContactMessageStatus,
@@ -62,7 +70,10 @@ export default function ContactMessagesPage() {
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [sortBy, setSortBy] = useState('newest');
   const [selectedMessage, setSelectedMessage] = useState<ContactMessage | null>(null);
   const [viewDialogOpen, setViewDialogOpen] = useState(false);
   const [adminNotes, setAdminNotes] = useState('');
@@ -97,11 +108,12 @@ export default function ContactMessagesPage() {
     items: ContactMessage[];
     total: number;
   }>({
-    queryKey: ['admin-contact-messages', selectedStatus, search],
+    queryKey: ['admin-contact-messages', selectedStatus, debouncedSearch, dateFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (selectedStatus !== 'all') params.append('status', selectedStatus);
-      if (search.trim()) params.append('search', search.trim());
+      if (debouncedSearch.trim()) params.append('search', debouncedSearch.trim());
+      buildDateQueryParams(params, dateFilter);
       params.append('limit', '100');
 
       const res = await api.get(`/admin/contact?${params.toString()}`);
@@ -111,6 +123,20 @@ export default function ContactMessagesPage() {
 
   const messages = data?.items || [];
   const totalCount = data?.total || 0;
+
+  const filteredMessages = useMemo(() => {
+    const filtered = messages.filter((m) => {
+      if (selectedStatus !== 'all' && m.status !== selectedStatus) return false;
+      if (!matchesDateFilter(m.createdAt, dateFilter)) return false;
+      return matchesSearch(search, [m.name, m.email, m.phone, m.subject, m.message]);
+    });
+
+    return [...filtered].sort((a, b) => {
+      const tA = new Date(a.createdAt || 0).getTime();
+      const tB = new Date(b.createdAt || 0).getTime();
+      return sortBy === 'oldest' ? tA - tB : tB - tA;
+    });
+  }, [messages, selectedStatus, dateFilter, search, sortBy]);
 
   // Status update mutation
   const updateMutation = useMutation({
@@ -254,40 +280,63 @@ export default function ContactMessagesPage() {
       </Grid>
 
       {/* Filter and Search Bar */}
-      <Paper elevation={0} sx={{ p: 2, mb: 3, borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-        <Grid container spacing={2} alignItems="center">
-          <Grid item xs={12} md={6}>
-            <TextField
-              size="small"
-              fullWidth
-              placeholder="Search by sender name, email, phone, or keyword..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon sx={{ color: 'text.secondary' }} />
-                  </InputAdornment>
-                ),
-              }}
-            />
-          </Grid>
-          <Grid item xs={12} md={6}>
-            <Tabs
-              value={selectedStatus}
-              onChange={(_, val) => setSelectedStatus(val)}
-              variant="scrollable"
-              scrollButtons="auto"
-              sx={{ minHeight: 38 }}
-            >
-              <Tab label="All" value="all" sx={{ minHeight: 38, py: 0.5, fontWeight: 700 }} />
-              <Tab label="New" value="new" sx={{ minHeight: 38, py: 0.5, fontWeight: 700 }} />
-              <Tab label="In Progress" value="in_progress" sx={{ minHeight: 38, py: 0.5, fontWeight: 700 }} />
-              <Tab label="Resolved" value="resolved" sx={{ minHeight: 38, py: 0.5, fontWeight: 700 }} />
-              <Tab label="Archived" value="archived" sx={{ minHeight: 38, py: 0.5, fontWeight: 700 }} />
-            </Tabs>
-          </Grid>
-        </Grid>
+      <Paper elevation={0} sx={{ mb: 3, borderRadius: '10px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
+        <Box sx={{ px: 2, pt: 0.75, borderBottom: '1px solid #e2e8f0', bgcolor: '#f8fafc' }}>
+          <Tabs
+            value={selectedStatus}
+            onChange={(_, val) => setSelectedStatus(val)}
+            variant="scrollable"
+            scrollButtons="auto"
+            sx={{ minHeight: 38 }}
+          >
+            <Tab label="All" value="all" sx={{ minHeight: 38, py: 0.5, fontWeight: 700 }} />
+            <Tab label="New" value="new" sx={{ minHeight: 38, py: 0.5, fontWeight: 700 }} />
+            <Tab label="In Progress" value="in_progress" sx={{ minHeight: 38, py: 0.5, fontWeight: 700 }} />
+            <Tab label="Resolved" value="resolved" sx={{ minHeight: 38, py: 0.5, fontWeight: 700 }} />
+            <Tab label="Archived" value="archived" sx={{ minHeight: 38, py: 0.5, fontWeight: 700 }} />
+          </Tabs>
+        </Box>
+
+        <FilterOptions
+          variant="embedded"
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search sender name, email, phone, subject, message..."
+          dateFilter={{
+            label: 'Received Date',
+            value: dateFilter,
+            onChange: setDateFilter,
+          }}
+          sort={{
+            value: sortBy,
+            onChange: setSortBy,
+            options: [
+              { value: 'newest', label: 'Newest First' },
+              { value: 'oldest', label: 'Oldest First' },
+            ],
+          }}
+          totalCount={totalCount}
+          filteredCount={filteredMessages.length}
+          itemLabel="messages"
+          onRefresh={() => refetch()}
+          isRefreshing={isFetching}
+          onExportCsv={() =>
+            exportRowsToCsv(
+              'contact-messages',
+              [
+                { header: 'Date', value: (m) => new Date(m.createdAt).toLocaleString('en-IN') },
+                { header: 'Sender', value: (m) => m.name },
+                { header: 'Email', value: (m) => m.email },
+                { header: 'Phone', value: (m) => m.phone || '' },
+                { header: 'Subject', value: (m) => m.subject || 'General Inquiry' },
+                { header: 'Message', value: (m) => m.message },
+                { header: 'Status', value: (m) => m.status },
+              ],
+              filteredMessages,
+            )
+          }
+          exportDisabled={filteredMessages.length === 0}
+        />
       </Paper>
 
       {/* Table */}
@@ -313,7 +362,7 @@ export default function ContactMessagesPage() {
                     <CircularProgress size={32} />
                   </TableCell>
                 </TableRow>
-              ) : messages.length === 0 ? (
+              ) : filteredMessages.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} align="center" sx={{ py: 6 }}>
                     <ContactMailIcon sx={{ fontSize: 44, color: 'text.secondary', mb: 1, opacity: 0.5 }} />
@@ -321,12 +370,14 @@ export default function ContactMessagesPage() {
                       No contact messages found
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
-                      Incoming inquiries from the web contact form will appear here.
+                      {messages.length === 0
+                        ? 'Incoming inquiries from the web contact form will appear here.'
+                        : 'Try clearing or adjusting your search or date filters.'}
                     </Typography>
                   </TableCell>
                 </TableRow>
               ) : (
-                messages.map((item) => {
+                filteredMessages.map((item) => {
                   const cfg = STATUS_CONFIG[item.status] || STATUS_CONFIG.new;
                   const formattedDate = new Date(item.createdAt).toLocaleString('en-IN', {
                     dateStyle: 'medium',

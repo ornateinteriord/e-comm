@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -36,6 +36,13 @@ import {
 } from '@mui/icons-material';
 import type { DeliveryAppReleaseHistoryItem, DeliveryAppReleaseInfo } from '@ornate/types';
 import api from '../api/client';
+import FilterOptions from '../components/FilterOptions';
+import {
+  DEFAULT_DATE_FILTER,
+  matchesDateFilter,
+  matchesSearch,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 
 export default function RiderApkPage() {
   const [versionName, setVersionName] = useState('1.0.4');
@@ -53,6 +60,11 @@ export default function RiderApkPage() {
   const [minNativeVersionCode, setMinNativeVersionCode] = useState('104');
 
   const [history, setHistory] = useState<DeliveryAppReleaseHistoryItem[]>([]);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyKindFilter, setHistoryKindFilter] = useState('all');
+  const [activeOnlyFilter, setActiveOnlyFilter] = useState(false);
+  const [historyDateFilter, setHistoryDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [historySort, setHistorySort] = useState('newest');
   const [rollbackTarget, setRollbackTarget] = useState<DeliveryAppReleaseHistoryItem | null>(null);
   const [isRollingBack, setIsRollingBack] = useState(false);
 
@@ -221,6 +233,31 @@ export default function RiderApkPage() {
     }
   };
 
+  const filteredHistory = useMemo(() => {
+    const filtered = history.filter((row) => {
+      if (historyKindFilter !== 'all' && row.kind !== historyKindFilter) return false;
+      if (activeOnlyFilter && !row.isCurrentActive) return false;
+      if (!matchesDateFilter(row.createdAt, historyDateFilter)) return false;
+
+      return matchesSearch(historySearch, [
+        row.kind,
+        row.versionName,
+        row.versionCode,
+        row.webVersion,
+        row.webBuild,
+        row.githubTag,
+        row.releaseNotes,
+        row.publishedBy,
+      ]);
+    });
+
+    return [...filtered].sort((a, b) => {
+      const tA = new Date(a.createdAt || 0).getTime();
+      const tB = new Date(b.createdAt || 0).getTime();
+      return historySort === 'oldest' ? tA - tB : tB - tA;
+    });
+  }, [history, historyKindFilter, activeOnlyFilter, historyDateFilter, historySearch, historySort]);
+
   return (
     <Box>
       <Box sx={{ mb: 3 }}>
@@ -289,6 +326,51 @@ export default function RiderApkPage() {
           </Button>
         </Box>
 
+        <FilterOptions
+          variant="embedded"
+          search={historySearch}
+          onSearchChange={setHistorySearch}
+          searchPlaceholder="Search version, tag, release notes, publisher..."
+          filters={[
+            {
+              key: 'kind',
+              label: 'Release Type',
+              type: 'chips',
+              value: historyKindFilter,
+              onChange: setHistoryKindFilter,
+              options: [
+                { value: 'all', label: 'All' },
+                { value: 'apk', label: 'APK' },
+                { value: 'ota', label: 'OTA' },
+                { value: 'rollback', label: 'Rollback' },
+              ],
+            },
+            {
+              key: 'activeOnly',
+              label: 'Current Active Only',
+              type: 'toggle',
+              value: activeOnlyFilter,
+              onChange: setActiveOnlyFilter,
+            },
+          ]}
+          dateFilter={{
+            label: 'Published',
+            value: historyDateFilter,
+            onChange: setHistoryDateFilter,
+          }}
+          sort={{
+            value: historySort,
+            onChange: setHistorySort,
+            options: [
+              { value: 'newest', label: 'Newest First' },
+              { value: 'oldest', label: 'Oldest First' },
+            ],
+          }}
+          totalCount={history.length}
+          filteredCount={filteredHistory.length}
+          itemLabel="releases"
+        />
+
         {isLoading ? (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 3 }}>
             <CircularProgress size={22} sx={{ color: '#FF7900' }} />
@@ -296,10 +378,12 @@ export default function RiderApkPage() {
               Loading release history...
             </Typography>
           </Box>
-        ) : history.length === 0 ? (
+        ) : filteredHistory.length === 0 ? (
           <Box sx={{ p: 3, textAlign: 'center' }}>
             <Typography variant="body2" color="text.secondary">
-              No releases recorded yet. Click &quot;Sync from GitHub&quot; above to import existing releases.
+              {history.length === 0
+                ? 'No releases recorded yet. Click "Sync from GitHub" above to import existing releases.'
+                : 'No releases match the current filters.'}
             </Typography>
           </Box>
         ) : (
@@ -317,7 +401,7 @@ export default function RiderApkPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {history.map((row) => {
+                {filteredHistory.map((row) => {
                   const isOta = row.kind === 'ota' || (row.kind === 'rollback' && Boolean(row.webBundleUrl));
                   const downloadLink = row.webBundleUrl || row.apkUrl;
                   return (

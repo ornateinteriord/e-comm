@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { Invoice, IInvoiceDoc } from '../models/invoice.model.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 import axios from 'axios';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -806,7 +807,7 @@ export async function adminListInvoices(req: Request, res: Response, next: NextF
   try {
     const page = Math.max(1, Number(req.query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
-    const { search } = req.query;
+    const { search, dateFrom, dateTo } = req.query;
 
     // Auto-sync: Ensure all paid orders from order-service have invoices generated
     try {
@@ -836,14 +837,35 @@ export async function adminListInvoices(req: Request, res: Response, next: NextF
       // Non-blocking sync error
     }
 
-    const filter: Record<string, unknown> = {};
-    if (search) {
-      filter.$or = [
-        { invoiceNumber: { $regex: String(search), $options: 'i' } },
-        { orderNumber: { $regex: String(search), $options: 'i' } },
-        { 'customerDetails.name': { $regex: String(search), $options: 'i' } },
-      ];
+    const filterParts: Record<string, unknown>[] = [];
+    const dateRange = buildDateRangeCondition(dateFrom, dateTo);
+    if (dateRange) {
+      const isoRange: { $gte?: string; $lte?: string } = {};
+      if (dateRange.$gte) isoRange.$gte = dateRange.$gte.toISOString();
+      if (dateRange.$lte) isoRange.$lte = dateRange.$lte.toISOString();
+      filterParts.push({
+        $or: [{ invoiceDate: isoRange }, { createdAt: dateRange }],
+      });
     }
+    if (search) {
+      const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filterParts.push({
+        $or: [
+          { invoiceNumber: { $regex: escaped, $options: 'i' } },
+          { orderNumber: { $regex: escaped, $options: 'i' } },
+          { 'customerDetails.name': { $regex: escaped, $options: 'i' } },
+          { 'customerDetails.email': { $regex: escaped, $options: 'i' } },
+          { 'sellerDetails.gstin': { $regex: escaped, $options: 'i' } },
+          { paymentReference: { $regex: escaped, $options: 'i' } },
+        ],
+      });
+    }
+    const filter: Record<string, unknown> =
+      filterParts.length > 1
+        ? { $and: filterParts }
+        : filterParts.length === 1
+          ? filterParts[0]
+          : {};
 
     const [items, total] = await Promise.all([
       Invoice.find(filter)

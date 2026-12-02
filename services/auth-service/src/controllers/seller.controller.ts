@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { mongoose } from '@ornate/db';
 import { Seller, generateNextSellerId, getDefaultMaxStockLimit } from '../models/seller.model.js';
 import { lookupSellerReferralCode } from '../utils/referral.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 import {
   signAccessToken,
   signRefreshToken,
@@ -752,6 +753,7 @@ export async function adminListSellers(req: Request, res: Response): Promise<voi
     const categoryId = String(req.query.categoryId || '').trim();
     const subcategoryId = String(req.query.subcategoryId || '').trim();
     const status = String(req.query.status || '').trim();
+    const dateRange = buildDateRangeCondition(req.query.dateFrom, req.query.dateTo);
 
     const filter: any = {};
     if (search) {
@@ -767,9 +769,10 @@ export async function adminListSellers(req: Request, res: Response): Promise<voi
         { 'address.city': regex },
       ];
     }
-    if (categoryId) filter.categoryId = categoryId;
-    if (subcategoryId) filter.subcategoryId = subcategoryId;
-    if (status) filter.status = status;
+    if (categoryId && categoryId !== 'all') filter.categoryId = categoryId;
+    if (subcategoryId && subcategoryId !== 'all') filter.subcategoryId = subcategoryId;
+    if (status && status !== 'all') filter.status = status;
+    if (dateRange) filter.createdAt = dateRange;
 
     const sellers = await Seller.find(filter).sort({ createdAt: -1 });
 

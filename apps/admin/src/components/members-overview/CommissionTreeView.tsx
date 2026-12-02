@@ -293,7 +293,9 @@ function CommissionBranchRow({
             }}
           >
             {isSkipped
-              ? `Skipped — Member Level ${node.userLevel ?? 0} ≠ Required Level ${node.requiredLevel}`
+              ? node.requiredLevel !== null
+                ? `Skipped — Member Level ${node.userLevel ?? 0} ≠ Required Level ${node.requiredLevel}`
+                : node.reason || 'Skipped'
               : node.requiredLevel !== null
               ? `Level ${node.userLevel ?? node.requiredLevel} matched`
               : node.category === 'direct_vendor'

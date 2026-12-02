@@ -22,6 +22,7 @@ import {
   extractRefreshToken,
 } from '../utils/jwt.js';
 import { uploadToImageKit } from '../utils/imagekit.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 import { createLogger } from '@ornate/logger';
 
 const log = createLogger('delivery-partner-controller');
@@ -978,6 +979,9 @@ export async function adminListDeliveryPartners(req: Request, res: Response): Pr
     const search = String(req.query.search || '').trim();
     const status = String(req.query.status || '').trim();
     const availability = String(req.query.availability || '').trim();
+    const kycStatus = String(req.query.kycStatus || '').trim();
+    const vehicleType = String(req.query.vehicleType || '').trim();
+    const dateRange = buildDateRangeCondition(req.query.dateFrom, req.query.dateTo);
 
     const filter: Record<string, unknown> = {};
     if (search) {
@@ -992,8 +996,11 @@ export async function adminListDeliveryPartners(req: Request, res: Response): Pr
         { pincode: regex },
       ];
     }
-    if (status) filter.status = status;
-    if (availability) filter.availabilityStatus = availability;
+    if (status && status !== 'all') filter.status = status;
+    if (availability && availability !== 'all') filter.availabilityStatus = availability;
+    if (kycStatus && kycStatus !== 'all') filter.kycStatus = kycStatus;
+    if (vehicleType && vehicleType !== 'all') filter.vehicleType = vehicleType;
+    if (dateRange) filter.createdAt = dateRange;
 
     const partners = await DeliveryPartner.find(filter)
       .select('-passwordHash -__v')

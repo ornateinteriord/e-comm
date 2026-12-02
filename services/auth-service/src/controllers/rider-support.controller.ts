@@ -6,6 +6,7 @@ import {
   generateNextSupportTicketNumber,
 } from '../models/rider-support-ticket.model.js';
 import { uploadImageWithFallback } from './delivery-partner.controller.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 import type {
   RiderSupportAttachment,
   RiderSupportCategory,
@@ -445,8 +446,12 @@ export async function adminListRiderSupportTickets(req: Request, res: Response):
     const partnerId = String(req.query.partnerId || '').trim();
     const unreadOnly = String(req.query.unreadOnly || '').trim() === 'true';
     const search = String(req.query.search || '').trim();
+    const dateRange = buildDateRangeCondition(req.query.dateFrom, req.query.dateTo);
 
     const filter: Record<string, unknown> = {};
+    if (dateRange) {
+      filter.lastMessageAt = dateRange;
+    }
     if (status && status !== 'all' && VALID_STATUSES.includes(status as RiderSupportStatus)) {
       filter.status = status;
     }

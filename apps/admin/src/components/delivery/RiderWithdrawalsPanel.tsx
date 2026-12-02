@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -12,7 +12,6 @@ import {
   DialogTitle,
   Grid,
   IconButton,
-  InputAdornment,
   Paper,
   Snackbar,
   Stack,
@@ -35,11 +34,19 @@ import {
   ContentCopy as CopyIcon,
   CurrencyRupee as PaidIcon,
   QrCode2 as UpiIcon,
-  Refresh as RefreshIcon,
-  Search as SearchIcon,
 } from '@mui/icons-material';
 import type { DeliveryWithdrawalRequest, DeliveryWithdrawalStatus } from '@ornate/types';
 import api from '../../api/client';
+import FilterOptions from '../FilterOptions';
+import {
+  buildDateQueryParams,
+  DEFAULT_DATE_FILTER,
+  exportRowsToCsv,
+  matchesDateFilter,
+  matchesSearch,
+  useDebouncedValue,
+  type DateFilterValue,
+} from '../../utils/tableFilters';
 
 interface WithdrawalsResponse {
   items: DeliveryWithdrawalRequest[];
@@ -72,6 +79,10 @@ export default function RiderWithdrawalsPanel({ initialPartnerId = '' }: { initi
   const queryClient = useQueryClient();
   const [statusTab, setStatusTab] = useState<'all' | DeliveryWithdrawalStatus>('all');
   const [search, setSearch] = useState(initialPartnerId);
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const [methodFilter, setMethodFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [sortBy, setSortBy] = useState('newest');
   const [actionTarget, setActionTarget] = useState<{
     item: DeliveryWithdrawalRequest;
     action: 'approve' | 'mark_paid' | 'reject';
@@ -85,12 +96,14 @@ export default function RiderWithdrawalsPanel({ initialPartnerId = '' }: { initi
     severity: 'success',
   });
 
-  const { data, isLoading, isError, refetch } = useQuery<WithdrawalsResponse>({
-    queryKey: ['admin-rider-withdrawals', statusTab, search],
+  const { data, isLoading, isFetching, isError, refetch } = useQuery<WithdrawalsResponse>({
+    queryKey: ['admin-rider-withdrawals', statusTab, debouncedSearch, methodFilter, dateFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (statusTab !== 'all') params.set('status', statusTab);
-      if (search.trim()) params.set('search', search.trim());
+      if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+      if (methodFilter !== 'all') params.set('payoutMethod', methodFilter);
+      buildDateQueryParams(params, dateFilter);
       const resp = await api.get(`/admin/delivery/withdrawals?${params.toString()}`);
       return resp.data.data;
     },
@@ -148,6 +161,33 @@ export default function RiderWithdrawalsPanel({ initialPartnerId = '' }: { initi
   const summary = data?.summary;
   const items = data?.items || [];
 
+  const filteredItems = useMemo(() => {
+    const filtered = items.filter((item) => {
+      if (statusTab !== 'all' && item.status !== statusTab) return false;
+      if (methodFilter !== 'all' && item.payoutMethod !== methodFilter) return false;
+      if (!matchesDateFilter(item.requestedAt || item.createdAt, dateFilter)) return false;
+      return matchesSearch(search, [
+        item.requestCode,
+        item.partnerId,
+        item.partnerName,
+        item.partnerPhone,
+        item.transactionRef,
+        item.bankDetailsSnapshot?.upiId,
+        item.bankDetailsSnapshot?.accountHolderName,
+        item.bankDetailsSnapshot?.accountNumber,
+      ]);
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.requestedAt || a.createdAt || 0).getTime() - new Date(b.requestedAt || b.createdAt || 0).getTime();
+      }
+      if (sortBy === 'amount_desc') return Number(b.amountPaise || 0) - Number(a.amountPaise || 0);
+      if (sortBy === 'amount_asc') return Number(a.amountPaise || 0) - Number(b.amountPaise || 0);
+      return new Date(b.requestedAt || b.createdAt || 0).getTime() - new Date(a.requestedAt || a.createdAt || 0).getTime();
+    });
+  }, [items, statusTab, methodFilter, dateFilter, search, sortBy]);
+
   return (
     <Box>
       <Grid container spacing={2} sx={{ mb: 2.5 }}>
@@ -194,13 +234,7 @@ export default function RiderWithdrawalsPanel({ initialPartnerId = '' }: { initi
       </Grid>
 
       <Paper elevation={0} sx={{ border: '1px solid #e2e8f0', borderRadius: 2, overflow: 'hidden' }}>
-        <Stack
-          direction={{ xs: 'column', md: 'row' }}
-          justifyContent="space-between"
-          alignItems={{ md: 'center' }}
-          gap={1.5}
-          sx={{ px: 2, pt: 1.5, pb: 1, borderBottom: '1px solid #e2e8f0' }}
-        >
+        <Box sx={{ px: 2, pt: 1, borderBottom: '1px solid #e2e8f0', bgcolor: '#f8fafc' }}>
           <Tabs
             value={statusTab}
             onChange={(_e, val) => setStatusTab(val)}
@@ -214,29 +248,66 @@ export default function RiderWithdrawalsPanel({ initialPartnerId = '' }: { initi
             <Tab label="Paid" value="paid" />
             <Tab label="Rejected" value="rejected" />
           </Tabs>
+        </Box>
 
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ pb: { xs: 1, md: 0 } }}>
-            <TextField
-              size="small"
-              placeholder="Search request code, rider ID, phone, UTR..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              sx={{ minWidth: { xs: 220, sm: 290 } }}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon fontSize="small" />
-                  </InputAdornment>
-                ),
-              }}
-            />
-            <Tooltip title="Refresh withdrawal requests">
-              <IconButton onClick={() => refetch()} size="small">
-                <RefreshIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          </Stack>
-        </Stack>
+        <FilterOptions
+          variant="embedded"
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search request code, rider ID, name, phone, UTR..."
+          filters={[
+            {
+              key: 'payoutMethod',
+              label: 'Payout Method',
+              type: 'select',
+              value: methodFilter,
+              onChange: setMethodFilter,
+              minWidth: 165,
+              options: [
+                { value: 'all', label: 'All Methods' },
+                { value: 'bank_transfer', label: 'Bank Transfer' },
+                { value: 'upi', label: 'UPI' },
+              ],
+            },
+          ]}
+          dateFilter={{
+            label: 'Requested Date',
+            value: dateFilter,
+            onChange: setDateFilter,
+          }}
+          sort={{
+            value: sortBy,
+            onChange: setSortBy,
+            options: [
+              { value: 'newest', label: 'Newest First' },
+              { value: 'oldest', label: 'Oldest First' },
+              { value: 'amount_desc', label: 'Amount: High → Low' },
+              { value: 'amount_asc', label: 'Amount: Low → High' },
+            ],
+          }}
+          totalCount={items.length}
+          filteredCount={filteredItems.length}
+          itemLabel="withdrawals"
+          onRefresh={() => refetch()}
+          isRefreshing={isFetching}
+          onExportCsv={() =>
+            exportRowsToCsv(
+              'rider-withdrawals',
+              [
+                { header: 'Request Code', value: (w) => w.requestCode },
+                { header: 'Requested At', value: (w) => new Date(w.requestedAt).toLocaleString('en-IN') },
+                { header: 'Partner ID', value: (w) => w.partnerId },
+                { header: 'Partner Name', value: (w) => w.partnerName },
+                { header: 'Amount (INR)', value: (w) => (w.amountPaise / 100).toFixed(2) },
+                { header: 'Method', value: (w) => w.payoutMethod },
+                { header: 'Status', value: (w) => w.status },
+                { header: 'UTR / Ref', value: (w) => w.transactionRef || '' },
+              ],
+              filteredItems,
+            )
+          }
+          exportDisabled={filteredItems.length === 0}
+        />
 
         {isError ? (
           <Alert severity="error" sx={{ m: 2 }}>
@@ -246,7 +317,7 @@ export default function RiderWithdrawalsPanel({ initialPartnerId = '' }: { initi
           <Box sx={{ py: 8, textAlign: 'center' }}>
             <CircularProgress />
           </Box>
-        ) : items.length === 0 ? (
+        ) : filteredItems.length === 0 ? (
           <Box sx={{ py: 7, textAlign: 'center', px: 2 }}>
             <Typography variant="subtitle1" fontWeight={700} color="text.secondary">
               No withdrawal requests match the current filter
@@ -266,7 +337,7 @@ export default function RiderWithdrawalsPanel({ initialPartnerId = '' }: { initi
                 </TableRow>
               </TableHead>
               <TableBody>
-                {items.map((item) => {
+                {filteredItems.map((item) => {
                   const cfg = STATUS_CFG[item.status] || STATUS_CFG.pending;
                   const bank = item.bankDetailsSnapshot || {};
                   return (

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Avatar,
@@ -32,6 +32,13 @@ import {
 } from '@mui/icons-material';
 import type { DeliveryAssignment } from '@ornate/types';
 import api from '../api/client';
+import FilterOptions from '../components/FilterOptions';
+import {
+  DEFAULT_DATE_FILTER,
+  matchesDateFilter,
+  matchesSearch,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 
 const TARGET_PRODUCT_SLUG = 'cubegrid-9-cubby-modular-toy-and-file-organizer-frn-str-004';
 
@@ -92,6 +99,10 @@ export default function RiderTestPage() {
     message: string;
     assignment: DeliveryAssignment;
   } | null>(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [sortBy, setSortBy] = useState('newest');
 
   const loadContext = async () => {
     setIsLoading(true);
@@ -155,6 +166,28 @@ export default function RiderTestPage() {
   const priceRupees = Math.round(
     Number(product?.pricing?.dealPrice || product?.pricing?.sellingPrice || product?.pricing?.mrp || 0) / 100,
   );
+
+  const allAssignments = context?.recentAssignments || [];
+  const filteredAssignments = useMemo(() => {
+    const filtered = allAssignments.filter((asg) => {
+      if (statusFilter !== 'all' && asg.status !== statusFilter) return false;
+      if (!matchesDateFilter(asg.assignedAt || asg.createdAt, dateFilter)) return false;
+      return matchesSearch(search, [
+        asg.orderNumber,
+        asg.assignmentCode,
+        asg.partnerName,
+        asg.partnerId,
+        asg.deliveryOtp,
+        asg.status,
+      ]);
+    });
+
+    return [...filtered].sort((a, b) => {
+      const tA = new Date(a.assignedAt || a.createdAt || 0).getTime();
+      const tB = new Date(b.assignedAt || b.createdAt || 0).getTime();
+      return sortBy === 'oldest' ? tA - tB : tB - tA;
+    });
+  }, [allAssignments, statusFilter, dateFilter, search, sortBy]);
 
   return (
     <Box>
@@ -327,6 +360,52 @@ export default function RiderTestPage() {
                   Recent Rider Assignments
                 </Typography>
               </Box>
+              <FilterOptions
+                variant="embedded"
+                search={search}
+                onSearchChange={setSearch}
+                searchPlaceholder="Search order #, assignment code, rider, OTP..."
+                filters={[
+                  {
+                    key: 'status',
+                    label: 'Status',
+                    type: 'select',
+                    value: statusFilter,
+                    onChange: setStatusFilter,
+                    minWidth: 165,
+                    options: [
+                      { value: 'all', label: 'All Statuses' },
+                      { value: 'assigned', label: 'Assigned' },
+                      { value: 'accepted', label: 'Accepted' },
+                      { value: 'arrived_pickup', label: 'Arrived Pickup' },
+                      { value: 'picked_up', label: 'Picked Up' },
+                      { value: 'in_transit', label: 'In Transit' },
+                      { value: 'arrived_customer', label: 'Arrived Customer' },
+                      { value: 'delivered', label: 'Delivered' },
+                      { value: 'failed', label: 'Failed' },
+                      { value: 'cancelled', label: 'Cancelled' },
+                    ],
+                  },
+                ]}
+                dateFilter={{
+                  label: 'Assigned Date',
+                  value: dateFilter,
+                  onChange: setDateFilter,
+                }}
+                sort={{
+                  value: sortBy,
+                  onChange: setSortBy,
+                  options: [
+                    { value: 'newest', label: 'Newest First' },
+                    { value: 'oldest', label: 'Oldest First' },
+                  ],
+                }}
+                totalCount={allAssignments.length}
+                filteredCount={filteredAssignments.length}
+                itemLabel="assignments"
+                onRefresh={loadContext}
+                isRefreshing={isLoading}
+              />
               <TableContainer>
                 <Table size="small">
                   <TableHead>
@@ -340,14 +419,16 @@ export default function RiderTestPage() {
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {(context?.recentAssignments || []).length === 0 ? (
+                    {filteredAssignments.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>
-                          No delivery assignments yet. Click &quot;Assign Order&quot; above to trigger one.
+                          {allAssignments.length === 0
+                            ? 'No delivery assignments yet. Click "Assign Order" above to trigger one.'
+                            : 'No assignments match the selected filters.'}
                         </TableCell>
                       </TableRow>
                     ) : (
-                      (context?.recentAssignments || []).map((asg) => {
+                      filteredAssignments.map((asg) => {
                         const isTerminal = ['delivered', 'failed', 'cancelled'].includes(asg.status);
                         return (
                           <TableRow key={asg.id} hover>

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   Alert,
@@ -15,7 +15,6 @@ import {
   FormControlLabel,
   Grid,
   IconButton,
-  InputAdornment,
   MenuItem,
   Paper,
   Snackbar,
@@ -45,7 +44,6 @@ import {
   Map as MapViewIcon,
   OpenInNew as OpenIcon,
   AccountBalanceWallet as PayoutIcon,
-  Search as SearchIcon,
   TableChart as TableViewIcon,
   TwoWheeler as BikeIcon,
   VerifiedUser as KycIcon,
@@ -54,13 +52,30 @@ import maplibregl from 'maplibre-gl';
 import type { DeliveryAppReleaseInfo, DeliveryPartnerProfile, DeliveryVehicleType } from '@ornate/types';
 import api from '../api/client';
 import RiderWithdrawalsPanel from '../components/delivery/RiderWithdrawalsPanel';
+import FilterOptions from '../components/FilterOptions';
+import {
+  buildDateQueryParams,
+  DEFAULT_DATE_FILTER,
+  exportRowsToCsv,
+  matchesDateFilter,
+  matchesSearch,
+  useDebouncedValue,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 
 export default function DeliveryPartnersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [partners, setPartners] = useState<DeliveryPartnerProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState(() => searchParams.get('partnerId') || '');
-  const [statusFilter, setStatusFilter] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [kycFilter, setKycFilter] = useState('all');
+  const [dutyFilter, setDutyFilter] = useState('all');
+  const [vehicleFilter, setVehicleFilter] = useState('all');
+  const [codFilter, setCodFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [sortBy, setSortBy] = useState('newest');
   const [viewMode, setViewMode] = useState<'table' | 'map' | 'withdrawals'>(() =>
     searchParams.get('tab') === 'withdrawals' ? 'withdrawals' : 'table',
   );
@@ -134,8 +149,12 @@ export default function DeliveryPartnersPage() {
     setIsLoading(true);
     try {
       const params = new URLSearchParams();
-      if (search.trim()) params.set('search', search.trim());
-      if (statusFilter) params.set('status', statusFilter);
+      if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+      if (statusFilter !== 'all') params.set('status', statusFilter);
+      if (kycFilter !== 'all') params.set('kycStatus', kycFilter);
+      if (dutyFilter !== 'all') params.set('availability', dutyFilter);
+      if (vehicleFilter !== 'all') params.set('vehicleType', vehicleFilter);
+      buildDateQueryParams(params, dateFilter);
       const resp = await api.get(`/admin/delivery-partners?${params.toString()}`);
       if (resp.data?.success) {
         setPartners(resp.data.data || []);
@@ -157,7 +176,41 @@ export default function DeliveryPartnersPage() {
 
   useEffect(() => {
     loadPartners();
-  }, [search, statusFilter]);
+  }, [debouncedSearch, statusFilter, kycFilter, dutyFilter, vehicleFilter, dateFilter]);
+
+  const filteredPartners = useMemo(() => {
+    const filtered = partners.filter((p) => {
+      if (statusFilter !== 'all' && p.status !== statusFilter) return false;
+      const kyc = p.kycStatus || 'unverified';
+      if (kycFilter !== 'all' && kyc !== kycFilter) return false;
+      if (dutyFilter !== 'all' && p.availabilityStatus !== dutyFilter) return false;
+      if (vehicleFilter !== 'all' && p.vehicleType !== vehicleFilter) return false;
+      if (codFilter === 'has_cod' && Number(p.cashInHandPaise || 0) <= 0) return false;
+      if (codFilter === 'zero_cod' && Number(p.cashInHandPaise || 0) > 0) return false;
+      if (!matchesDateFilter(p.createdAt, dateFilter)) return false;
+
+      return matchesSearch(search, [
+        p.partnerId,
+        p.name,
+        p.mobileNumber,
+        p.email,
+        p.vehicleNumber,
+        p.vehicleType,
+        p.city,
+        p.state,
+        p.pincode,
+      ]);
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      }
+      if (sortBy === 'cod_desc') return Number(b.cashInHandPaise || 0) - Number(a.cashInHandPaise || 0);
+      if (sortBy === 'name_asc') return a.name.localeCompare(b.name);
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
+  }, [partners, statusFilter, kycFilter, dutyFilter, vehicleFilter, codFilter, dateFilter, search, sortBy]);
 
   const openEditPartnerModal = (p: DeliveryPartnerProfile) => {
     setEditPartner(p);
@@ -241,7 +294,7 @@ export default function DeliveryPartnersPage() {
     const bounds = new maplibregl.LngLatBounds();
     let hasCoords = false;
 
-    partners.forEach((p) => {
+    filteredPartners.forEach((p) => {
       const lat = p.currentLocation?.lat;
       const lng = p.currentLocation?.lng;
       if (typeof lat !== 'number' || typeof lng !== 'number') return;
@@ -277,7 +330,7 @@ export default function DeliveryPartnersPage() {
       map.remove();
       mapRef.current = null;
     };
-  }, [viewMode, partners]);
+  }, [viewMode, filteredPartners]);
 
   const handleOpenReleaseModal = async () => {
     setOpenReleaseModal(true);
@@ -525,37 +578,123 @@ export default function DeliveryPartnersPage() {
             </Grid>
           </Grid>
 
-          <Paper elevation={0} sx={{ p: 2, mb: 2.5, border: '1px solid #e2e8f0', borderRadius: 2 }}>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField
-                fullWidth
-                size="small"
-                placeholder="Search by Partner ID, name, mobile, vehicle, city..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" />
-                    </InputAdornment>
-                  ),
-                }}
-              />
-              <TextField
-                select
-                size="small"
-                label="Account Status"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                sx={{ minWidth: 180 }}
-              >
-                <MenuItem value="">All Statuses</MenuItem>
-                <MenuItem value="active">Active</MenuItem>
-                <MenuItem value="pending_approval">Pending Approval</MenuItem>
-                <MenuItem value="suspended">Suspended</MenuItem>
-              </TextField>
-            </Stack>
-          </Paper>
+          <FilterOptions
+            search={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Search partner ID, name, mobile, vehicle, city, pincode..."
+            filters={[
+              {
+                key: 'status',
+                label: 'Account Status',
+                type: 'select',
+                value: statusFilter,
+                onChange: setStatusFilter,
+                minWidth: 165,
+                options: [
+                  { value: 'all', label: 'All Accounts' },
+                  { value: 'active', label: 'Active' },
+                  { value: 'pending_approval', label: 'Pending Approval' },
+                  { value: 'suspended', label: 'Suspended' },
+                ],
+              },
+              {
+                key: 'kyc',
+                label: 'KYC Status',
+                type: 'select',
+                value: kycFilter,
+                onChange: setKycFilter,
+                minWidth: 150,
+                options: [
+                  { value: 'all', label: 'All KYC' },
+                  { value: 'verified', label: 'Verified' },
+                  { value: 'submitted', label: 'Submitted' },
+                  { value: 'unverified', label: 'Unverified' },
+                  { value: 'rejected', label: 'Rejected' },
+                ],
+              },
+              {
+                key: 'duty',
+                label: 'Duty',
+                type: 'select',
+                value: dutyFilter,
+                onChange: setDutyFilter,
+                minWidth: 145,
+                options: [
+                  { value: 'all', label: 'All Duty' },
+                  { value: 'online', label: 'Online' },
+                  { value: 'on_delivery', label: 'On Delivery' },
+                  { value: 'offline', label: 'Offline' },
+                ],
+              },
+              {
+                key: 'vehicle',
+                label: 'Vehicle',
+                type: 'select',
+                value: vehicleFilter,
+                onChange: setVehicleFilter,
+                minWidth: 140,
+                options: [
+                  { value: 'all', label: 'All Vehicles' },
+                  { value: 'bike', label: 'Bike' },
+                  { value: 'scooter', label: 'Scooter' },
+                  { value: 'bicycle', label: 'Bicycle' },
+                  { value: 'car', label: 'Car' },
+                  { value: 'van', label: 'Van' },
+                ],
+              },
+              {
+                key: 'cod',
+                label: 'COD Cash',
+                type: 'select',
+                value: codFilter,
+                onChange: setCodFilter,
+                minWidth: 150,
+                options: [
+                  { value: 'all', label: 'All COD' },
+                  { value: 'has_cod', label: 'COD Pending (> ₹0)' },
+                  { value: 'zero_cod', label: 'Settled (₹0)' },
+                ],
+              },
+            ]}
+            dateFilter={{
+              label: 'Joined',
+              value: dateFilter,
+              onChange: setDateFilter,
+            }}
+            sort={{
+              value: sortBy,
+              onChange: setSortBy,
+              options: [
+                { value: 'newest', label: 'Newest Joined' },
+                { value: 'oldest', label: 'Oldest Joined' },
+                { value: 'cod_desc', label: 'COD Cash: High → Low' },
+                { value: 'name_asc', label: 'Name: A → Z' },
+              ],
+            }}
+            totalCount={partners.length}
+            filteredCount={filteredPartners.length}
+            itemLabel="delivery partners"
+            onRefresh={loadPartners}
+            isRefreshing={isLoading}
+            onExportCsv={() =>
+              exportRowsToCsv(
+                'delivery-partners',
+                [
+                  { header: 'Partner ID', value: (p) => p.partnerId },
+                  { header: 'Name', value: (p) => p.name },
+                  { header: 'Mobile', value: (p) => p.mobileNumber },
+                  { header: 'Vehicle', value: (p) => `${p.vehicleType} ${p.vehicleNumber}` },
+                  { header: 'City', value: (p) => `${p.city} (${p.pincode})` },
+                  { header: 'KYC', value: (p) => p.kycStatus || 'unverified' },
+                  { header: 'Duty', value: (p) => p.availabilityStatus },
+                  { header: 'Account Status', value: (p) => p.status },
+                  { header: 'COD Cash (INR)', value: (p) => ((p.cashInHandPaise || 0) / 100).toFixed(2) },
+                ],
+                filteredPartners,
+              )
+            }
+            exportDisabled={filteredPartners.length === 0}
+          />
 
           {viewMode === 'map' ? (
             <Paper elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2 }}>
@@ -566,6 +705,12 @@ export default function DeliveryPartnersPage() {
               {isLoading ? (
                 <Box sx={{ py: 8, textAlign: 'center' }}>
                   <CircularProgress />
+                </Box>
+              ) : filteredPartners.length === 0 ? (
+                <Box sx={{ py: 7, textAlign: 'center' }}>
+                  <Typography variant="body2" color="text.secondary">
+                    {partners.length === 0 ? 'No delivery partners registered yet.' : 'No delivery partners match the selected filters.'}
+                  </Typography>
                 </Box>
               ) : (
                 <TableContainer>
@@ -582,7 +727,7 @@ export default function DeliveryPartnersPage() {
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {partners.map((p) => {
+                      {filteredPartners.map((p) => {
                         const kyc = p.kycStatus || 'unverified';
                         return (
                           <TableRow key={p.id} hover>

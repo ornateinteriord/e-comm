@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { InventoryItem, InventoryMovement } from '../models/inventory.model.js';
+import { buildDateRangeCondition } from '../utils/date-filter.js';
 
 export async function checkStock(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -175,17 +176,22 @@ export async function adminListInventory(req: Request, res: Response, next: Next
   try {
     const page = Math.max(1, Number(req.query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
-    const { search, lowStockOnly } = req.query;
+    const { search, lowStockOnly, dateFrom, dateTo } = req.query;
 
     const filter: Record<string, unknown> = {};
     if (search) {
+      const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
-        { productName: { $regex: String(search), $options: 'i' } },
-        { sku: { $regex: String(search), $options: 'i' } },
+        { productName: { $regex: escaped, $options: 'i' } },
+        { sku: { $regex: escaped, $options: 'i' } },
       ];
     }
     if (lowStockOnly === 'true') {
       filter.$expr = { $lte: ['$quantity', '$lowStockThreshold'] };
+    }
+    const dateRange = buildDateRangeCondition(dateFrom, dateTo);
+    if (dateRange) {
+      filter.updatedAt = dateRange;
     }
 
     const [items, total] = await Promise.all([
@@ -264,11 +270,24 @@ export async function adminListMovements(req: Request, res: Response, next: Next
   try {
     const page = Math.max(1, Number(req.query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
-    const { productId, type } = req.query;
+    const { productId, type, search, dateFrom, dateTo } = req.query;
 
     const filter: Record<string, unknown> = {};
     if (productId) filter.productId = productId;
-    if (type) filter.type = type;
+    if (type && type !== 'all') filter.type = type;
+    const dateRange = buildDateRangeCondition(dateFrom, dateTo);
+    if (dateRange) {
+      filter.createdAt = dateRange;
+    }
+    if (search) {
+      const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.$or = [
+        { sku: { $regex: escaped, $options: 'i' } },
+        { reason: { $regex: escaped, $options: 'i' } },
+        { performedBy: { $regex: escaped, $options: 'i' } },
+        { type: { $regex: escaped, $options: 'i' } },
+      ];
+    }
 
     const [items, total] = await Promise.all([
       InventoryMovement.find(filter)

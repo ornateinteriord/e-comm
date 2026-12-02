@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Box,
@@ -7,6 +7,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   Chip,
@@ -19,15 +20,12 @@ import {
   DialogActions,
   Alert,
   Stack,
-  InputAdornment,
   Grid,
   Card,
   CardContent,
   IconButton,
-  Tooltip,
 } from '@mui/material';
 import {
-  Search as SearchIcon,
   Shield as ShieldIcon,
   DeleteForever as DeleteIcon,
   Block as RejectIcon,
@@ -38,6 +36,16 @@ import {
   Close as CloseIcon,
 } from '@mui/icons-material';
 import api from '../api/client';
+import FilterOptions from '../components/FilterOptions';
+import {
+  buildDateQueryParams,
+  DEFAULT_DATE_FILTER,
+  exportRowsToCsv,
+  matchesDateFilter,
+  matchesSearch,
+  useDebouncedValue,
+  type DateFilterValue,
+} from '../utils/tableFilters';
 
 interface DeletionRequest {
   id: string;
@@ -75,7 +83,10 @@ interface DeletionResponse {
 export default function DataDeletionRequestsPage() {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed' | 'rejected'>('all');
+  const debouncedSearchTerm = useDebouncedValue(searchTerm, 300);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed' | 'rejected' | 'cancelled'>('all');
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ ...DEFAULT_DATE_FILTER });
+  const [sortBy, setSortBy] = useState('newest');
   const [selectedRequest, setSelectedRequest] = useState<DeletionRequest | null>(null);
   const [isExecuteDialogOpen, setIsExecuteDialogOpen] = useState(false);
   const [isRejectDialogOpen, setIsRejectDialogOpen] = useState(false);
@@ -84,12 +95,13 @@ export default function DataDeletionRequestsPage() {
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const { data, isLoading, refetch, isFetching } = useQuery<DeletionResponse>({
-    queryKey: ['admin-dpdp-requests', statusFilter, searchTerm],
+    queryKey: ['admin-dpdp-requests', statusFilter, debouncedSearchTerm, dateFilter],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (statusFilter !== 'all') params.append('status', statusFilter);
-      if (searchTerm.trim()) params.append('search', searchTerm.trim());
-      params.append('limit', '50');
+      if (debouncedSearchTerm.trim()) params.append('search', debouncedSearchTerm.trim());
+      buildDateQueryParams(params, dateFilter);
+      params.append('limit', '100');
 
       const res = await api.get(`/admin/privacy/deletion-requests?${params.toString()}`);
       return {
@@ -99,6 +111,29 @@ export default function DataDeletionRequestsPage() {
       };
     },
   });
+
+  const allRequests = data?.items || [];
+  const filteredRequests = useMemo(() => {
+    const filtered = allRequests.filter((req) => {
+      if (statusFilter !== 'all' && req.status !== statusFilter) return false;
+      if (!matchesDateFilter(req.requestedAt, dateFilter)) return false;
+      return matchesSearch(searchTerm, [
+        req.customerName,
+        req.customerEmail,
+        req.customerPhone,
+        req.customerId,
+        req.reason,
+        req.notes,
+        req.adminNotes,
+      ]);
+    });
+
+    return [...filtered].sort((a, b) => {
+      const tA = new Date(a.requestedAt || 0).getTime();
+      const tB = new Date(b.requestedAt || 0).getTime();
+      return sortBy === 'oldest' ? tA - tB : tB - tA;
+    });
+  }, [allRequests, statusFilter, dateFilter, searchTerm, sortBy]);
 
   // Mutation to execute data deletion
   const executeMutation = useMutation({
@@ -277,64 +312,62 @@ export default function DataDeletionRequestsPage() {
       )}
 
       {/* Filter and Search Bar */}
-      <Paper
-        elevation={0}
-        sx={{
-          p: 2,
-          mb: 3,
-          borderRadius: '12px',
-          border: '1px solid #e2e8f0',
-          display: 'flex',
-          flexDirection: { xs: 'column', md: 'row' },
-          alignItems: { xs: 'stretch', md: 'center' },
-          justifyContent: 'space-between',
-          gap: 2,
+      <FilterOptions
+        mb={3}
+        search={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder="Search customer name, ID, email, phone, reason..."
+        filters={[
+          {
+            key: 'status',
+            label: 'Status',
+            type: 'chips',
+            value: statusFilter,
+            onChange: (val) => setStatusFilter(val as any),
+            options: [
+              { value: 'all', label: 'All Requests', count: counts.totalAll },
+              { value: 'pending', label: 'Pending', count: counts.pending },
+              { value: 'completed', label: 'Completed', count: counts.completed },
+              { value: 'rejected', label: 'Rejected', count: counts.rejected },
+              { value: 'cancelled', label: 'Cancelled' },
+            ],
+          },
+        ]}
+        dateFilter={{
+          label: 'Requested Date',
+          value: dateFilter,
+          onChange: setDateFilter,
         }}
-      >
-        <Stack direction="row" spacing={1} sx={{ overflowX: 'auto', pb: { xs: 1, md: 0 } }}>
-          {(['all', 'pending', 'completed', 'rejected'] as const).map((tab) => (
-            <Button
-              key={tab}
-              size="small"
-              variant={statusFilter === tab ? 'contained' : 'outlined'}
-              onClick={() => setStatusFilter(tab)}
-              sx={{
-                textTransform: 'capitalize',
-                fontWeight: 700,
-                borderRadius: '8px',
-                px: 2,
-                bgcolor: statusFilter === tab ? '#FF7900' : 'transparent',
-                borderColor: statusFilter === tab ? '#FF7900' : '#cbd5e1',
-                color: statusFilter === tab ? '#ffffff' : '#475569',
-                '&:hover': {
-                  bgcolor: statusFilter === tab ? '#e06b00' : '#f1f5f9',
-                  borderColor: statusFilter === tab ? '#e06b00' : '#94a3b8',
-                },
-              }}
-            >
-              {tab === 'all' ? 'All Requests' : tab}
-            </Button>
-          ))}
-        </Stack>
-
-        <TextField
-          size="small"
-          placeholder="Search customer name, email, phone…"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon sx={{ color: '#94a3b8', fontSize: 20 }} />
-              </InputAdornment>
-            ),
-          }}
-          sx={{
-            width: { xs: '100%', md: 340 },
-            '& .MuiOutlinedInput-root': { borderRadius: '8px', bgcolor: '#f8fafc' },
-          }}
-        />
-      </Paper>
+        sort={{
+          value: sortBy,
+          onChange: setSortBy,
+          options: [
+            { value: 'newest', label: 'Newest First' },
+            { value: 'oldest', label: 'Oldest First' },
+          ],
+        }}
+        totalCount={data?.pagination?.total ?? allRequests.length}
+        filteredCount={filteredRequests.length}
+        itemLabel="requests"
+        onRefresh={() => refetch()}
+        isRefreshing={isFetching}
+        onExportCsv={() =>
+          exportRowsToCsv(
+            'dpdp-deletion-requests',
+            [
+              { header: 'Requested Date', value: (r) => new Date(r.requestedAt).toLocaleString('en-IN') },
+              { header: 'Customer Name', value: (r) => r.customerName },
+              { header: 'Customer ID', value: (r) => r.customerId || '' },
+              { header: 'Email', value: (r) => r.customerEmail },
+              { header: 'Phone', value: (r) => r.customerPhone || '' },
+              { header: 'Reason', value: (r) => r.reason },
+              { header: 'Status', value: (r) => r.status },
+            ],
+            filteredRequests,
+          )
+        }
+        exportDisabled={filteredRequests.length === 0}
+      />
 
       {/* Table of Requests */}
       <Paper elevation={0} sx={{ borderRadius: '12px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
@@ -342,7 +375,7 @@ export default function DataDeletionRequestsPage() {
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
             <CircularProgress />
           </Box>
-        ) : !data?.items || data.items.length === 0 ? (
+        ) : filteredRequests.length === 0 ? (
           <Box sx={{ py: 8, textAlign: 'center' }}>
             <ShieldIcon sx={{ fontSize: 48, color: '#cbd5e1', mb: 1.5 }} />
             <Typography variant="h6" fontWeight={700} sx={{ color: '#334155' }}>
@@ -355,19 +388,20 @@ export default function DataDeletionRequestsPage() {
             </Typography>
           </Box>
         ) : (
-          <Table>
-            <TableHead sx={{ bgcolor: '#f8fafc' }}>
-              <TableRow>
-                <TableCell sx={{ fontWeight: 800 }}>Requested Date</TableCell>
-                <TableCell sx={{ fontWeight: 800 }}>Customer Name</TableCell>
-                <TableCell sx={{ fontWeight: 800 }}>Email & Contact</TableCell>
-                <TableCell sx={{ fontWeight: 800 }}>Reason for Deletion</TableCell>
-                <TableCell sx={{ fontWeight: 800 }}>Status</TableCell>
-                <TableCell sx={{ fontWeight: 800 }}>Compliance Action</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {data.items.map((req) => {
+          <TableContainer sx={{ overflowX: 'auto' }}>
+            <Table>
+              <TableHead sx={{ bgcolor: '#f8fafc' }}>
+                <TableRow>
+                  <TableCell sx={{ fontWeight: 800 }}>Requested Date</TableCell>
+                  <TableCell sx={{ fontWeight: 800 }}>Customer Name</TableCell>
+                  <TableCell sx={{ fontWeight: 800 }}>Email & Contact</TableCell>
+                  <TableCell sx={{ fontWeight: 800 }}>Reason for Deletion</TableCell>
+                  <TableCell sx={{ fontWeight: 800 }}>Status</TableCell>
+                  <TableCell sx={{ fontWeight: 800 }}>Compliance Action</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {filteredRequests.map((req) => {
                 const reqDate = new Date(req.requestedAt).toLocaleDateString('en-IN', {
                   day: 'numeric',
                   month: 'short',
@@ -545,6 +579,7 @@ export default function DataDeletionRequestsPage() {
               })}
             </TableBody>
           </Table>
+          </TableContainer>
         )}
       </Paper>
 
