@@ -89,3 +89,4 @@ export const ReferralRewardEvent = mongoose.model<IReferralRewardEvent>(
   'ReferralRewardEvent',
   referralRewardEventSchema,
 );
+

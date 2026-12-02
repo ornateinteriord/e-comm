@@ -135,3 +135,4 @@ describe('Auth Service: traceSignupRewardChain (Members Overview)', () => {
     expect(res.totalTokensDistributed).toBe(2);
   });
 });
+
