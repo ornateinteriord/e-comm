@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   Badge,
@@ -43,6 +43,9 @@ import {
 
 export default function ProfilePage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const queryClient = useQueryClient();
+  const bankSectionRef = useRef<HTMLDivElement | null>(null);
   const { partner, updatePartnerProfile, clearAuth } = useDeliveryAuthStore();
   const updater = useAppReleaseUpdater();
 
@@ -118,6 +121,12 @@ export default function ProfilePage() {
       setUpiId(partner.bankDetails.upiId);
     }
   }, [partner]);
+
+  useEffect(() => {
+    if (location.hash === '#bank-details' && bankSectionRef.current) {
+      bankSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [location.hash]);
 
   useEffect(() => {
     if (!updater.isNative) return;
@@ -216,6 +225,7 @@ export default function ProfilePage() {
       const resp = await api.patch('/delivery/me', payload);
       if (resp.data?.success && resp.data.data) {
         updatePartnerProfile(resp.data.data);
+        queryClient.invalidateQueries({ queryKey: ['delivery-earnings'] });
         setMessage({
           type: 'success',
           text: 'Empty details saved and locked permanently. Use Support Query if changes are needed later.',
@@ -469,9 +479,11 @@ export default function ProfilePage() {
           </Grid>
 
           <Divider sx={{ my: 3 }} />
-          <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 0.5 }}>
-            Payout Bank / UPI Details
-          </Typography>
+          <Box id="bank-details" ref={bankSectionRef} sx={{ scrollMarginTop: 84 }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 0.5 }}>
+              Payout Bank / UPI Details
+            </Typography>
+          </Box>
           <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 2 }}>
             Empty bank or UPI fields can be submitted once; once saved they are locked against tampering.
           </Typography>

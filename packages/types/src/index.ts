@@ -914,10 +914,45 @@ export interface AvailableDeliveryOrder {
   dropAreaLabel?: string;
 }
 
+export type DeliveryWithdrawalStatus = 'pending' | 'approved' | 'paid' | 'rejected' | 'cancelled';
+
+export type DeliveryWithdrawalMethod = 'bank_transfer' | 'upi';
+
+export interface DeliveryWithdrawalRequest {
+  id: string;
+  requestCode: string;
+  partnerId: string;
+  partnerMongoId?: string;
+  partnerName: string;
+  partnerPhone?: string;
+  partnerEmail?: string;
+  amountPaise: number;
+  payoutMethod: DeliveryWithdrawalMethod;
+  bankDetailsSnapshot: DeliveryBankDetails;
+  status: DeliveryWithdrawalStatus;
+  riderNote?: string;
+  adminNote?: string;
+  transactionRef?: string;
+  requestedAt: string;
+  reviewedAt?: string;
+  paidAt?: string;
+  reviewedByName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DeliveryEarningsSummary {
   todayEarningsPaise: number;
   weekEarningsPaise: number;
   totalEarningsPaise: number;
+  availableBalancePaise: number;
+  pendingWithdrawalPaise: number;
+  withdrawnPaise: number;
+  minWithdrawalPaise: number;
+  hasBankAccount: boolean;
+  hasUpi: boolean;
+  hasBankDetails: boolean;
+  bankDetails?: DeliveryBankDetails;
   cashInHandPaise: number;
   completedTrips: number;
   activeTrips: number;
@@ -935,6 +970,7 @@ export interface DeliveryEarningsSummary {
     deliveredAt?: string;
     createdAt: string;
   }>;
+  recentWithdrawals?: DeliveryWithdrawalRequest[];
 }
 
 // ---- Rider Support / Query System ----

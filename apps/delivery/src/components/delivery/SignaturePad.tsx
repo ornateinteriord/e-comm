@@ -77,6 +77,7 @@ export default function SignaturePad({ onChange }: SignaturePadProps) {
       </Stack>
       <Box
         sx={{
+          position: 'relative',
           border: '1.5px dashed #CBD5E1',
           borderRadius: 2,
           bgcolor: '#FFFFFF',
@@ -84,11 +85,30 @@ export default function SignaturePad({ onChange }: SignaturePadProps) {
           touchAction: 'none',
         }}
       >
+        {!hasStroke && (
+          <Typography
+            variant="caption"
+            sx={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              pointerEvents: 'none',
+              color: '#94A3B8',
+              fontWeight: 600,
+              fontSize: '0.76rem',
+              letterSpacing: '0.01em',
+            }}
+          >
+            Sign inside box with finger (optional)
+          </Typography>
+        )}
         <canvas
           ref={canvasRef}
           width={480}
           height={140}
-          style={{ width: '100%', height: 120, display: 'block', cursor: 'crosshair' }}
+          style={{ width: '100%', height: 112, display: 'block', cursor: 'crosshair', position: 'relative', zIndex: 1 }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}

@@ -11,6 +11,7 @@ const ProductsPage = lazyWithRetry(() => import('./pages/ProductsPage.tsx'));
 const CategoriesPage = lazyWithRetry(() => import('./pages/CategoriesPage.tsx'));
 const SellersPage = lazyWithRetry(() => import('./pages/SellersPage.tsx'));
 const DeliveryPartnersPage = lazyWithRetry(() => import('./pages/DeliveryPartnersPage.tsx'));
+const RiderWithdrawalsPage = lazyWithRetry(() => import('./pages/RiderWithdrawalsPage.tsx'));
 const RiderSupportPage = lazyWithRetry(() => import('./pages/RiderSupportPage.tsx'));
 const RiderApkPage = lazyWithRetry(() => import('./pages/RiderApkPage.tsx'));
 const StoresPage = lazyWithRetry(() => import('./pages/StoresPage.tsx'));
@@ -86,6 +87,7 @@ export default function App() {
             <Route path="categories" element={<CategoriesPage />} />
             <Route path="sellers" element={<SellersPage />} />
             <Route path="delivery-partners" element={<DeliveryPartnersPage />} />
+            <Route path="rider-withdrawals" element={<RiderWithdrawalsPage />} />
             <Route path="rider-support" element={<RiderSupportPage />} />
             <Route path="rider-apk" element={<RiderApkPage />} />
             <Route path="rider-test" element={<RiderTestPage />} />

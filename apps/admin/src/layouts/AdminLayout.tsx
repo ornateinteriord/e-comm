@@ -22,6 +22,7 @@ import {
   Storefront as StorefrontIcon,
   SupportAgent as SupportIcon,
   TwoWheeler as DeliveryIcon,
+  AccountBalanceWallet as PayoutIcon,
   Shield as PrivacyIcon,
   Menu as MenuIcon,
   Close as CloseIcon,
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
   { text: 'Categories', path: '/categories', icon: <CategoriesIcon /> },
   { text: 'Partner Sellers', path: '/sellers', icon: <StorefrontIcon /> },
   { text: 'Delivery Partners', path: '/delivery-partners', icon: <DeliveryIcon /> },
+  { text: 'Rider Payouts', path: '/rider-withdrawals', icon: <PayoutIcon /> },
   { text: 'Rider Support', path: '/rider-support', icon: <SupportIcon /> },
   // { text: 'Rider APK Link', path: '/rider-apk', icon: <AndroidIcon /> },
   // { text: 'Rider Test', path: '/rider-test', icon: <DeliveryIcon /> },
@@ -62,6 +64,7 @@ export default function AdminLayout() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const canViewRiderSupport = ['support', 'order_manager', 'admin', 'super_admin'].includes(user?.role || '');
+  const canViewRiderPayouts = ['finance_manager', 'order_manager', 'admin', 'super_admin'].includes(user?.role || '');
   const { data: riderSupportUnread = 0 } = useQuery<number>({
     queryKey: ['admin-rider-support-unread'],
     queryFn: async () => {
@@ -69,6 +72,17 @@ export default function AdminLayout() {
       return Number(resp.data?.data?.counts?.unread || 0);
     },
     enabled: canViewRiderSupport,
+    refetchInterval: 45_000,
+    retry: false,
+  });
+
+  const { data: pendingRiderPayouts = 0 } = useQuery<number>({
+    queryKey: ['admin-rider-withdrawals-pending'],
+    queryFn: async () => {
+      const resp = await api.get('/admin/delivery/withdrawals?status=pending');
+      return Number(resp.data?.data?.summary?.pendingCount || 0);
+    },
+    enabled: canViewRiderPayouts,
     refetchInterval: 45_000,
     retry: false,
   });
@@ -134,6 +148,10 @@ export default function AdminLayout() {
                 <ListItemIcon sx={{ color: isSelected ? '#ffffff' : '#94a3b8', minWidth: 38 }}>
                   {item.path === '/rider-support' ? (
                     <Badge color="error" badgeContent={riderSupportUnread} invisible={!riderSupportUnread}>
+                      {item.icon}
+                    </Badge>
+                  ) : item.path === '/rider-withdrawals' ? (
+                    <Badge color="warning" badgeContent={pendingRiderPayouts} invisible={!pendingRiderPayouts}>
                       {item.icon}
                     </Badge>
                   ) : (

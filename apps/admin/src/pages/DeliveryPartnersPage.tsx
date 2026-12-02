@@ -44,6 +44,7 @@ import {
   HourglassTop as PendingIcon,
   Map as MapViewIcon,
   OpenInNew as OpenIcon,
+  AccountBalanceWallet as PayoutIcon,
   Search as SearchIcon,
   TableChart as TableViewIcon,
   TwoWheeler as BikeIcon,
@@ -52,6 +53,7 @@ import {
 import maplibregl from 'maplibre-gl';
 import type { DeliveryAppReleaseInfo, DeliveryPartnerProfile, DeliveryVehicleType } from '@ornate/types';
 import api from '../api/client';
+import RiderWithdrawalsPanel from '../components/delivery/RiderWithdrawalsPanel';
 
 export default function DeliveryPartnersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -59,7 +61,9 @@ export default function DeliveryPartnersPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState(() => searchParams.get('partnerId') || '');
   const [statusFilter, setStatusFilter] = useState('');
-  const [viewMode, setViewMode] = useState<'table' | 'map'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'map' | 'withdrawals'>(() =>
+    searchParams.get('tab') === 'withdrawals' ? 'withdrawals' : 'table',
+  );
   const [toast, setToast] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
     open: false,
     message: '',
@@ -472,6 +476,9 @@ export default function DeliveryPartnersPage() {
             <ToggleButton value="map" sx={{ fontWeight: 700 }}>
               <MapViewIcon fontSize="small" sx={{ mr: 0.5 }} /> Map
             </ToggleButton>
+            <ToggleButton value="withdrawals" sx={{ fontWeight: 700 }}>
+              <PayoutIcon fontSize="small" sx={{ mr: 0.5 }} /> Withdrawals
+            </ToggleButton>
           </ToggleButtonGroup>
 
           <Button
@@ -485,241 +492,247 @@ export default function DeliveryPartnersPage() {
         </Stack>
       </Stack>
 
-      <Grid container spacing={2} sx={{ mb: 3 }}>
-        <Grid item xs={6} sm={3}>
-          <Paper elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2 }}>
-            <Typography variant="caption" color="text.secondary" fontWeight={700}>TOTAL FLEET</Typography>
-            <Typography variant="h5" fontWeight={900}>{partners.length}</Typography>
-          </Paper>
-        </Grid>
-        <Grid item xs={6} sm={3}>
-          <Paper elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2 }}>
-            <Typography variant="caption" color="text.secondary" fontWeight={700}>ONLINE / ON TRIP</Typography>
-            <Typography variant="h5" fontWeight={900} color="success.main">{onlineCount}</Typography>
-          </Paper>
-        </Grid>
-        <Grid item xs={6} sm={3}>
-          <Paper elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2 }}>
-            <Typography variant="caption" color="text.secondary" fontWeight={700}>KYC PENDING</Typography>
-            <Typography variant="h5" fontWeight={900} color="warning.main">{pendingKycCount}</Typography>
-          </Paper>
-        </Grid>
-        <Grid item xs={6} sm={3}>
-          <Paper elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2 }}>
-            <Typography variant="caption" color="text.secondary" fontWeight={700}>COD CASH IN HAND</Typography>
-            <Typography variant="h5" fontWeight={900} color="primary.main">
-              ₹{(totalCodCash / 100).toLocaleString('en-IN')}
-            </Typography>
-          </Paper>
-        </Grid>
-      </Grid>
-
-      <Paper elevation={0} sx={{ p: 2, mb: 2.5, border: '1px solid #e2e8f0', borderRadius: 2 }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          <TextField
-            fullWidth
-            size="small"
-            placeholder="Search by Partner ID, name, mobile, vehicle, city..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-            }}
-          />
-          <TextField
-            select
-            size="small"
-            label="Account Status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            sx={{ minWidth: 180 }}
-          >
-            <MenuItem value="">All Statuses</MenuItem>
-            <MenuItem value="active">Active</MenuItem>
-            <MenuItem value="pending_approval">Pending Approval</MenuItem>
-            <MenuItem value="suspended">Suspended</MenuItem>
-          </TextField>
-        </Stack>
-      </Paper>
-
-      {viewMode === 'map' ? (
-        <Paper elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2 }}>
-          <Box ref={mapContainerRef} sx={{ width: '100%', height: 480, borderRadius: 2 }} />
-        </Paper>
+      {viewMode === 'withdrawals' ? (
+        <RiderWithdrawalsPanel />
       ) : (
-        <Paper elevation={0} sx={{ border: '1px solid #e2e8f0', borderRadius: 2, overflow: 'hidden' }}>
-          {isLoading ? (
-            <Box sx={{ py: 8, textAlign: 'center' }}>
-              <CircularProgress />
-            </Box>
+        <>
+          <Grid container spacing={2} sx={{ mb: 3 }}>
+            <Grid item xs={6} sm={3}>
+              <Paper elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2 }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={700}>TOTAL FLEET</Typography>
+                <Typography variant="h5" fontWeight={900}>{partners.length}</Typography>
+              </Paper>
+            </Grid>
+            <Grid item xs={6} sm={3}>
+              <Paper elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2 }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={700}>ONLINE / ON TRIP</Typography>
+                <Typography variant="h5" fontWeight={900} color="success.main">{onlineCount}</Typography>
+              </Paper>
+            </Grid>
+            <Grid item xs={6} sm={3}>
+              <Paper elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2 }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={700}>KYC PENDING</Typography>
+                <Typography variant="h5" fontWeight={900} color="warning.main">{pendingKycCount}</Typography>
+              </Paper>
+            </Grid>
+            <Grid item xs={6} sm={3}>
+              <Paper elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2 }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={700}>COD CASH IN HAND</Typography>
+                <Typography variant="h5" fontWeight={900} color="primary.main">
+                  ₹{(totalCodCash / 100).toLocaleString('en-IN')}
+                </Typography>
+              </Paper>
+            </Grid>
+          </Grid>
+
+          <Paper elevation={0} sx={{ p: 2, mb: 2.5, border: '1px solid #e2e8f0', borderRadius: 2 }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                fullWidth
+                size="small"
+                placeholder="Search by Partner ID, name, mobile, vehicle, city..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" />
+                    </InputAdornment>
+                  ),
+                }}
+              />
+              <TextField
+                select
+                size="small"
+                label="Account Status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                sx={{ minWidth: 180 }}
+              >
+                <MenuItem value="">All Statuses</MenuItem>
+                <MenuItem value="active">Active</MenuItem>
+                <MenuItem value="pending_approval">Pending Approval</MenuItem>
+                <MenuItem value="suspended">Suspended</MenuItem>
+              </TextField>
+            </Stack>
+          </Paper>
+
+          {viewMode === 'map' ? (
+            <Paper elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2 }}>
+              <Box ref={mapContainerRef} sx={{ width: '100%', height: 480, borderRadius: 2 }} />
+            </Paper>
           ) : (
-            <TableContainer>
-              <Table size="small">
-                <TableHead sx={{ bgcolor: '#f8fafc' }}>
-                  <TableRow>
-                    <TableCell sx={{ fontWeight: 800 }}>Partner</TableCell>
-                    <TableCell sx={{ fontWeight: 800 }}>Vehicle & Zone</TableCell>
-                    <TableCell sx={{ fontWeight: 800 }}>KYC</TableCell>
-                    <TableCell sx={{ fontWeight: 800 }}>Duty</TableCell>
-                    <TableCell sx={{ fontWeight: 800 }}>Account</TableCell>
-                    <TableCell sx={{ fontWeight: 800 }}>COD Cash</TableCell>
-                    <TableCell sx={{ fontWeight: 800, textAlign: 'right' }}>Actions</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {partners.map((p) => {
-                    const kyc = p.kycStatus || 'unverified';
-                    return (
-                      <TableRow key={p.id} hover>
-                        <TableCell>
-                          <Typography variant="subtitle2" fontWeight={800}>
-                            {p.name}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {p.partnerId} • +91 {p.mobileNumber}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Typography variant="body2" fontWeight={700} sx={{ textTransform: 'uppercase' }}>
-                            {p.vehicleType} • {p.vehicleNumber}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {p.city} ({p.pincode})
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            size="small"
-                            icon={<KycIcon sx={{ fontSize: '14px !important' }} />}
-                            label={kyc.toUpperCase()}
-                            onClick={() => {
-                              setKycPartner(p);
-                              setKycRejectReason(p.kycRejectionReason || '');
-                            }}
-                            color={
-                              kyc === 'verified'
-                                ? 'success'
-                                : kyc === 'rejected'
-                                  ? 'error'
-                                  : kyc === 'submitted'
-                                    ? 'info'
-                                    : 'warning'
-                            }
-                            sx={{ fontWeight: 800, fontSize: 10, cursor: 'pointer' }}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            size="small"
-                            label={p.availabilityStatus.replace('_', ' ').toUpperCase()}
-                            sx={{
-                              fontWeight: 800,
-                              fontSize: 10,
-                              bgcolor:
-                                p.availabilityStatus === 'on_delivery'
-                                  ? '#EFF6FF'
-                                  : p.availabilityStatus === 'online'
-                                    ? '#ECFDF5'
-                                    : '#F1F5F9',
-                              color:
-                                p.availabilityStatus === 'on_delivery'
-                                  ? '#1D4ED8'
-                                  : p.availabilityStatus === 'online'
-                                    ? '#047857'
-                                    : '#64748B',
-                            }}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            size="small"
-                            icon={
-                              p.status === 'active' ? (
-                                <ActiveIcon sx={{ fontSize: '14px !important' }} />
-                              ) : p.status === 'suspended' ? (
-                                <SuspendedIcon sx={{ fontSize: '14px !important' }} />
-                              ) : (
-                                <PendingIcon sx={{ fontSize: '14px !important' }} />
-                              )
-                            }
-                            label={p.status.replace('_', ' ').toUpperCase()}
-                            color={
-                              p.status === 'active' ? 'success' : p.status === 'suspended' ? 'error' : 'warning'
-                            }
-                            sx={{ fontWeight: 800, fontSize: 10 }}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Stack direction="row" spacing={1} alignItems="center">
-                            <Typography variant="body2" fontWeight={800} color={p.cashInHandPaise > 0 ? 'warning.dark' : 'text.secondary'}>
-                              ₹{((p.cashInHandPaise || 0) / 100).toFixed(0)}
-                            </Typography>
-                            {p.cashInHandPaise > 0 && (
-                              <Tooltip title="Mark COD Cash Deposited / Settled">
-                                <IconButton size="small" color="primary" onClick={() => handleSettleCod(p)}>
-                                  <SettleIcon fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
-                            )}
-                          </Stack>
-                        </TableCell>
-                        <TableCell sx={{ textAlign: 'right' }}>
-                          <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                            <Tooltip title="Edit Locked Profile / Bank / Unlock KYC">
-                              <IconButton size="small" color="primary" onClick={() => openEditPartnerModal(p)}>
-                                <EditIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              onClick={() => {
-                                setKycPartner(p);
-                                setKycRejectReason(p.kycRejectionReason || '');
-                              }}
-                              sx={{ fontSize: '0.7rem', py: 0.25 }}
-                            >
-                              KYC
-                            </Button>
-                            {p.status !== 'active' && (
-                              <Button
-                                size="small"
-                                variant="contained"
-                                color="success"
-                                onClick={() => handleStatusChange(p.id, 'active')}
-                                sx={{ fontSize: '0.7rem', py: 0.25 }}
-                              >
-                                Approve
-                              </Button>
-                            )}
-                            {p.status === 'active' && (
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                color="warning"
-                                onClick={() => handleStatusChange(p.id, 'suspended')}
-                                sx={{ fontSize: '0.7rem', py: 0.25 }}
-                              >
-                                Suspend
-                              </Button>
-                            )}
-                            <IconButton size="small" color="error" onClick={() => handleDeletePartner(p.id, p.name)}>
-                              <DeleteIcon fontSize="small" />
-                            </IconButton>
-                          </Stack>
-                        </TableCell>
+            <Paper elevation={0} sx={{ border: '1px solid #e2e8f0', borderRadius: 2, overflow: 'hidden' }}>
+              {isLoading ? (
+                <Box sx={{ py: 8, textAlign: 'center' }}>
+                  <CircularProgress />
+                </Box>
+              ) : (
+                <TableContainer>
+                  <Table size="small">
+                    <TableHead sx={{ bgcolor: '#f8fafc' }}>
+                      <TableRow>
+                        <TableCell sx={{ fontWeight: 800 }}>Partner</TableCell>
+                        <TableCell sx={{ fontWeight: 800 }}>Vehicle & Zone</TableCell>
+                        <TableCell sx={{ fontWeight: 800 }}>KYC</TableCell>
+                        <TableCell sx={{ fontWeight: 800 }}>Duty</TableCell>
+                        <TableCell sx={{ fontWeight: 800 }}>Account</TableCell>
+                        <TableCell sx={{ fontWeight: 800 }}>COD Cash</TableCell>
+                        <TableCell sx={{ fontWeight: 800, textAlign: 'right' }}>Actions</TableCell>
                       </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </TableContainer>
+                    </TableHead>
+                    <TableBody>
+                      {partners.map((p) => {
+                        const kyc = p.kycStatus || 'unverified';
+                        return (
+                          <TableRow key={p.id} hover>
+                            <TableCell>
+                              <Typography variant="subtitle2" fontWeight={800}>
+                                {p.name}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                {p.partnerId} • +91 {p.mobileNumber}
+                              </Typography>
+                            </TableCell>
+                            <TableCell>
+                              <Typography variant="body2" fontWeight={700} sx={{ textTransform: 'uppercase' }}>
+                                {p.vehicleType} • {p.vehicleNumber}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                {p.city} ({p.pincode})
+                              </Typography>
+                            </TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                icon={<KycIcon sx={{ fontSize: '14px !important' }} />}
+                                label={kyc.toUpperCase()}
+                                onClick={() => {
+                                  setKycPartner(p);
+                                  setKycRejectReason(p.kycRejectionReason || '');
+                                }}
+                                color={
+                                  kyc === 'verified'
+                                    ? 'success'
+                                    : kyc === 'rejected'
+                                      ? 'error'
+                                      : kyc === 'submitted'
+                                        ? 'info'
+                                        : 'warning'
+                                }
+                                sx={{ fontWeight: 800, fontSize: 10, cursor: 'pointer' }}
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                label={p.availabilityStatus.replace('_', ' ').toUpperCase()}
+                                sx={{
+                                  fontWeight: 800,
+                                  fontSize: 10,
+                                  bgcolor:
+                                    p.availabilityStatus === 'on_delivery'
+                                      ? '#EFF6FF'
+                                      : p.availabilityStatus === 'online'
+                                        ? '#ECFDF5'
+                                        : '#F1F5F9',
+                                  color:
+                                    p.availabilityStatus === 'on_delivery'
+                                      ? '#1D4ED8'
+                                      : p.availabilityStatus === 'online'
+                                        ? '#047857'
+                                        : '#64748B',
+                                }}
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                icon={
+                                  p.status === 'active' ? (
+                                    <ActiveIcon sx={{ fontSize: '14px !important' }} />
+                                  ) : p.status === 'suspended' ? (
+                                    <SuspendedIcon sx={{ fontSize: '14px !important' }} />
+                                  ) : (
+                                    <PendingIcon sx={{ fontSize: '14px !important' }} />
+                                  )
+                                }
+                                label={p.status.replace('_', ' ').toUpperCase()}
+                                color={
+                                  p.status === 'active' ? 'success' : p.status === 'suspended' ? 'error' : 'warning'
+                                }
+                                sx={{ fontWeight: 800, fontSize: 10 }}
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <Stack direction="row" spacing={1} alignItems="center">
+                                <Typography variant="body2" fontWeight={800} color={p.cashInHandPaise > 0 ? 'warning.dark' : 'text.secondary'}>
+                                  ₹{((p.cashInHandPaise || 0) / 100).toFixed(0)}
+                                </Typography>
+                                {p.cashInHandPaise > 0 && (
+                                  <Tooltip title="Mark COD Cash Deposited / Settled">
+                                    <IconButton size="small" color="primary" onClick={() => handleSettleCod(p)}>
+                                      <SettleIcon fontSize="small" />
+                                    </IconButton>
+                                  </Tooltip>
+                                )}
+                              </Stack>
+                            </TableCell>
+                            <TableCell sx={{ textAlign: 'right' }}>
+                              <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                                <Tooltip title="Edit Locked Profile / Bank / Unlock KYC">
+                                  <IconButton size="small" color="primary" onClick={() => openEditPartnerModal(p)}>
+                                    <EditIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  onClick={() => {
+                                    setKycPartner(p);
+                                    setKycRejectReason(p.kycRejectionReason || '');
+                                  }}
+                                  sx={{ fontSize: '0.7rem', py: 0.25 }}
+                                >
+                                  KYC
+                                </Button>
+                                {p.status !== 'active' && (
+                                  <Button
+                                    size="small"
+                                    variant="contained"
+                                    color="success"
+                                    onClick={() => handleStatusChange(p.id, 'active')}
+                                    sx={{ fontSize: '0.7rem', py: 0.25 }}
+                                  >
+                                    Approve
+                                  </Button>
+                                )}
+                                {p.status === 'active' && (
+                                  <Button
+                                    size="small"
+                                    variant="outlined"
+                                    color="warning"
+                                    onClick={() => handleStatusChange(p.id, 'suspended')}
+                                    sx={{ fontSize: '0.7rem', py: 0.25 }}
+                                  >
+                                    Suspend
+                                  </Button>
+                                )}
+                                <IconButton size="small" color="error" onClick={() => handleDeletePartner(p.id, p.name)}>
+                                  <DeleteIcon fontSize="small" />
+                                </IconButton>
+                              </Stack>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              )}
+            </Paper>
           )}
-        </Paper>
+        </>
       )}
 
       {/* KYC Review Modal */}

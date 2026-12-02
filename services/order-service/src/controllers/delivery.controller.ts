@@ -6,6 +6,7 @@ import {
   IDeliveryAssignment,
   sanitizeAssignmentForPartner,
 } from '../models/delivery-assignment.model.js';
+import { DeliveryWithdrawal, IDeliveryWithdrawal } from '../models/delivery-withdrawal.model.js';
 import {
   ACTIVE_DELIVERY_STATUSES,
   DEFAULT_PICKUP_GEOFENCE_METERS,
@@ -32,8 +33,11 @@ import {
 import { createLogger } from '@ornate/logger';
 import type {
   DeliveryAssignmentStatus,
+  DeliveryBankDetails,
   DeliveryGeoPoint,
   DeliveryStopLocation,
+  DeliveryWithdrawalMethod,
+  DeliveryWithdrawalRequest,
   OrderDeliveryDetails,
 } from '@ornate/types';
 
@@ -43,6 +47,7 @@ interface PartnerDoc {
   _id: mongoose.Types.ObjectId;
   partnerId: string;
   name: string;
+  email?: string;
   mobileNumber: string;
   vehicleType?: 'bike' | 'scooter' | 'bicycle' | 'car' | 'van';
   vehicleNumber?: string;
@@ -58,6 +63,7 @@ interface PartnerDoc {
   totalEarningsPaise?: number;
   cashInHandPaise?: number;
   currentLocation?: DeliveryGeoPoint;
+  bankDetails?: DeliveryBankDetails;
 }
 
 function getAuthDb() {
@@ -115,6 +121,7 @@ async function requireActiveDeliveryPartner(
           _id: 1,
           partnerId: 1,
           name: 1,
+          email: 1,
           mobileNumber: 1,
           vehicleType: 1,
           vehicleNumber: 1,
@@ -130,6 +137,7 @@ async function requireActiveDeliveryPartner(
           totalEarningsPaise: 1,
           cashInHandPaise: 1,
           currentLocation: 1,
+          bankDetails: 1,
         },
       },
     )) as PartnerDoc | null;
@@ -1613,6 +1621,180 @@ export async function resendDeliveryOtp(
   }
 }
 
+const MIN_WITHDRAWAL_PAISE = 100; // ₹1.00 minimum withdrawal
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+function safeIsoString(value?: Date | string | null): string | undefined {
+  if (!value) return undefined;
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
+export function resolvePartnerBankChannels(bankDetails?: DeliveryBankDetails | null): {
+  hasBankAccount: boolean;
+  hasUpi: boolean;
+  hasBankDetails: boolean;
+  sanitizedBankDetails: DeliveryBankDetails;
+} {
+  const accountHolderName = String(bankDetails?.accountHolderName || '').trim();
+  const accountNumber = String(bankDetails?.accountNumber || '').trim();
+  const ifscCode = String(bankDetails?.ifscCode || '').trim().toUpperCase();
+  const upiId = String(bankDetails?.upiId || '').trim();
+  const hasBankAccount = Boolean(accountHolderName && accountNumber && ifscCode);
+  const hasUpi = Boolean(upiId);
+
+  return {
+    hasBankAccount,
+    hasUpi,
+    hasBankDetails: hasBankAccount || hasUpi,
+    sanitizedBankDetails: {
+      ...(accountHolderName ? { accountHolderName } : {}),
+      ...(accountNumber ? { accountNumber } : {}),
+      ...(ifscCode ? { ifscCode } : {}),
+      ...(upiId ? { upiId } : {}),
+    },
+  };
+}
+
+function serializeWithdrawal(
+  w: IDeliveryWithdrawal | (Record<string, any> & { _id: unknown }),
+): DeliveryWithdrawalRequest {
+  const createdIso = safeIsoString(w.createdAt) || safeIsoString(w.requestedAt) || new Date().toISOString();
+  return {
+    id: String(w.id || w._id),
+    requestCode: String(w.requestCode || ''),
+    partnerId: String(w.partnerId || ''),
+    partnerMongoId: w.partnerMongoId ? String(w.partnerMongoId) : undefined,
+    partnerName: String(w.partnerName || ''),
+    partnerPhone: w.partnerPhone ? String(w.partnerPhone) : undefined,
+    partnerEmail: w.partnerEmail ? String(w.partnerEmail) : undefined,
+    amountPaise: Number(w.amountPaise || 0),
+    payoutMethod: w.payoutMethod === 'upi' ? 'upi' : 'bank_transfer',
+    bankDetailsSnapshot: {
+      ...(w.bankDetailsSnapshot?.accountHolderName
+        ? { accountHolderName: String(w.bankDetailsSnapshot.accountHolderName) }
+        : {}),
+      ...(w.bankDetailsSnapshot?.accountNumber ? { accountNumber: String(w.bankDetailsSnapshot.accountNumber) } : {}),
+      ...(w.bankDetailsSnapshot?.ifscCode ? { ifscCode: String(w.bankDetailsSnapshot.ifscCode) } : {}),
+      ...(w.bankDetailsSnapshot?.upiId ? { upiId: String(w.bankDetailsSnapshot.upiId) } : {}),
+    },
+    status: w.status,
+    riderNote: w.riderNote ? String(w.riderNote) : undefined,
+    adminNote: w.adminNote ? String(w.adminNote) : undefined,
+    transactionRef: w.transactionRef ? String(w.transactionRef) : undefined,
+    requestedAt: safeIsoString(w.requestedAt) || createdIso,
+    reviewedAt: safeIsoString(w.reviewedAt),
+    paidAt: safeIsoString(w.paidAt),
+    reviewedByName: w.reviewedByName ? String(w.reviewedByName) : undefined,
+    createdAt: createdIso,
+    updatedAt: safeIsoString(w.updatedAt) || createdIso,
+  };
+}
+
+async function computePartnerEarningsSnapshot(partner: PartnerDoc) {
+  const istShifted = new Date(Date.now() + IST_OFFSET_MS);
+  const startOfToday = new Date(
+    Date.UTC(istShifted.getUTCFullYear(), istShifted.getUTCMonth(), istShifted.getUTCDate()) - IST_OFFSET_MS,
+  );
+  const startOfWeek = new Date(startOfToday.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  const [recentAssignments, aggEarningsRows, activeCount, withdrawalAggRows, recentWithdrawals] = await Promise.all([
+    DeliveryAssignment.find({
+      partnerId: partner.partnerId,
+      status: 'delivered',
+    })
+      .select(
+        'assignmentCode orderNumber status payoutPaise tipPaise codCollectedPaise codSettled dropLocation deliveredAt updatedAt createdAt',
+      )
+      .sort({ deliveredAt: -1, updatedAt: -1 })
+      .limit(50)
+      .lean(),
+    DeliveryAssignment.aggregate<{ _id: null; count: number; totalEarned: number }>([
+      { $match: { partnerId: partner.partnerId, status: 'delivered' } },
+      {
+        $group: {
+          _id: null,
+          count: { $sum: 1 },
+          totalEarned: {
+            $sum: { $add: [{ $ifNull: ['$payoutPaise', 0] }, { $ifNull: ['$tipPaise', 0] }] },
+          },
+        },
+      },
+    ]),
+    DeliveryAssignment.countDocuments({
+      partnerId: partner.partnerId,
+      status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+    }),
+    DeliveryWithdrawal.aggregate<{ _id: string; total: number }>([
+      { $match: { partnerId: partner.partnerId, status: { $in: ['pending', 'approved', 'paid'] } } },
+      { $group: { _id: '$status', total: { $sum: '$amountPaise' } } },
+    ]),
+    DeliveryWithdrawal.find({ partnerId: partner.partnerId }).sort({ createdAt: -1 }).limit(20).lean(),
+  ]);
+
+  let todayEarningsPaise = 0;
+  let weekEarningsPaise = 0;
+
+  for (const trip of recentAssignments) {
+    const earning = (trip.payoutPaise || 0) + (trip.tipPaise || 0);
+    const rawDate = trip.deliveredAt || trip.updatedAt || trip.createdAt;
+    const deliveredDate = rawDate instanceof Date ? rawDate : new Date(rawDate);
+    if (!Number.isNaN(deliveredDate.getTime())) {
+      if (deliveredDate >= startOfToday) {
+        todayEarningsPaise += earning;
+      }
+      if (deliveredDate >= startOfWeek) {
+        weekEarningsPaise += earning;
+      }
+    }
+  }
+
+  const aggSummary = aggEarningsRows?.[0];
+  const totalEarningsPaise = Math.max(partner.totalEarningsPaise ?? 0, Number(aggSummary?.totalEarned || 0));
+  const completedTrips = Math.max(partner.totalDeliveries ?? 0, Number(aggSummary?.count || 0), recentAssignments.length);
+
+  const wdTotals = new Map<string, number>();
+  for (const row of withdrawalAggRows || []) {
+    wdTotals.set(row._id, Number(row.total || 0));
+  }
+  const pendingWithdrawalPaise = (wdTotals.get('pending') || 0) + (wdTotals.get('approved') || 0);
+  const withdrawnPaise = wdTotals.get('paid') || 0;
+  const availableBalancePaise = Math.max(0, totalEarningsPaise - pendingWithdrawalPaise - withdrawnPaise);
+  const bankChannels = resolvePartnerBankChannels(partner.bankDetails);
+
+  return {
+    todayEarningsPaise,
+    weekEarningsPaise,
+    totalEarningsPaise,
+    availableBalancePaise,
+    pendingWithdrawalPaise,
+    withdrawnPaise,
+    minWithdrawalPaise: MIN_WITHDRAWAL_PAISE,
+    hasBankAccount: bankChannels.hasBankAccount,
+    hasUpi: bankChannels.hasUpi,
+    hasBankDetails: bankChannels.hasBankDetails,
+    bankDetails: bankChannels.sanitizedBankDetails,
+    cashInHandPaise: partner.cashInHandPaise ?? 0,
+    completedTrips,
+    activeTrips: activeCount,
+    rating: partner.rating ?? 5.0,
+    recentTrips: recentAssignments.slice(0, 20).map((t) => ({
+      id: String(t._id),
+      assignmentCode: t.assignmentCode || '',
+      orderNumber: t.orderNumber || '',
+      status: t.status || 'delivered',
+      payoutPaise: t.payoutPaise || 0,
+      tipPaise: t.tipPaise || 0,
+      codCollectedPaise: t.codCollectedPaise || 0,
+      codSettled: Boolean(t.codSettled),
+      dropCity: t.dropLocation?.city || '',
+      deliveredAt: safeIsoString(t.deliveredAt),
+      createdAt: safeIsoString(t.createdAt) || safeIsoString(t.deliveredAt) || new Date().toISOString(),
+    })),
+    recentWithdrawals: (recentWithdrawals || []).map(serializeWithdrawal),
+  };
+}
+
 /**
  * GET /api/v1/delivery/earnings
  */
@@ -1625,64 +1807,447 @@ export async function getMyEarnings(
     const partner = await requireActiveDeliveryPartner(req, res);
     if (!partner) return;
 
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const startOfWeek = new Date(startOfToday);
-    startOfWeek.setDate(startOfWeek.getDate() - 7);
+    const snapshot = await computePartnerEarningsSnapshot(partner);
+    res.json({
+      success: true,
+      data: snapshot,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
 
-    const [recentAssignments, activeCount] = await Promise.all([
-      DeliveryAssignment.find({
-        partnerId: partner.partnerId,
-        status: 'delivered',
-      })
-        .select('payoutPaise tipPaise deliveredAt updatedAt')
-        .sort({ deliveredAt: -1 })
-        .limit(50)
-        .lean(),
-      DeliveryAssignment.countDocuments({
-        partnerId: partner.partnerId,
-        status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
-      }),
+/**
+ * GET /api/v1/delivery/earnings/withdrawals
+ */
+export async function listMyWithdrawals(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const partner = await requireActiveDeliveryPartner(req, res);
+    if (!partner) return;
+
+    const items = await DeliveryWithdrawal.find({ partnerId: partner.partnerId })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+
+    res.json({
+      success: true,
+      data: items.map(serializeWithdrawal),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * POST /api/v1/delivery/earnings/withdraw
+ * Creates a rider withdrawal request after verifying bank/UPI details and withdrawable ledger balance.
+ */
+export async function createWithdrawalRequest(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const partner = await requireActiveDeliveryPartner(req, res);
+    if (!partner) return;
+
+    const bankChannels = resolvePartnerBankChannels(partner.bankDetails);
+    if (!bankChannels.hasBankDetails) {
+      res.status(422).json({
+        success: false,
+        error: {
+          code: 'BANK_DETAILS_REQUIRED',
+          message: 'Please update your Bank Account or UPI details in Profile before requesting a withdrawal.',
+        },
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      amountPaise?: number;
+      amountRupees?: number;
+      payoutMethod?: DeliveryWithdrawalMethod;
+      riderNote?: string;
+    };
+
+    const rawAmountPaise =
+      body.amountPaise !== undefined
+        ? Math.round(Number(body.amountPaise))
+        : body.amountRupees !== undefined
+          ? Math.round(Number(body.amountRupees) * 100)
+          : NaN;
+
+    if (!Number.isFinite(rawAmountPaise) || rawAmountPaise < MIN_WITHDRAWAL_PAISE) {
+      res.status(422).json({
+        success: false,
+        error: {
+          code: 'INVALID_AMOUNT',
+          message: `Minimum withdrawal amount is ₹${(MIN_WITHDRAWAL_PAISE / 100).toFixed(2)}.`,
+        },
+      });
+      return;
+    }
+
+    let payoutMethod: DeliveryWithdrawalMethod = body.payoutMethod === 'upi' ? 'upi' : 'bank_transfer';
+    if (body.payoutMethod === undefined) {
+      payoutMethod = bankChannels.hasBankAccount ? 'bank_transfer' : 'upi';
+    } else if (payoutMethod === 'bank_transfer' && !bankChannels.hasBankAccount) {
+      res.status(422).json({
+        success: false,
+        error: {
+          code: 'BANK_ACCOUNT_REQUIRED',
+          message: 'Bank account details are missing. Add Account Number & IFSC in Profile or withdraw via UPI.',
+        },
+      });
+      return;
+    } else if (payoutMethod === 'upi' && !bankChannels.hasUpi) {
+      res.status(422).json({
+        success: false,
+        error: {
+          code: 'UPI_REQUIRED',
+          message: 'UPI ID is missing. Add your UPI ID in Profile or withdraw via Bank Transfer.',
+        },
+      });
+      return;
+    }
+
+    const beforeSnapshot = await computePartnerEarningsSnapshot(partner);
+    if (rawAmountPaise > beforeSnapshot.availableBalancePaise) {
+      res.status(422).json({
+        success: false,
+        error: {
+          code: 'INSUFFICIENT_BALANCE',
+          message: `Requested amount exceeds withdrawable balance of ₹${(beforeSnapshot.availableBalancePaise / 100).toFixed(2)}.`,
+        },
+      });
+      return;
+    }
+
+    const now = new Date();
+    const requestCode = `WD-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+    const riderNote = body.riderNote ? String(body.riderNote).trim().slice(0, 240) : undefined;
+
+    const withdrawal = new DeliveryWithdrawal({
+      requestCode,
+      partnerId: partner.partnerId,
+      partnerMongoId: String(partner._id),
+      partnerName: partner.name,
+      partnerPhone: partner.mobileNumber,
+      partnerEmail: partner.email,
+      amountPaise: rawAmountPaise,
+      payoutMethod,
+      bankDetailsSnapshot: bankChannels.sanitizedBankDetails,
+      status: 'pending',
+      riderNote,
+      requestedAt: now,
+      timeline: [
+        {
+          status: 'pending',
+          note: `Withdrawal request for ₹${(rawAmountPaise / 100).toFixed(2)} via ${
+            payoutMethod === 'upi' ? 'UPI' : 'Bank Transfer'
+          } submitted by ${partner.partnerId}`,
+          changedBy: partner.partnerId,
+          timestamp: now.toISOString(),
+        },
+      ],
+    });
+
+    await withdrawal.save();
+
+    const refreshedSnapshot = await computePartnerEarningsSnapshot(partner);
+    res.status(201).json({
+      success: true,
+      data: {
+        withdrawal: serializeWithdrawal(withdrawal),
+        summary: refreshedSnapshot,
+      },
+      message: `Withdrawal request ${requestCode} for ₹${(rawAmountPaise / 100).toFixed(2)} submitted to Admin.`,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * POST /api/v1/delivery/earnings/withdrawals/:id/cancel
+ * Allows rider to cancel their own pending withdrawal request and immediately restore withdrawable balance.
+ */
+export async function cancelMyWithdrawalRequest(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const partner = await requireActiveDeliveryPartner(req, res);
+    if (!partner) return;
+
+    const rawId = String(req.params.id || '').trim();
+    const filter = mongoose.Types.ObjectId.isValid(rawId)
+      ? { $or: [{ _id: new mongoose.Types.ObjectId(rawId) }, { requestCode: rawId }], partnerId: partner.partnerId }
+      : { requestCode: rawId, partnerId: partner.partnerId };
+
+    const doc = await DeliveryWithdrawal.findOne(filter);
+    if (!doc) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Withdrawal request not found.' },
+      });
+      return;
+    }
+
+    if (doc.status !== 'pending') {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'INVALID_STATUS',
+          message: `Cannot cancel a withdrawal request that is already '${doc.status}'.`,
+        },
+      });
+      return;
+    }
+
+    const now = new Date();
+    doc.status = 'cancelled';
+    doc.reviewedAt = now;
+    doc.timeline.push({
+      status: 'cancelled',
+      note: `Cancelled by rider ${partner.partnerId}`,
+      changedBy: partner.partnerId,
+      timestamp: now.toISOString(),
+    });
+    await doc.save();
+
+    const refreshedSnapshot = await computePartnerEarningsSnapshot(partner);
+    res.json({
+      success: true,
+      data: {
+        withdrawal: serializeWithdrawal(doc),
+        summary: refreshedSnapshot,
+      },
+      message: `Withdrawal request ${doc.requestCode} cancelled.`,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * GET /api/v1/admin/delivery/withdrawals
+ * Lists all rider withdrawal requests with status counts & total amounts for ops admin console.
+ */
+export async function adminListWithdrawalRequests(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const statusParam = String(req.query.status || '').trim();
+    const partnerIdParam = String(req.query.partnerId || '').trim();
+    const searchParam = String(req.query.search || '').trim();
+
+    const filter: Record<string, unknown> = {};
+    if (statusParam && ['pending', 'approved', 'paid', 'rejected', 'cancelled'].includes(statusParam)) {
+      filter.status = statusParam;
+    }
+    if (partnerIdParam) {
+      filter.partnerId = partnerIdParam;
+    }
+    if (searchParam) {
+      const escaped = searchParam.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      filter.$or = [
+        { requestCode: regex },
+        { partnerId: regex },
+        { partnerName: regex },
+        { partnerPhone: regex },
+        { transactionRef: regex },
+      ];
+    }
+
+    const [items, statusAgg] = await Promise.all([
+      DeliveryWithdrawal.find(filter).sort({ createdAt: -1 }).limit(150).lean(),
+      DeliveryWithdrawal.aggregate<{ _id: string; count: number; total: number }>([
+        { $group: { _id: '$status', count: { $sum: 1 }, total: { $sum: '$amountPaise' } } },
+      ]),
     ]);
 
-    let todayEarningsPaise = 0;
-    let weekEarningsPaise = 0;
+    const summary = {
+      pendingCount: 0,
+      pendingPaise: 0,
+      approvedCount: 0,
+      approvedPaise: 0,
+      paidCount: 0,
+      paidPaise: 0,
+      rejectedCount: 0,
+    };
 
-    for (const trip of recentAssignments) {
-      const earning = (trip.payoutPaise || 0) + (trip.tipPaise || 0);
-      const deliveredDate = trip.deliveredAt || trip.updatedAt;
-      if (deliveredDate >= startOfToday) {
-        todayEarningsPaise += earning;
-      }
-      if (deliveredDate >= startOfWeek) {
-        weekEarningsPaise += earning;
+    for (const row of statusAgg || []) {
+      if (row._id === 'pending') {
+        summary.pendingCount = Number(row.count || 0);
+        summary.pendingPaise = Number(row.total || 0);
+      } else if (row._id === 'approved') {
+        summary.approvedCount = Number(row.count || 0);
+        summary.approvedPaise = Number(row.total || 0);
+      } else if (row._id === 'paid') {
+        summary.paidCount = Number(row.count || 0);
+        summary.paidPaise = Number(row.total || 0);
+      } else if (row._id === 'rejected') {
+        summary.rejectedCount = Number(row.count || 0);
       }
     }
 
     res.json({
       success: true,
       data: {
-        todayEarningsPaise,
-        weekEarningsPaise,
-        totalEarningsPaise: partner.totalEarningsPaise ?? 0,
-        cashInHandPaise: partner.cashInHandPaise ?? 0,
-        completedTrips: partner.totalDeliveries ?? recentAssignments.length,
-        activeTrips: activeCount,
-        rating: partner.rating ?? 5.0,
-        recentTrips: recentAssignments.slice(0, 20).map((t) => ({
-          id: String(t._id),
-          assignmentCode: t.assignmentCode,
-          orderNumber: t.orderNumber,
-          status: t.status,
-          payoutPaise: t.payoutPaise,
-          tipPaise: t.tipPaise,
-          codCollectedPaise: t.codCollectedPaise,
-          codSettled: t.codSettled,
-          dropCity: t.dropLocation?.city || '',
-          deliveredAt: t.deliveredAt?.toISOString(),
-          createdAt: t.createdAt.toISOString(),
-        })),
+        items: (items || []).map(serializeWithdrawal),
+        summary,
       },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * PATCH /api/v1/admin/delivery/withdrawals/:id
+ * Admin reviews, approves, records UTR payout, or rejects a rider withdrawal request.
+ */
+export async function adminProcessWithdrawalRequest(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const rawId = String(req.params.id || '').trim();
+    const filter = mongoose.Types.ObjectId.isValid(rawId)
+      ? { $or: [{ _id: new mongoose.Types.ObjectId(rawId) }, { requestCode: rawId }] }
+      : { requestCode: rawId };
+
+    const doc = await DeliveryWithdrawal.findOne(filter);
+    if (!doc) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Withdrawal request not found.' },
+      });
+      return;
+    }
+
+    const { action, transactionRef, adminNote } = (req.body || {}) as {
+      action?: 'approve' | 'mark_paid' | 'reject';
+      transactionRef?: string;
+      adminNote?: string;
+    };
+
+    if (!action || !['approve', 'mark_paid', 'reject'].includes(action)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_ACTION', message: 'action must be approve, mark_paid, or reject.' },
+      });
+      return;
+    }
+
+    const now = new Date();
+    const actorName = String(req.user?.email || 'Admin');
+    const actorId = String(req.user?.userId || 'admin');
+    const cleanNote = adminNote ? String(adminNote).trim().slice(0, 400) : undefined;
+    const cleanRef = transactionRef ? String(transactionRef).trim().slice(0, 120) : undefined;
+
+    if (action === 'approve') {
+      if (doc.status !== 'pending') {
+        res.status(409).json({
+          success: false,
+          error: { code: 'INVALID_STATUS', message: `Only pending requests can be approved (current: ${doc.status}).` },
+        });
+        return;
+      }
+      doc.status = 'approved';
+      doc.reviewedAt = now;
+      doc.reviewedBy = actorId;
+      doc.reviewedByName = actorName;
+      if (cleanNote) doc.adminNote = cleanNote;
+      doc.timeline.push({
+        status: 'approved',
+        note: cleanNote ? `Approved by ${actorName}: ${cleanNote}` : `Approved by ${actorName} — queued for payout transfer`,
+        changedBy: actorName,
+        timestamp: now.toISOString(),
+      });
+    } else if (action === 'mark_paid') {
+      if (!['pending', 'approved'].includes(doc.status)) {
+        res.status(409).json({
+          success: false,
+          error: { code: 'INVALID_STATUS', message: `Cannot mark request paid from '${doc.status}' status.` },
+        });
+        return;
+      }
+      if (!cleanRef || cleanRef.length < 3) {
+        res.status(422).json({
+          success: false,
+          error: {
+            code: 'TRANSACTION_REF_REQUIRED',
+            message: 'Enter a valid bank UTR / UPI transaction reference (min 3 characters).',
+          },
+        });
+        return;
+      }
+      doc.status = 'paid';
+      doc.reviewedAt = doc.reviewedAt || now;
+      doc.paidAt = now;
+      doc.reviewedBy = actorId;
+      doc.reviewedByName = actorName;
+      doc.transactionRef = cleanRef;
+      if (cleanNote) doc.adminNote = cleanNote;
+      doc.timeline.push({
+        status: 'paid',
+        note: `Marked Paid by ${actorName} • Ref: ${cleanRef}${cleanNote ? ` (${cleanNote})` : ''}`,
+        changedBy: actorName,
+        timestamp: now.toISOString(),
+      });
+    } else if (action === 'reject') {
+      if (!['pending', 'approved'].includes(doc.status)) {
+        res.status(409).json({
+          success: false,
+          error: { code: 'INVALID_STATUS', message: `Cannot reject request in '${doc.status}' status.` },
+        });
+        return;
+      }
+      if (!cleanNote || cleanNote.length < 3) {
+        res.status(422).json({
+          success: false,
+          error: {
+            code: 'REJECTION_REASON_REQUIRED',
+            message: 'Please provide a rejection reason (min 3 characters) for the rider.',
+          },
+        });
+        return;
+      }
+      doc.status = 'rejected';
+      doc.reviewedAt = now;
+      doc.reviewedBy = actorId;
+      doc.reviewedByName = actorName;
+      doc.adminNote = cleanNote;
+      doc.timeline.push({
+        status: 'rejected',
+        note: `Rejected by ${actorName}: ${cleanNote}`,
+        changedBy: actorName,
+        timestamp: now.toISOString(),
+      });
+    }
+
+    await doc.save();
+    res.json({
+      success: true,
+      data: serializeWithdrawal(doc),
+      message:
+        action === 'mark_paid'
+          ? `Payout ${doc.requestCode} marked as Paid (Ref: ${cleanRef}).`
+          : action === 'approve'
+            ? `Withdrawal request ${doc.requestCode} approved.`
+            : `Withdrawal request ${doc.requestCode} rejected.`,
     });
   } catch (err) {
     next(err);

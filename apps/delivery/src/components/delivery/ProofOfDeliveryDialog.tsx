@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
   Button,
   Checkbox,
+  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -53,7 +54,9 @@ export default function ProofOfDeliveryDialog({
   const [isResendingOtp, setIsResendingOtp] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  const [otpFocused, setOtpFocused] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const otpInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -205,21 +208,46 @@ export default function ProofOfDeliveryDialog({
       fullWidth
       maxWidth="sm"
       scroll="paper"
-      PaperProps={{ sx: { borderRadius: 3 } }}
+      PaperProps={{ sx: { borderRadius: 3, mx: 1.5, width: 'calc(100% - 24px)' } }}
     >
-      <DialogTitle sx={{ fontWeight: 800, fontSize: '1.02rem', py: 1.5 }}>
-        Complete Delivery — Verification
+      <DialogTitle sx={{ py: 1.5, px: 2.25 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap">
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontWeight: 800, fontSize: '1rem', color: '#0F172A', lineHeight: 1.2 }}>
+              Complete Delivery
+            </Typography>
+            <Typography variant="caption" className="tnum" sx={{ color: '#64748B', fontWeight: 600 }}>
+              #{assignment.orderNumber}
+            </Typography>
+          </Box>
+          <Chip
+            size="small"
+            className="tnum"
+            label={
+              assignment.isCod
+                ? `COD ₹${(assignment.codAmountPaise / 100).toLocaleString('en-IN')}`
+                : 'PREPAID'
+            }
+            sx={{
+              height: 24,
+              fontWeight: 800,
+              fontSize: '0.7rem',
+              bgcolor: assignment.isCod ? '#FEF3C7' : '#ECFDF5',
+              color: assignment.isCod ? '#B45309' : '#047857',
+            }}
+          />
+        </Stack>
       </DialogTitle>
       <Box
         component="form"
         onSubmit={handleSubmit}
         sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}
       >
-        <DialogContent dividers sx={{ py: 1.75 }}>
+        <DialogContent dividers sx={{ py: 1.75, px: 2.25 }}>
           <Stack spacing={1.75}>
-            {error && <Alert severity="error">{error}</Alert>}
+            {error && <Alert severity="error" sx={{ borderRadius: 2 }}>{error}</Alert>}
             {otpNotice && (
-              <Alert severity="success" onClose={() => setOtpNotice(null)}>
+              <Alert severity="success" onClose={() => setOtpNotice(null)} sx={{ borderRadius: 2 }}>
                 {otpNotice}
               </Alert>
             )}
@@ -234,7 +262,7 @@ export default function ProofOfDeliveryDialog({
                   borderRadius: 2,
                 }}
               >
-                <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
+                <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.35 }}>
                   <RupeeIcon fontSize="small" sx={{ color: '#B45309' }} />
                   <Typography variant="subtitle2" className="tnum" sx={{ color: '#92400E', fontWeight: 800 }}>
                     Collect Cash on Delivery: ₹
@@ -249,10 +277,11 @@ export default function ProofOfDeliveryDialog({
                       checked={codCollected}
                       onChange={(e) => setCodCollected(e.target.checked)}
                       color="warning"
+                      size="small"
                     />
                   }
                   label={
-                    <Typography variant="body2" sx={{ fontWeight: 700, color: '#78350F' }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700, color: '#78350F', fontSize: '0.82rem' }}>
                       I have collected the full cash amount
                     </Typography>
                   }
@@ -260,12 +289,30 @@ export default function ProofOfDeliveryDialog({
               </Paper>
             )}
 
-            <Box>
-              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 0.75 }}>
-                <Stack direction="row" alignItems="center" spacing={0.75}>
-                  <OtpIcon fontSize="small" color="primary" />
-                  <Typography variant="subtitle2" sx={{ color: '#0F172A', fontWeight: 800 }}>
-                    Customer 4-Digit OTP
+            <Paper
+              elevation={0}
+              sx={{
+                p: 1.5,
+                borderRadius: 2.5,
+                bgcolor: '#F8FAFC',
+                border: '1px solid #E2E8F0',
+              }}
+            >
+              <Stack
+                direction="row"
+                alignItems="center"
+                justifyContent="space-between"
+                spacing={1}
+                sx={{ mb: 1.15 }}
+              >
+                <Stack direction="row" alignItems="center" spacing={0.65} sx={{ minWidth: 0 }}>
+                  <OtpIcon sx={{ fontSize: 18, color: '#FF7900', flexShrink: 0 }} />
+                  <Typography
+                    variant="subtitle2"
+                    noWrap
+                    sx={{ color: '#0F172A', fontWeight: 800, fontSize: '0.85rem' }}
+                  >
+                    Customer Delivery OTP
                   </Typography>
                 </Stack>
                 <Button
@@ -276,52 +323,117 @@ export default function ProofOfDeliveryDialog({
                   onClick={handleRegenerateOtp}
                   startIcon={
                     isResendingOtp ? (
-                      <CircularProgress size={13} color="inherit" />
+                      <CircularProgress size={12} color="inherit" />
                     ) : (
-                      <RefreshIcon sx={{ fontSize: '15px !important' }} />
+                      <RefreshIcon sx={{ fontSize: '14px !important' }} />
                     )
                   }
                   sx={{
                     minHeight: 28,
-                    px: 1.1,
+                    px: 1,
                     py: 0.2,
                     fontSize: '0.72rem',
                     fontWeight: 700,
                     whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    borderRadius: 1.5,
                   }}
                 >
                   {isResendingOtp
-                    ? 'Sending OTP...'
+                    ? 'Sending...'
                     : resendCooldown > 0
-                      ? `Resend in ${resendCooldown}s`
+                      ? `Resend ${resendCooldown}s`
                       : 'Generate New OTP'}
                 </Button>
               </Stack>
 
-              <TextField
-                fullWidth
-                placeholder="Enter 4-digit customer OTP"
-                value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                inputProps={{
-                  inputMode: 'numeric',
-                  maxLength: 4,
-                  style: {
-                    fontSize: otp ? '1.35rem' : '0.95rem',
-                    letterSpacing: otp ? '0.4em' : 'normal',
-                    fontWeight: otp ? 800 : 500,
-                    textAlign: 'center',
-                  },
+              {/* 4-Slot Tactile OTP Pin Grid */}
+              <Box
+                onClick={() => otpInputRef.current?.focus()}
+                sx={{
+                  position: 'relative',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                  gap: 1.1,
+                  maxWidth: 268,
+                  mx: 'auto',
+                  cursor: 'text',
                 }}
-                autoFocus
-              />
-              <Typography variant="caption" sx={{ display: 'block', mt: 0.6, color: '#64748B', fontSize: '0.72rem' }}>
-                If OTP fails or customer didn&apos;t receive it, tap <strong>Generate New OTP</strong> to email &amp; WhatsApp a fresh code.
+              >
+                <input
+                  ref={otpInputRef}
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  aria-label="Customer 4-digit delivery OTP"
+                  maxLength={4}
+                  value={otp}
+                  onFocus={() => setOtpFocused(true)}
+                  onBlur={() => setOtpFocused(false)}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    width: '100%',
+                    height: '100%',
+                    opacity: 0,
+                    zIndex: 2,
+                    cursor: 'text',
+                  }}
+                />
+                {[0, 1, 2, 3].map((slotIdx) => {
+                  const digit = otp[slotIdx] || '';
+                  const isCurrentSlot =
+                    otpFocused && (otp.length === slotIdx || (otp.length === 4 && slotIdx === 3));
+                  const isComplete = otp.length === 4;
+                  return (
+                    <Box
+                      key={slotIdx}
+                      className="tnum"
+                      sx={{
+                        height: 52,
+                        borderRadius: 2,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '1.45rem',
+                        fontWeight: 800,
+                        color: digit ? '#0F172A' : '#CBD5E1',
+                        bgcolor: isCurrentSlot ? '#FFF7ED' : '#FFFFFF',
+                        border: isCurrentSlot
+                          ? '2px solid #FF7900'
+                          : isComplete
+                            ? '1.5px solid #059669'
+                            : digit
+                              ? '1.5px solid #0F172A'
+                              : '1.5px solid #CBD5E1',
+                        transition: 'border-color 0.12s ease, background-color 0.12s ease',
+                      }}
+                    >
+                      {digit || (isCurrentSlot ? '' : '•')}
+                    </Box>
+                  );
+                })}
+              </Box>
+
+              <Typography
+                variant="caption"
+                sx={{
+                  display: 'block',
+                  mt: 1,
+                  textAlign: 'center',
+                  color: '#64748B',
+                  fontSize: '0.71rem',
+                  lineHeight: 1.35,
+                }}
+              >
+                Ask customer for their 4-digit code. Not received? Tap <strong>Generate New OTP</strong> to email &amp; WhatsApp a fresh code.
               </Typography>
-            </Box>
+            </Paper>
 
             <TextField
               fullWidth
+              size="small"
               label="Received By (Customer / Recipient Name)"
               placeholder="Enter recipient name"
               value={recipientName}
@@ -336,8 +448,9 @@ export default function ProofOfDeliveryDialog({
                 component="label"
                 variant="outlined"
                 fullWidth
+                size="small"
                 disabled={isUploadingPhoto}
-                startIcon={isUploadingPhoto ? <CircularProgress size={18} /> : <CameraIcon />}
+                startIcon={isUploadingPhoto ? <CircularProgress size={16} /> : <CameraIcon />}
               >
                 {isUploadingPhoto ? 'Uploading Photo...' : photoUrl ? 'Retake / Replace Photo' : 'Capture / Upload Photo'}
                 <input
@@ -349,11 +462,11 @@ export default function ProofOfDeliveryDialog({
                 />
               </Button>
               {photoUrl && (
-                <Box sx={{ mt: 1.25, borderRadius: 2, overflow: 'hidden', border: '1px solid #E2E8F0', maxHeight: 150 }}>
+                <Box sx={{ mt: 1, borderRadius: 2, overflow: 'hidden', border: '1px solid #E2E8F0', maxHeight: 132 }}>
                   <img
                     src={photoUrl}
                     alt="POD Preview"
-                    style={{ width: '100%', maxHeight: 150, objectFit: 'cover', display: 'block' }}
+                    style={{ width: '100%', maxHeight: 132, objectFit: 'cover', display: 'block' }}
                   />
                 </Box>
               )}
@@ -363,6 +476,7 @@ export default function ProofOfDeliveryDialog({
 
             <TextField
               fullWidth
+              size="small"
               multiline
               rows={2}
               label="Handover Notes (Optional)"
@@ -372,8 +486,8 @@ export default function ProofOfDeliveryDialog({
             />
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ px: 2.5, py: 1.5, bgcolor: '#FFFFFF' }}>
-          <Button onClick={onClose} disabled={isSubmitting} color="inherit">
+        <DialogActions sx={{ px: 2.25, py: 1.5, bgcolor: '#FFFFFF', gap: 1 }}>
+          <Button onClick={onClose} disabled={isSubmitting} color="inherit" sx={{ fontWeight: 700 }}>
             Cancel
           </Button>
           <Button
@@ -382,6 +496,7 @@ export default function ProofOfDeliveryDialog({
             color="success"
             disabled={isSubmitting || isUploadingPhoto}
             startIcon={isSubmitting ? <CircularProgress size={18} color="inherit" /> : <CheckCircleIcon />}
+            sx={{ flex: 1, fontWeight: 800 }}
           >
             {isSubmitting ? 'Verifying...' : 'Confirm Delivery'}
           </Button>

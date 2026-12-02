@@ -11,6 +11,11 @@ import {
   completeDeliveryWithPod,
   resendDeliveryOtp,
   getMyEarnings,
+  listMyWithdrawals,
+  createWithdrawalRequest,
+  cancelMyWithdrawalRequest,
+  adminListWithdrawalRequests,
+  adminProcessWithdrawalRequest,
   adminAssignDeliveryPartner,
   adminTrackOrderDelivery,
   adminCancelOrderDelivery,
@@ -37,16 +42,22 @@ router.post('/delivery/assignments/:id/location', requireAuth, updateAssignmentL
 router.post('/delivery/assignments/:id/complete', requireAuth, completeDeliveryWithPod);
 router.post('/delivery/assignments/:id/resend-otp', requireAuth, resendDeliveryOtp);
 router.get('/delivery/earnings', requireAuth, getMyEarnings);
+router.get('/delivery/earnings/withdrawals', requireAuth, listMyWithdrawals);
+router.post('/delivery/earnings/withdraw', requireAuth, createWithdrawalRequest);
+router.post('/delivery/earnings/withdrawals/:id/cancel', requireAuth, cancelMyWithdrawalRequest);
 
 // Customer tracking
 router.get('/orders/:id/delivery', requireAuth, getCustomerOrderDelivery);
 
 // Admin dispatch & live delivery monitoring
 const adminOrderRoles = requireRole('order_manager', 'admin', 'super_admin');
+const adminWithdrawalRoles = requireRole('finance_manager', 'order_manager', 'admin', 'super_admin');
 router.post('/admin/orders/:id/delivery/assign', requireAuth, adminOrderRoles, adminAssignDeliveryPartner);
 router.get('/admin/orders/:id/delivery/track', requireAuth, adminOrderRoles, adminTrackOrderDelivery);
 router.post('/admin/orders/:id/delivery/cancel', requireAuth, adminOrderRoles, adminCancelOrderDelivery);
 router.get('/admin/delivery/assignments', requireAuth, adminOrderRoles, adminListDeliveryAssignments);
+router.get('/admin/delivery/withdrawals', requireAuth, adminWithdrawalRoles, adminListWithdrawalRequests);
+router.patch('/admin/delivery/withdrawals/:id', requireAuth, adminWithdrawalRoles, adminProcessWithdrawalRequest);
 router.get('/admin/delivery/rider-test/context', requireAuth, adminOrderRoles, getAdminRiderTestContext);
 router.post('/admin/delivery/rider-test/assign', requireAuth, adminOrderRoles, adminCreateAndAssignTestOrder);
 

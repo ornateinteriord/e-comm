@@ -2,7 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
 
 const mockAssignmentFindOne = vi.fn();
+const mockAssignmentFind = vi.fn();
+const mockAssignmentAggregate = vi.fn();
+const mockAssignmentCountDocuments = vi.fn();
 const mockAssignmentExists = vi.fn();
+const mockWithdrawalFind = vi.fn();
+const mockWithdrawalFindOne = vi.fn();
+const mockWithdrawalAggregate = vi.fn();
+const mockWithdrawalSave = vi.fn();
 const mockOrderFindOne = vi.fn();
 const mockPartnerFindOne = vi.fn();
 const mockPartnerUpdateOne = vi.fn();
@@ -37,8 +44,32 @@ vi.mock('../src/models/delivery-assignment.model.js', async (importOriginal) => 
     ...actual,
     DeliveryAssignment: {
       findOne: (...args: unknown[]) => mockAssignmentFindOne(...args),
+      find: (...args: unknown[]) => mockAssignmentFind(...args),
+      aggregate: (...args: unknown[]) => mockAssignmentAggregate(...args),
+      countDocuments: (...args: unknown[]) => mockAssignmentCountDocuments(...args),
       exists: (...args: unknown[]) => mockAssignmentExists(...args),
     },
+  };
+});
+
+vi.mock('../src/models/delivery-withdrawal.model.js', () => {
+  class MockDeliveryWithdrawal {
+    _id = '507f1f77bcf86cd799439888';
+    createdAt = new Date();
+    updatedAt = new Date();
+    requestedAt = new Date();
+    timeline: unknown[] = [];
+    [key: string]: unknown;
+    constructor(data: Record<string, unknown>) {
+      Object.assign(this, data);
+    }
+    save = (...args: unknown[]) => mockWithdrawalSave(...args).then(() => this);
+    static find = (...args: unknown[]) => mockWithdrawalFind(...args);
+    static findOne = (...args: unknown[]) => mockWithdrawalFindOne(...args);
+    static aggregate = (...args: unknown[]) => mockWithdrawalAggregate(...args);
+  }
+  return {
+    DeliveryWithdrawal: MockDeliveryWithdrawal,
   };
 });
 
@@ -59,8 +90,12 @@ vi.mock('../src/utils/notification.client.js', () => ({
 }));
 
 import {
+  adminProcessWithdrawalRequest,
+  cancelMyWithdrawalRequest,
   claimAvailableOrder,
   completeDeliveryWithPod,
+  createWithdrawalRequest,
+  getMyEarnings,
   resendDeliveryOtp,
   updateDeliveryProgress,
 } from '../src/controllers/delivery.controller.js';
@@ -85,6 +120,16 @@ function makeQueryResult<T>(value: T) {
   };
 }
 
+function makeFindChain<T>(rows: T[]) {
+  const chain = {
+    select: () => chain,
+    sort: () => chain,
+    limit: () => chain,
+    lean: async () => rows,
+  };
+  return chain;
+}
+
 const activePartner = {
   _id: '507f1f77bcf86cd799439011',
   partnerId: 'DLV00001',
@@ -106,6 +151,12 @@ describe('Delivery Controller: Double-Claim Guard & Fast Undelivered Transition'
     mockPartnerUpdateOne.mockResolvedValue({ acknowledged: true });
     mockGeocodeStopLocation.mockResolvedValue({ lat: 12.97, lng: 77.59 });
     mockTriggerDeliveryOtp.mockResolvedValue({ delivered: true, emailSent: true, whatsappSent: true });
+    mockAssignmentFind.mockReturnValue(makeFindChain([]));
+    mockAssignmentAggregate.mockResolvedValue([]);
+    mockAssignmentCountDocuments.mockResolvedValue(0);
+    mockWithdrawalFind.mockReturnValue(makeFindChain([]));
+    mockWithdrawalAggregate.mockResolvedValue([]);
+    mockWithdrawalSave.mockResolvedValue(undefined);
   });
 
   it('rejects claimAvailableOrder with 409 ACTIVE_TRIP_IN_PROGRESS if partner already has an active delivery', async () => {
@@ -375,5 +426,169 @@ describe('Delivery Controller: Double-Claim Guard & Fast Undelivered Transition'
     expect(baseAssignment.status).toBe('delivered');
     expect(baseAssignment.otpVerified).toBe(true);
     expect(okRes.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+  });
+
+  it('getMyEarnings computes today/lifetime payouts accurately and signals missing bank details', async () => {
+    const now = new Date();
+    mockAssignmentFind.mockReturnValue(
+      makeFindChain([
+        {
+          _id: 'trip1',
+          assignmentCode: 'DLV-ASG-2821',
+          orderNumber: 'ORD-844812-2821',
+          status: 'delivered',
+          payoutPaise: 12440,
+          tipPaise: 0,
+          codCollectedPaise: 0,
+          codSettled: true,
+          dropLocation: { city: 'Bengaluru' },
+          deliveredAt: now,
+          createdAt: now,
+        },
+      ]),
+    );
+    mockAssignmentAggregate.mockResolvedValue([{ _id: null, count: 1, totalEarned: 12440 }]);
+    mockWithdrawalAggregate.mockResolvedValue([]);
+
+    const req = {
+      user: { userId: activePartner._id, role: 'delivery_partner', deliveryPartnerId: 'DLV00001' },
+    } as unknown as Request;
+    const { res, json } = createMockRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await getMyEarnings(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: true,
+        data: expect.objectContaining({
+          todayEarningsPaise: 12440,
+          totalEarningsPaise: 12440,
+          availableBalancePaise: 12440,
+          completedTrips: 1,
+          hasBankDetails: false,
+          recentTrips: [
+            expect.objectContaining({
+              orderNumber: 'ORD-844812-2821',
+              payoutPaise: 12440,
+            }),
+          ],
+        }),
+      }),
+    );
+  });
+
+  it('createWithdrawalRequest blocks missing bank details with 422 BANK_DETAILS_REQUIRED and succeeds once added', async () => {
+    const next = vi.fn() as unknown as NextFunction;
+    const reqNoBank = {
+      user: { userId: activePartner._id, role: 'delivery_partner', deliveryPartnerId: 'DLV00001' },
+      body: { amountPaise: 5000 },
+    } as unknown as Request;
+    const resNoBank = createMockRes();
+    await createWithdrawalRequest(reqNoBank, resNoBank.res, next);
+
+    expect(resNoBank.status).toHaveBeenCalledWith(422);
+    expect(resNoBank.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: false,
+        error: expect.objectContaining({ code: 'BANK_DETAILS_REQUIRED' }),
+      }),
+    );
+
+    mockPartnerFindOne.mockResolvedValue({
+      ...activePartner,
+      totalEarningsPaise: 12440,
+      bankDetails: {
+        accountHolderName: 'Ramesh Kumar',
+        accountNumber: '123456789012',
+        ifscCode: 'HDFC0001234',
+      },
+    });
+    mockAssignmentAggregate.mockResolvedValue([{ _id: null, count: 1, totalEarned: 12440 }]);
+
+    const reqWithBank = {
+      user: { userId: activePartner._id, role: 'delivery_partner', deliveryPartnerId: 'DLV00001' },
+      body: { amountPaise: 10000, payoutMethod: 'bank_transfer' },
+    } as unknown as Request;
+    const resWithBank = createMockRes();
+    await createWithdrawalRequest(reqWithBank, resWithBank.res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(mockWithdrawalSave).toHaveBeenCalledTimes(1);
+    expect(resWithBank.status).toHaveBeenCalledWith(201);
+    expect(resWithBank.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: true,
+        data: expect.objectContaining({
+          withdrawal: expect.objectContaining({
+            amountPaise: 10000,
+            payoutMethod: 'bank_transfer',
+            status: 'pending',
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('cancelMyWithdrawalRequest & adminProcessWithdrawalRequest enforce state and UTR rules', async () => {
+    const wdDoc = {
+      _id: '507f1f77bcf86cd799439777',
+      requestCode: 'WD-100200-345',
+      partnerId: 'DLV00001',
+      partnerName: 'Ramesh',
+      amountPaise: 10000,
+      payoutMethod: 'bank_transfer',
+      bankDetailsSnapshot: { accountHolderName: 'Ramesh', accountNumber: '1234', ifscCode: 'HDFC0001' },
+      status: 'pending',
+      requestedAt: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      timeline: [] as unknown[],
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+    mockWithdrawalFindOne.mockResolvedValue(wdDoc);
+
+    // Admin cannot mark_paid without UTR
+    const adminNoRefReq = {
+      user: { userId: 'admin1', role: 'admin', name: 'Ops Admin' },
+      params: { id: wdDoc._id },
+      body: { action: 'mark_paid', transactionRef: '' },
+    } as unknown as Request;
+    const adminNoRefRes = createMockRes();
+    await adminProcessWithdrawalRequest(adminNoRefReq, adminNoRefRes.res, vi.fn() as unknown as NextFunction);
+    expect(adminNoRefRes.status).toHaveBeenCalledWith(422);
+    expect(adminNoRefRes.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error: expect.objectContaining({ code: 'TRANSACTION_REF_REQUIRED' }),
+      }),
+    );
+
+    // Rider cancels while still pending
+    const cancelReq = {
+      user: { userId: activePartner._id, role: 'delivery_partner', deliveryPartnerId: 'DLV00001' },
+      params: { id: wdDoc._id },
+    } as unknown as Request;
+    const cancelRes = createMockRes();
+    await cancelMyWithdrawalRequest(cancelReq, cancelRes.res, vi.fn() as unknown as NextFunction);
+    expect(wdDoc.status).toBe('cancelled');
+    expect(cancelRes.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+
+    // Admin marks a pending request as paid with UTR
+    wdDoc.status = 'pending';
+    const adminPayReq = {
+      user: { userId: 'admin1', role: 'admin', name: 'Ops Admin' },
+      params: { id: wdDoc._id },
+      body: { action: 'mark_paid', transactionRef: 'UTR9988776655' },
+    } as unknown as Request;
+    const adminPayRes = createMockRes();
+    await adminProcessWithdrawalRequest(adminPayReq, adminPayRes.res, vi.fn() as unknown as NextFunction);
+    expect(wdDoc.status).toBe('paid');
+    expect(adminPayRes.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: true,
+        data: expect.objectContaining({ status: 'paid', transactionRef: 'UTR9988776655' }),
+      }),
+    );
   });
 });
