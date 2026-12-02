@@ -107,7 +107,31 @@ async function requireActiveDeliveryPartner(
 
   const partner = (await authDb
     .collection('delivery_partners')
-    .findOne(queries.length > 0 ? { $or: queries } : { partnerId: req.user.userId })) as PartnerDoc | null;
+    .findOne(
+      queries.length > 0 ? { $or: queries } : { partnerId: req.user.userId },
+      {
+        projection: {
+          _id: 1,
+          partnerId: 1,
+          name: 1,
+          mobileNumber: 1,
+          vehicleType: 1,
+          vehicleNumber: 1,
+          city: 1,
+          pincode: 1,
+          servicePincodes: 1,
+          status: 1,
+          isActive: 1,
+          kycStatus: 1,
+          availabilityStatus: 1,
+          rating: 1,
+          totalDeliveries: 1,
+          totalEarningsPaise: 1,
+          cashInHandPaise: 1,
+          currentLocation: 1,
+        },
+      },
+    )) as PartnerDoc | null;
 
   if (!partner) {
     res.status(404).json({
@@ -171,27 +195,84 @@ function ensurePartnerReadyForDispatch(partner: PartnerDoc, res: Response): bool
   return true;
 }
 
-async function resolvePickupLocationForOrder(
-  order: IOrder,
-  options: { geocode?: boolean } = {},
-): Promise<DeliveryStopLocation> {
-  const firstSellerId =
-    order.items.find((it) => it.sellerId || it.storeId)?.sellerId ||
-    order.items[0]?.storeId;
+type OrderStopSource = Pick<IOrder, 'items' | 'shippingAddress' | 'customerName'>;
 
-  let sellerDoc: Record<string, any> | null = null;
-  if (firstSellerId) {
+function extractSellerIdFromOrder(order: OrderStopSource): string | undefined {
+  return (
+    order.items?.find((it) => it.sellerId || it.storeId)?.sellerId ||
+    order.items?.[0]?.storeId
+  );
+}
+
+const STORE_PICKUP_PROJECTION = {
+  sellerId: 1,
+  storeId: 1,
+  name: 1,
+  ownerName: 1,
+  mobileNumber: 1,
+  address: 1,
+  location: 1,
+};
+
+async function fetchSellerDocsMap(sellerIds: string[]): Promise<Map<string, Record<string, any>>> {
+  const map = new Map<string, Record<string, any>>();
+  const uniqueIds = Array.from(new Set(sellerIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return map;
+
+  try {
+    const authDb = getAuthDb();
+    const objectIds = uniqueIds
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+
+    const docs = await authDb
+      .collection('stores')
+      .find(
+        {
+          $or: [
+            { sellerId: { $in: uniqueIds } },
+            { storeId: { $in: uniqueIds } },
+            ...(objectIds.length > 0 ? [{ _id: { $in: objectIds } }] : []),
+          ],
+        },
+        { projection: STORE_PICKUP_PROJECTION },
+      )
+      .toArray();
+
+    for (const doc of docs) {
+      if (doc.sellerId) map.set(String(doc.sellerId), doc);
+      if (doc.storeId) map.set(String(doc.storeId), doc);
+      if (doc._id) map.set(String(doc._id), doc);
+    }
+  } catch (err) {
+    log.warn({ err, count: uniqueIds.length }, 'Could not batch-resolve seller pickup locations');
+  }
+
+  return map;
+}
+
+async function resolvePickupLocationForOrder(
+  order: OrderStopSource,
+  options: { geocode?: boolean; geocodeTimeoutMs?: number; prefetchedSeller?: Record<string, any> | null } = {},
+): Promise<DeliveryStopLocation> {
+  const firstSellerId = extractSellerIdFromOrder(order);
+
+  let sellerDoc: Record<string, any> | null = options.prefetchedSeller ?? null;
+  if (!sellerDoc && options.prefetchedSeller === undefined && firstSellerId) {
     try {
       const authDb = getAuthDb();
-      sellerDoc = await authDb.collection('stores').findOne({
-        $or: [
-          { sellerId: firstSellerId },
-          { storeId: firstSellerId },
-          ...(mongoose.Types.ObjectId.isValid(firstSellerId)
-            ? [{ _id: new mongoose.Types.ObjectId(firstSellerId) }]
-            : []),
-        ],
-      });
+      sellerDoc = await authDb.collection('stores').findOne(
+        {
+          $or: [
+            { sellerId: firstSellerId },
+            { storeId: firstSellerId },
+            ...(mongoose.Types.ObjectId.isValid(firstSellerId)
+              ? [{ _id: new mongoose.Types.ObjectId(firstSellerId) }]
+              : []),
+          ],
+        },
+        { projection: STORE_PICKUP_PROJECTION },
+      );
     } catch (err) {
       log.warn({ err, firstSellerId }, 'Could not resolve seller pickup location');
     }
@@ -210,7 +291,7 @@ async function resolvePickupLocationForOrder(
   };
 
   if (options.geocode && (typeof stop.lat !== 'number' || typeof stop.lng !== 'number')) {
-    const resolved = await geocodeStopLocation(stop);
+    const resolved = await geocodeStopLocation(stop, { timeoutMs: options.geocodeTimeoutMs ?? 700, maxQueries: 2 });
     if (resolved) {
       stop.lat = resolved.lat;
       stop.lng = resolved.lng;
@@ -221,8 +302,8 @@ async function resolvePickupLocationForOrder(
 }
 
 async function buildDropLocationForOrder(
-  order: IOrder,
-  options: { geocode?: boolean } = {},
+  order: OrderStopSource,
+  options: { geocode?: boolean; geocodeTimeoutMs?: number } = {},
 ): Promise<DeliveryStopLocation> {
   const shipping = order.shippingAddress as unknown as Record<string, unknown> | undefined;
   const stop: DeliveryStopLocation = {
@@ -238,7 +319,7 @@ async function buildDropLocationForOrder(
   };
 
   if (options.geocode && (typeof stop.lat !== 'number' || typeof stop.lng !== 'number')) {
-    const resolved = await geocodeStopLocation(stop);
+    const resolved = await geocodeStopLocation(stop, { timeoutMs: options.geocodeTimeoutMs ?? 700, maxQueries: 2 });
     if (resolved) {
       stop.lat = resolved.lat;
       stop.lng = resolved.lng;
@@ -248,25 +329,39 @@ async function buildDropLocationForOrder(
   return stop;
 }
 
-async function ensureAssignmentStopCoords(assignment: IDeliveryAssignment): Promise<void> {
+async function ensureAssignmentStopCoords(
+  assignment: IDeliveryAssignment,
+  target: 'pickup' | 'drop' | 'both' = 'both',
+  persist = true,
+): Promise<void> {
+  const needPickup =
+    (target === 'pickup' || target === 'both') &&
+    (typeof assignment.pickupLocation?.lat !== 'number' ||
+      typeof assignment.pickupLocation?.lng !== 'number');
+  const needDrop =
+    (target === 'drop' || target === 'both') &&
+    (typeof assignment.dropLocation?.lat !== 'number' ||
+      typeof assignment.dropLocation?.lng !== 'number');
+
+  if (!needPickup && !needDrop) return;
+
+  const [pCoords, dCoords] = await Promise.all([
+    needPickup ? geocodeStopLocation(assignment.pickupLocation || {}, { timeoutMs: 900, maxQueries: 2 }) : Promise.resolve(null),
+    needDrop ? geocodeStopLocation(assignment.dropLocation || {}, { timeoutMs: 900, maxQueries: 2 }) : Promise.resolve(null),
+  ]);
+
   let modified = false;
-  if (typeof assignment.pickupLocation?.lat !== 'number' || typeof assignment.pickupLocation?.lng !== 'number') {
-    const pCoords = await geocodeStopLocation(assignment.pickupLocation || {});
-    if (pCoords) {
-      assignment.pickupLocation.lat = pCoords.lat;
-      assignment.pickupLocation.lng = pCoords.lng;
-      modified = true;
-    }
+  if (pCoords) {
+    assignment.pickupLocation.lat = pCoords.lat;
+    assignment.pickupLocation.lng = pCoords.lng;
+    modified = true;
   }
-  if (typeof assignment.dropLocation?.lat !== 'number' || typeof assignment.dropLocation?.lng !== 'number') {
-    const dCoords = await geocodeStopLocation(assignment.dropLocation || {});
-    if (dCoords) {
-      assignment.dropLocation.lat = dCoords.lat;
-      assignment.dropLocation.lng = dCoords.lng;
-      modified = true;
-    }
+  if (dCoords) {
+    assignment.dropLocation.lat = dCoords.lat;
+    assignment.dropLocation.lng = dCoords.lng;
+    modified = true;
   }
-  if (modified) {
+  if (modified && persist) {
     await assignment.save();
   }
 }
@@ -340,6 +435,26 @@ async function updatePartnerStats(
   }
 }
 
+async function syncPartnerAvailabilityAfterTaskEnd(
+  partnerId: string,
+  partnerMongoId: string,
+  incFields?: Record<string, number>,
+): Promise<void> {
+  try {
+    const remainingActive = await DeliveryAssignment.exists({
+      partnerId,
+      status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+    });
+    await updatePartnerStats(
+      partnerMongoId,
+      { availabilityStatus: remainingActive ? 'on_delivery' : 'online' },
+      incFields,
+    );
+  } catch (err) {
+    log.warn({ err, partnerId }, 'Failed to sync partner availability after task completion');
+  }
+}
+
 async function createAssignmentForOrder(params: {
   order: IOrder;
   partner: PartnerDoc;
@@ -349,10 +464,34 @@ async function createAssignmentForOrder(params: {
   const { order, partner, mode, actorLabel } = params;
   const orderIdStr = String(order._id);
 
-  const existingActive = await DeliveryAssignment.findOne({
-    orderId: orderIdStr,
-    status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
-  });
+  const [existingActive, existingPartnerActive, pickupLocation, dropLocation] = await Promise.all([
+    DeliveryAssignment.findOne({
+      orderId: orderIdStr,
+      status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+    })
+      .select('assignmentCode')
+      .lean(),
+    mode === 'self_claimed'
+      ? DeliveryAssignment.findOne({
+          partnerId: partner.partnerId,
+          status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+        })
+          .select('assignmentCode orderNumber')
+          .lean()
+      : Promise.resolve(null),
+    resolvePickupLocationForOrder(order, { geocode: true, geocodeTimeoutMs: 700 }),
+    buildDropLocationForOrder(order, { geocode: true, geocodeTimeoutMs: 700 }),
+  ]);
+
+  if (existingPartnerActive) {
+    const err = new Error(
+      `Finish active delivery #${existingPartnerActive.orderNumber} before claiming another order.`,
+    ) as Error & { statusCode?: number; code?: string };
+    err.statusCode = 409;
+    err.code = 'ACTIVE_TRIP_IN_PROGRESS';
+    throw err;
+  }
+
   if (existingActive) {
     const err = new Error(
       `Order ${order.orderNumber} already has an active delivery assignment (${existingActive.assignmentCode}).`,
@@ -361,9 +500,6 @@ async function createAssignmentForOrder(params: {
     err.code = 'ALREADY_ASSIGNED';
     throw err;
   }
-
-  const pickupLocation = await resolvePickupLocationForOrder(order, { geocode: true });
-  const dropLocation = await buildDropLocationForOrder(order, { geocode: true });
   const distanceKm = calculateHaversineKm(
     partner.currentLocation?.lat,
     partner.currentLocation?.lng,
@@ -442,11 +578,12 @@ async function createAssignmentForOrder(params: {
         : `Assigned to E-Shopy Delivery Partner ${partner.name} (${partner.partnerId}).`,
   });
 
-  await order.save();
-
-  if (mode === 'self_claimed') {
-    await updatePartnerStats(String(partner._id), { availabilityStatus: 'on_delivery' });
-  }
+  await Promise.all([
+    order.save(),
+    mode === 'self_claimed'
+      ? updatePartnerStats(String(partner._id), { availabilityStatus: 'on_delivery' })
+      : Promise.resolve(),
+  ]);
 
   return assignment;
 }
@@ -470,7 +607,9 @@ export async function getAvailableOrdersForDelivery(
 
     const activeAssignments = await DeliveryAssignment.find({
       status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
-    }).select('orderId');
+    })
+      .select('orderId')
+      .lean();
 
     const busyOrderIds = activeAssignments
       .map((a) => a.orderId)
@@ -483,13 +622,24 @@ export async function getAvailableOrdersForDelivery(
       fulfilmentStatus: { $in: ['confirmed', 'processing', 'packed'] },
       'shadowfaxDetails.awbNumber': { $exists: false },
     })
+      .select('orderNumber createdAt fulfilmentStatus paymentStatus paymentMethod pricing shippingAddress items customerName')
       .sort({ createdAt: -1 })
-      .limit(40);
+      .limit(40)
+      .lean();
+
+    const sellerIds = candidateOrders
+      .map((order) => extractSellerIdFromOrder(order as OrderStopSource))
+      .filter((id): id is string => Boolean(id));
+    const sellerMap = await fetchSellerDocsMap(sellerIds);
 
     const items = await Promise.all(
       candidateOrders.map(async (order) => {
-        const pickupLocation = await resolvePickupLocationForOrder(order);
-        const dropLocation = await buildDropLocationForOrder(order);
+        const primarySellerId = extractSellerIdFromOrder(order as OrderStopSource);
+        const prefetchedSeller = primarySellerId ? sellerMap.get(primarySellerId) ?? null : null;
+        const pickupLocation = await resolvePickupLocationForOrder(order as OrderStopSource, {
+          prefetchedSeller,
+        });
+        const dropLocation = await buildDropLocationForOrder(order as OrderStopSource);
         const distanceKm = calculateHaversineKm(
           partner.currentLocation?.lat,
           partner.currentLocation?.lng,
@@ -502,7 +652,10 @@ export async function getAvailableOrdersForDelivery(
         return {
           id: String(order._id),
           orderNumber: order.orderNumber,
-          createdAt: order.createdAt.toISOString(),
+          createdAt:
+            order.createdAt instanceof Date
+              ? order.createdAt.toISOString()
+              : String(order.createdAt || ''),
           fulfilmentStatus: order.fulfilmentStatus,
           paymentStatus: order.paymentStatus,
           paymentMethod: order.paymentMethod,
@@ -559,7 +712,27 @@ export async function claimAvailableOrder(
     if (!partner) return;
     if (!ensurePartnerReadyForDispatch(partner, res)) return;
 
-    const order = await Order.findOne(getOrderQuery(req.params.orderId));
+    const [activePartnerTrip, order] = await Promise.all([
+      DeliveryAssignment.findOne({
+        partnerId: partner.partnerId,
+        status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+      })
+        .select('orderNumber assignmentCode status')
+        .lean(),
+      Order.findOne(getOrderQuery(req.params.orderId)),
+    ]);
+
+    if (activePartnerTrip) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'ACTIVE_TRIP_IN_PROGRESS',
+          message: `Complete your active delivery #${activePartnerTrip.orderNumber} before claiming another order.`,
+        },
+      });
+      return;
+    }
+
     if (!order) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found.' } });
       return;
@@ -604,9 +777,16 @@ export async function claimAvailableOrder(
   } catch (err: unknown) {
     const statusErr = err as { statusCode?: number; code?: number | string; message?: string };
     if (statusErr?.statusCode === 409 || statusErr?.code === 11000) {
+      const errCode = statusErr?.code === 'ACTIVE_TRIP_IN_PROGRESS' ? 'ACTIVE_TRIP_IN_PROGRESS' : 'ALREADY_ASSIGNED';
       res.status(409).json({
         success: false,
-        error: { code: 'ALREADY_ASSIGNED', message: 'This order was just claimed by another partner.' },
+        error: {
+          code: errCode,
+          message:
+            errCode === 'ACTIVE_TRIP_IN_PROGRESS'
+              ? statusErr.message || 'Complete your current active trip before claiming another order.'
+              : 'This order was just claimed by another partner.',
+        },
       });
       return;
     }
@@ -635,7 +815,7 @@ export async function listMyAssignments(
           : { $in: [...ACTIVE_DELIVERY_STATUSES] },
     };
 
-    const assignments = await DeliveryAssignment.find(filter).sort({ updatedAt: -1 }).limit(50);
+    const assignments = await DeliveryAssignment.find(filter).sort({ updatedAt: -1 }).limit(50).lean();
     res.json({
       success: true,
       data: {
@@ -662,14 +842,13 @@ export async function getMyAssignmentById(
     const assignment = await DeliveryAssignment.findOne({
       ...getAssignmentQuery(req.params.id),
       partnerId: partner.partnerId,
-    });
+    }).lean();
 
     if (!assignment) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Assignment not found.' } });
       return;
     }
 
-    await ensureAssignmentStopCoords(assignment);
     res.json({ success: true, data: sanitizeAssignmentForPartner(assignment) });
   } catch (err) {
     next(err);
@@ -699,6 +878,25 @@ export async function acceptAssignedDelivery(
       return;
     }
 
+    const otherActiveTrip = await DeliveryAssignment.findOne({
+      _id: { $ne: assignment._id },
+      partnerId: partner.partnerId,
+      status: { $in: ['accepted', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_customer'] },
+    })
+      .select('orderNumber')
+      .lean();
+
+    if (otherActiveTrip) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'ACTIVE_TRIP_IN_PROGRESS',
+          message: `Complete your active delivery #${otherActiveTrip.orderNumber} before accepting another task.`,
+        },
+      });
+      return;
+    }
+
     if (!canTransitionDelivery(assignment.status, 'accepted')) {
       res.status(409).json({
         success: false,
@@ -719,15 +917,21 @@ export async function acceptAssignedDelivery(
       changedBy: partner.partnerId,
       timestamp: now.toISOString(),
     });
-    await assignment.save();
 
-    const order = await Order.findOne(getOrderQuery(assignment.orderId));
-    if (order) {
-      syncOrderDeliveryDetails(order, assignment);
-      await order.save();
-    }
+    const [, order] = await Promise.all([
+      assignment.save(),
+      Order.findOne(getOrderQuery(assignment.orderId)),
+    ]);
 
-    await updatePartnerStats(String(partner._id), { availabilityStatus: 'on_delivery' });
+    await Promise.all([
+      order
+        ? (() => {
+            syncOrderDeliveryDetails(order, assignment);
+            return order.save();
+          })()
+        : Promise.resolve(),
+      updatePartnerStats(String(partner._id), { availabilityStatus: 'on_delivery' }),
+    ]);
 
     res.json({
       success: true,
@@ -855,7 +1059,21 @@ export async function updateDeliveryProgress(
       return;
     }
 
-    await ensureAssignmentStopCoords(assignment);
+    if (status === 'failed' && !String(reason || note || '').trim()) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'REASON_REQUIRED', message: 'A reason is required when marking delivery failed.' },
+      });
+      return;
+    }
+
+    // Only geocode the single relevant stop when geofence validation requires coordinates.
+    // Transitions like 'failed', 'cancelled', 'accepted', 'in_transit' must never stall on external geocoding.
+    if (status === 'arrived_pickup' || status === 'picked_up') {
+      await ensureAssignmentStopCoords(assignment, 'pickup', false);
+    } else if (status === 'arrived_customer') {
+      await ensureAssignmentStopCoords(assignment, 'drop', false);
+    }
 
     const parsedLat = typeof lat === 'number' && !Number.isNaN(lat) ? lat : undefined;
     const parsedLng = typeof lng === 'number' && !Number.isNaN(lng) ? lng : undefined;
@@ -898,14 +1116,6 @@ export async function updateDeliveryProgress(
       return;
     }
 
-    if (status === 'failed' && !String(reason || note || '').trim()) {
-      res.status(422).json({
-        success: false,
-        error: { code: 'REASON_REQUIRED', message: 'A reason is required when marking delivery failed.' },
-      });
-      return;
-    }
-
     const now = new Date();
     assignment.status = status;
     if (status === 'arrived_pickup') assignment.arrivedPickupAt = now;
@@ -930,9 +1140,12 @@ export async function updateDeliveryProgress(
       timestamp: now.toISOString(),
     });
 
-    await assignment.save();
+    const [, order] = await Promise.all([
+      assignment.save(),
+      Order.findOne(getOrderQuery(assignment.orderId)),
+    ]);
 
-    const order = await Order.findOne(getOrderQuery(assignment.orderId));
+    const followUpSaves: Promise<unknown>[] = [];
     if (order) {
       if ((status === 'picked_up' || status === 'in_transit') && canTransitionOrder(order.fulfilmentStatus, 'shipped')) {
         order.fulfilmentStatus = 'shipped';
@@ -957,11 +1170,15 @@ export async function updateDeliveryProgress(
         changedAt: now.toISOString(),
         note: `Delivery update: ${status.replace('_', ' ')}${assignment.failureReason ? ` (${assignment.failureReason})` : ''}`,
       });
-      await order.save();
+      followUpSaves.push(order.save());
     }
 
     if (status === 'failed' || status === 'cancelled') {
-      await updatePartnerStats(String(partner._id), { availabilityStatus: 'online' });
+      followUpSaves.push(syncPartnerAvailabilityAfterTaskEnd(partner.partnerId, String(partner._id)));
+    }
+
+    if (followUpSaves.length > 0) {
+      await Promise.all(followUpSaves);
     }
 
     res.json({
@@ -997,16 +1214,6 @@ export async function updateAssignmentLocation(
       return;
     }
 
-    const assignment = await DeliveryAssignment.findOne({
-      ...getAssignmentQuery(req.params.id),
-      partnerId: partner.partnerId,
-    });
-
-    if (!assignment) {
-      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Assignment not found.' } });
-      return;
-    }
-
     const point: DeliveryGeoPoint = {
       lat,
       lng,
@@ -1014,16 +1221,26 @@ export async function updateAssignmentLocation(
       updatedAt: new Date().toISOString(),
     };
 
-    assignment.lastKnownLocation = point;
-    await assignment.save();
+    const assignment = await DeliveryAssignment.findOneAndUpdate(
+      {
+        ...getAssignmentQuery(req.params.id),
+        partnerId: partner.partnerId,
+      },
+      { $set: { lastKnownLocation: point } },
+      { new: true, projection: { orderId: 1 } },
+    ).lean();
 
-    const order = await Order.findOne(getOrderQuery(assignment.orderId));
-    if (order) {
-      syncOrderDeliveryDetails(order, assignment);
-      await order.save();
+    if (!assignment) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Assignment not found.' } });
+      return;
     }
 
-    await updatePartnerStats(String(partner._id), { currentLocation: point });
+    await Promise.all([
+      Order.updateOne(getOrderQuery(assignment.orderId), {
+        $set: { 'deliveryDetails.lastKnownLocation': point },
+      }),
+      updatePartnerStats(String(partner._id), { currentLocation: point }),
+    ]);
 
     res.json({ success: true, data: { lastKnownLocation: point } });
   } catch (err) {
@@ -1069,7 +1286,7 @@ export async function completeDeliveryWithPod(
       return;
     }
 
-    await ensureAssignmentStopCoords(assignment);
+    await ensureAssignmentStopCoords(assignment, 'drop', false);
     const parsedLat = typeof lat === 'number' && !Number.isNaN(lat) ? lat : undefined;
     const parsedLng = typeof lng === 'number' && !Number.isNaN(lng) ? lng : undefined;
     const customerRadiusEnv = Number(
@@ -1211,15 +1428,11 @@ export async function completeDeliveryWithPod(
       }
     }
 
-    await updatePartnerStats(
-      String(partner._id),
-      { availabilityStatus: 'online' },
-      {
-        totalDeliveries: 1,
-        totalEarningsPaise: assignment.payoutPaise + assignment.tipPaise,
-        cashInHandPaise: finalCodCollected,
-      },
-    );
+    await syncPartnerAvailabilityAfterTaskEnd(partner.partnerId, String(partner._id), {
+      totalDeliveries: 1,
+      totalEarningsPaise: assignment.payoutPaise + assignment.tipPaise,
+      cashInHandPaise: finalCodCollected,
+    });
 
     res.json({
       success: true,
@@ -1253,8 +1466,10 @@ export async function getMyEarnings(
         partnerId: partner.partnerId,
         status: 'delivered',
       })
+        .select('payoutPaise tipPaise deliveredAt updatedAt')
         .sort({ deliveredAt: -1 })
-        .limit(50),
+        .limit(50)
+        .lean(),
       DeliveryAssignment.countDocuments({
         partnerId: partner.partnerId,
         status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
@@ -1486,8 +1701,6 @@ export async function adminCancelOrderDelivery(
       changedBy: req.user?.email || 'Admin',
       timestamp: now.toISOString(),
     });
-    await assignment.save();
-
     order.deliveryDetails = undefined;
     order.trackingNumber = undefined;
     order.shippingProvider = undefined;
@@ -1497,9 +1710,9 @@ export async function adminCancelOrderDelivery(
       changedAt: now.toISOString(),
       note: `E-Shopy delivery assignment ${assignment.assignmentCode} cancelled: ${reason}`,
     });
-    await order.save();
 
-    await updatePartnerStats(assignment.partnerMongoId, { availabilityStatus: 'online' });
+    await Promise.all([assignment.save(), order.save()]);
+    await syncPartnerAvailabilityAfterTaskEnd(assignment.partnerId, assignment.partnerMongoId);
 
     res.json({ success: true, message: 'Delivery assignment cancelled.' });
   } catch (err) {
@@ -1522,8 +1735,13 @@ export async function adminListDeliveryAssignments(
     if (status) filter.status = status;
     if (partnerId) filter.partnerId = partnerId;
 
-    const items = await DeliveryAssignment.find(filter).sort({ createdAt: -1 }).limit(100);
-    res.json({ success: true, data: { items: items.map((i) => i.toJSON()) } });
+    const rawItems = await DeliveryAssignment.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+    const items = rawItems.map((i) => ({
+      ...i,
+      id: String(i._id),
+      otpRequired: Boolean(i.deliveryOtp),
+    }));
+    res.json({ success: true, data: { items } });
   } catch (err) {
     next(err);
   }

@@ -32,7 +32,7 @@ export async function listCategories(req: Request, res: Response, next: NextFunc
       else if (parentId) filter.parent = parentId;
     }
 
-    const categories = await Category.find(filter).sort({ order: 1, name: 1 });
+    const categories = await Category.find(filter).sort({ order: 1, name: 1 }).lean();
     const categoryIds = categories.map((cat) => cat._id);
     const categoryIdStrs = categoryIds.map((id) => id.toString());
 
@@ -57,7 +57,6 @@ export async function listCategories(req: Request, res: Response, next: NextFunc
     const subStrMap = new Map<string, number>(subStrCounts.map((c: any) => [String(c._id), c.count]));
 
     let formatted = categories.map((cat) => {
-      const obj = cat.toObject();
       const idStr = cat._id.toString();
       const parentStr = cat.parent ? cat.parent.toString() : null;
       const productCount = parentStr
@@ -65,7 +64,7 @@ export async function listCategories(req: Request, res: Response, next: NextFunc
         : (catCountMap.get(idStr) || 0);
 
       return {
-        ...obj,
+        ...cat,
         id: idStr,
         _id: idStr,
         parent: parentStr,

@@ -7,13 +7,17 @@ const REMOTE_NOTIFICATION_URL = (process.env.NOTIFICATION_SERVICE_URL || '').rep
 const LOCAL_NOTIFICATION_URL = 'http://localhost:4010';
 
 async function dispatchNotification(path: string, payload: any, timeoutMs = 10000): Promise<void> {
-  // Try local notification service first if running
-  try {
-    const res = await axios.post(`${LOCAL_NOTIFICATION_URL}${path}`, payload, { timeout: 3000 });
-    log.info({ path, status: res.status, via: LOCAL_NOTIFICATION_URL }, 'Notification delivered locally');
-    return;
-  } catch {
-    // Local not running or timed out; fallback to remote
+  // Only probe localhost notification service outside production/Vercel serverless
+  const isProdOrServerless =
+    process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+  if (!isProdOrServerless) {
+    try {
+      const res = await axios.post(`${LOCAL_NOTIFICATION_URL}${path}`, payload, { timeout: 1500 });
+      log.info({ path, status: res.status, via: LOCAL_NOTIFICATION_URL }, 'Notification delivered locally');
+      return;
+    } catch {
+      // Local not running or timed out; fallback to remote
+    }
   }
 
   if (REMOTE_NOTIFICATION_URL && REMOTE_NOTIFICATION_URL !== LOCAL_NOTIFICATION_URL) {

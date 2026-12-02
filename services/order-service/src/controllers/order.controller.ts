@@ -132,93 +132,159 @@ export async function createCheckoutOrder(req: Request, res: Response, next: Nex
       grandTotal: subtotal,
     };
 
-    // Pre-checkout stock verification
+    // Pre-checkout batch stock verification, category & seller enrichment
     try {
       const client = typeof (mongoose.connection as any).getClient === 'function'
         ? (mongoose.connection as any).getClient()
         : (mongoose.connection as any).client;
       const productDb = client ? client.db('ornate_products') : null;
-      if (productDb) {
-        for (const item of items) {
-          const isObjectId = mongoose.Types.ObjectId.isValid(item.productId);
-          const pQuery: any[] = [{ sku: item.sku }];
-          if (isObjectId) {
-            pQuery.unshift({ _id: new mongoose.Types.ObjectId(item.productId) });
-          }
-          const product = await productDb.collection('products').findOne({ $or: pQuery });
-          if (product) {
-            if ((product.stock ?? 0) < item.quantity) {
-              res.status(400).json({
-                success: false,
-                error: {
-                  code: 'OUT_OF_STOCK',
-                  message: `Product "${product.name || item.name}" is out of stock (available: ${product.stock ?? 0}).`,
+      if (productDb && items.length > 0) {
+        const productObjectIds = items
+          .map((it: any) => it.productId)
+          .filter((id: string) => mongoose.Types.ObjectId.isValid(id))
+          .map((id: string) => new mongoose.Types.ObjectId(id));
+        const itemSkus = Array.from(new Set(items.map((it: any) => it.sku).filter(Boolean)));
+        const pOrConditions: any[] = [];
+        if (productObjectIds.length > 0) pOrConditions.push({ _id: { $in: productObjectIds } });
+        if (itemSkus.length > 0) pOrConditions.push({ sku: { $in: itemSkus } });
+
+        const matchedProducts = pOrConditions.length > 0
+          ? await productDb
+              .collection('products')
+              .find(
+                { $or: pOrConditions },
+                {
+                  projection: {
+                    _id: 1,
+                    sku: 1,
+                    name: 1,
+                    stock: 1,
+                    category: 1,
+                    categoryId: 1,
+                    categoryName: 1,
+                    subcategory: 1,
+                    subcategoryId: 1,
+                    subcategoryName: 1,
+                    sellerId: 1,
+                    storeId: 1,
+                    sellerName: 1,
+                    storeName: 1,
+                  },
                 },
-              });
-              return;
-            }
-            const rawCatId = product.category || product.categoryId;
-            if (rawCatId) {
-              item.categoryId = String(rawCatId);
-              if (!item.categoryName) {
-                try {
-                  const catDoc = await productDb.collection('categories').findOne({
-                    _id: mongoose.Types.ObjectId.isValid(rawCatId) ? new mongoose.Types.ObjectId(rawCatId) : rawCatId,
-                  });
-                  if (catDoc?.name) item.categoryName = catDoc.name;
-                } catch {}
-              }
-            }
-            if (!item.categoryName && product.categoryName) item.categoryName = product.categoryName;
+              )
+              .toArray()
+          : [];
 
-            const rawSubcatId = product.subcategoryId || product.subcategory;
-            if (rawSubcatId) {
-              item.subcategoryId = String(rawSubcatId);
-            }
-            if (product.subcategoryName) {
-              item.subcategoryName = String(product.subcategoryName);
-            }
+        const productById = new Map<string, any>();
+        const productBySku = new Map<string, any>();
+        for (const p of matchedProducts) {
+          if (p._id) productById.set(String(p._id), p);
+          if (p.sku) productBySku.set(String(p.sku), p);
+        }
 
-            // Resolve seller for this item (subcategory first, fallback to category)
-            const resolvedSellerId = product.sellerId || product.storeId;
-            if (resolvedSellerId) {
-              item.sellerId = String(resolvedSellerId);
-              item.storeId = String(resolvedSellerId);
-              item.sellerName = product.sellerName || product.storeName || item.sellerName;
-              item.storeName = product.storeName || product.sellerName || item.storeName;
-            } else if (item.subcategoryId || item.categoryId) {
-              // Look up assigned seller for this subcategory (or category fallback) in authDb
-              try {
-                const clientObj = typeof (mongoose.connection as any).getClient === 'function'
-                  ? (mongoose.connection as any).getClient()
-                  : (mongoose.connection as any).client;
-                const authDb = clientObj ? clientObj.db('ornate_auth') : null;
-                if (authDb) {
-                  let assignedStore = item.subcategoryId
-                    ? await authDb.collection('stores').findOne({
-                        subcategoryId: item.subcategoryId,
-                        isActive: true,
-                        status: { $ne: 'suspended' },
-                      })
-                    : null;
-                  if (!assignedStore && item.categoryId) {
-                    assignedStore = await authDb.collection('stores').findOne({
-                      categoryId: item.categoryId,
-                      isActive: true,
-                      status: { $ne: 'suspended' },
-                    });
-                  }
-                  if (assignedStore) {
-                    const storeId = assignedStore.sellerId || assignedStore.storeId || String(assignedStore._id);
-                    item.sellerId = storeId;
-                    item.storeId = storeId;
-                    item.sellerName = assignedStore.name || assignedStore.ownerName;
-                    item.storeName = assignedStore.name || assignedStore.ownerName;
-                  }
-                }
-              } catch (storeLookupErr) {
-                log.warn({ storeLookupErr }, 'Could not look up assigned seller for subcategory/category');
-              }
+        const missingCatIds = new Set<string>();
+        const needSubcatStoreIds = new Set<string>();
+        const needCatStoreIds = new Set<string>();
+
+        for (const item of items) {
+          const product = productById.get(item.productId) || productBySku.get(item.sku);
+          if (!product) continue;
+
+          if ((product.stock ?? 0) < item.quantity) {
+            res.status(400).json({
+              success: false,
+              error: {
+                code: 'OUT_OF_STOCK',
+                message: `Product "${product.name || item.name}" is out of stock (available: ${product.stock ?? 0}).`,
+              },
+            });
+            return;
+          }
+
+          const rawCatId = product.category || product.categoryId;
+          if (rawCatId) {
+            item.categoryId = String(rawCatId);
+            if (!item.categoryName && !product.categoryName && mongoose.Types.ObjectId.isValid(String(rawCatId))) {
+              missingCatIds.add(String(rawCatId));
+            }
+          }
+          if (!item.categoryName && product.categoryName) item.categoryName = product.categoryName;
+
+          const rawSubcatId = product.subcategoryId || product.subcategory;
+          if (rawSubcatId) item.subcategoryId = String(rawSubcatId);
+          if (product.subcategoryName) item.subcategoryName = String(product.subcategoryName);
+
+          const resolvedSellerId = product.sellerId || product.storeId;
+          if (resolvedSellerId) {
+            item.sellerId = String(resolvedSellerId);
+            item.storeId = String(resolvedSellerId);
+            item.sellerName = product.sellerName || product.storeName || item.sellerName;
+            item.storeName = product.storeName || product.sellerName || item.storeName;
+          } else {
+            if (item.subcategoryId) needSubcatStoreIds.add(item.subcategoryId);
+            if (item.categoryId) needCatStoreIds.add(item.categoryId);
+          }
+        }
+
+        const authDb = client ? client.db('ornate_auth') : null;
+        const [catDocs, storeDocs] = await Promise.all([
+          missingCatIds.size > 0
+            ? productDb
+                .collection('categories')
+                .find(
+                  { _id: { $in: Array.from(missingCatIds).map((id) => new mongoose.Types.ObjectId(id)) } },
+                  { projection: { _id: 1, name: 1 } },
+                )
+                .toArray()
+                .catch(() => [])
+            : Promise.resolve([]),
+          authDb && (needSubcatStoreIds.size > 0 || needCatStoreIds.size > 0)
+            ? authDb
+                .collection('stores')
+                .find(
+                  {
+                    isActive: true,
+                    status: { $ne: 'suspended' },
+                    $or: [
+                      ...(needSubcatStoreIds.size > 0 ? [{ subcategoryId: { $in: Array.from(needSubcatStoreIds) } }] : []),
+                      ...(needCatStoreIds.size > 0 ? [{ categoryId: { $in: Array.from(needCatStoreIds) } }] : []),
+                    ],
+                  },
+                  { projection: { _id: 1, sellerId: 1, storeId: 1, name: 1, ownerName: 1, subcategoryId: 1, categoryId: 1 } },
+                )
+                .toArray()
+                .catch(() => [])
+            : Promise.resolve([]),
+        ]);
+
+        const catNameById = new Map<string, string>(
+          catDocs.filter((c: any) => c.name).map((c: any) => [String(c._id), String(c.name)]),
+        );
+        const storeBySubcat = new Map<string, any>();
+        const storeByCat = new Map<string, any>();
+        for (const s of storeDocs) {
+          if (s.subcategoryId && !storeBySubcat.has(String(s.subcategoryId))) {
+            storeBySubcat.set(String(s.subcategoryId), s);
+          }
+          if (s.categoryId && !storeByCat.has(String(s.categoryId))) {
+            storeByCat.set(String(s.categoryId), s);
+          }
+        }
+
+        for (const item of items) {
+          if (!item.categoryName && item.categoryId && catNameById.has(item.categoryId)) {
+            item.categoryName = catNameById.get(item.categoryId);
+          }
+          if (!item.sellerId) {
+            const assignedStore =
+              (item.subcategoryId && storeBySubcat.get(item.subcategoryId)) ||
+              (item.categoryId && storeByCat.get(item.categoryId));
+            if (assignedStore) {
+              const storeId = assignedStore.sellerId || assignedStore.storeId || String(assignedStore._id);
+              item.sellerId = storeId;
+              item.storeId = storeId;
+              item.sellerName = assignedStore.name || assignedStore.ownerName;
+              item.storeName = assignedStore.name || assignedStore.ownerName;
             }
           }
         }
@@ -347,18 +413,20 @@ export async function createCheckoutOrder(req: Request, res: Response, next: Nex
         ? (mongoose.connection as any).getClient()
         : (mongoose.connection as any).client;
       const productDb = client ? client.db('ornate_products') : null;
-      if (productDb) {
-        for (const item of items) {
-          const isObjectId = mongoose.Types.ObjectId.isValid(item.productId);
-          const pQuery: any[] = [{ sku: item.sku }];
-          if (isObjectId) {
-            pQuery.unshift({ _id: new mongoose.Types.ObjectId(item.productId) });
-          }
-          await productDb.collection('products').updateOne(
-            { $or: pQuery },
-            { $inc: { stock: -item.quantity } },
-          );
-        }
+      if (productDb && items.length > 0) {
+        await Promise.all(
+          items.map((item: any) => {
+            const isObjectId = mongoose.Types.ObjectId.isValid(item.productId);
+            const pQuery: any[] = [{ sku: item.sku }];
+            if (isObjectId) {
+              pQuery.unshift({ _id: new mongoose.Types.ObjectId(item.productId) });
+            }
+            return productDb.collection('products').updateOne(
+              { $or: pQuery },
+              { $inc: { stock: -item.quantity } },
+            );
+          }),
+        );
       }
     } catch (stockDecErr) {
       log.warn({ stockDecErr }, 'Could not decrement product stock after order creation');
@@ -394,7 +462,8 @@ export async function getMyOrders(req: Request, res: Response, next: NextFunctio
       Order.find({ userId })
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       Order.countDocuments({ userId }),
     ]);
 
@@ -503,7 +572,8 @@ export async function adminListOrders(req: Request, res: Response, next: NextFun
       Order.find(filter)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       Order.countDocuments(filter),
     ]);
 
@@ -648,7 +718,7 @@ export async function adminGetDashboardMetrics(_req: Request, res: Response, nex
         { $group: { _id: null, totalRevenue: { $sum: '$pricing.grandTotal' } } },
       ]),
       Order.countDocuments({ fulfilmentStatus: 'pending' }),
-      Order.find().sort({ createdAt: -1 }).limit(7),
+      Order.find().sort({ createdAt: -1 }).limit(7).lean(),
     ]);
 
     const paidRevenue = paidOrdersResult[0]?.totalRevenue || 0;
@@ -806,17 +876,16 @@ export async function sellerListOrders(req: Request, res: Response, next: NextFu
     const query: any = { $or: matchConditions };
 
     const [orders, total] = await Promise.all([
-      Order.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      Order.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
       Order.countDocuments(query),
     ]);
 
     // Filter each order's items so the seller only receives their subcategory items
     const scope = { sellerId, categoryId, subcategoryId };
-    let filteredOrders = orders.map((o) => {
-      const obj = o.toObject();
-      obj.items = (obj.items || []).filter((it: any) => doesOrderItemMatchSeller(it, scope));
-      return obj;
-    });
+    let filteredOrders = orders.map((o) => ({
+      ...o,
+      items: (o.items || []).filter((it: any) => doesOrderItemMatchSeller(it, scope)),
+    }));
 
     if (status) {
       filteredOrders = filteredOrders.filter((o: any) =>

@@ -181,4 +181,16 @@ const orderSchema = new Schema<IOrder>(
   { timestamps: true },
 );
 
+orderSchema.index({ userId: 1, createdAt: -1 });
+orderSchema.index({ customerId: 1, createdAt: -1 });
+orderSchema.index({ fulfilmentStatus: 1, createdAt: -1 });
+orderSchema.index({ paymentStatus: 1, createdAt: -1 });
+orderSchema.index({ sellerAcceptanceStatus: 1, fulfilmentStatus: 1, createdAt: -1 });
+orderSchema.index({ 'items.sellerId': 1, createdAt: -1 });
+orderSchema.index({ 'items.storeId': 1, createdAt: -1 });
+orderSchema.index({ 'items.categoryId': 1, createdAt: -1 });
+orderSchema.index({ 'items.subcategoryId': 1, createdAt: -1 });
+orderSchema.index({ 'deliveryDetails.partnerId': 1, createdAt: -1 });
+orderSchema.index({ createdAt: -1 });
+
 export const Order = mongoose.model<IOrder>('Order', orderSchema);

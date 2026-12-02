@@ -85,4 +85,9 @@ const paymentTransactionSchema = new Schema<IPaymentTransaction>(
   { timestamps: true },
 );
 
+paymentTransactionSchema.index({ orderId: 1, createdAt: -1 });
+paymentTransactionSchema.index({ userId: 1, createdAt: -1 });
+paymentTransactionSchema.index({ status: 1, createdAt: -1 });
+paymentTransactionSchema.index({ gateway: 1, status: 1, createdAt: -1 });
+
 export const PaymentTransaction = mongoose.model<IPaymentTransaction>('PaymentTransaction', paymentTransactionSchema);

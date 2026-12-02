@@ -995,10 +995,17 @@ export async function adminListDeliveryPartners(req: Request, res: Response): Pr
     if (status) filter.status = status;
     if (availability) filter.availabilityStatus = availability;
 
-    const partners = await DeliveryPartner.find(filter).sort({ createdAt: -1 });
+    const partners = await DeliveryPartner.find(filter)
+      .select('-passwordHash -__v')
+      .sort({ createdAt: -1 })
+      .lean();
     res.json({
       success: true,
-      data: partners.map((p) => p.toJSON()),
+      data: partners.map((p) => ({
+        ...p,
+        id: String(p._id),
+        isKycComplete: isPartnerKycComplete(p),
+      })),
       total: partners.length,
     });
   } catch (err: unknown) {

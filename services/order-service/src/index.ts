@@ -278,7 +278,9 @@ async function start(): Promise<void> {
       process.env.ORDER_DB_NAME ?? 'ornate_orders',
       { exitOnError: false, maxRetries: 2, serverSelectionTimeoutMS: 5000, connectTimeoutMS: 5000 },
     );
-    await seedCoupons();
+    if (process.env.VERCEL !== '1') {
+      await seedCoupons();
+    }
   } catch (err) {
     log.error({ err }, 'MongoDB connection warning - will retry on demand');
   }

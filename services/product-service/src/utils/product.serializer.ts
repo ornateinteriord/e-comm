@@ -20,11 +20,13 @@ function safeIsoString(date: Date | string | undefined): string {
   return new Date(date).toISOString();
 }
 
+type ProductSerializable = IProduct | (Record<string, any> & Pick<IProduct, 'name' | 'slug' | 'sku' | 'pricing' | 'stock' | 'status' | 'isPublished'>);
+
 /**
  * Serializes a product for public customer-facing APIs.
  * NEVER includes inwardPrice.
  */
-export function serializePublicProduct(product: IProduct): PublicProduct {
+export function serializePublicProduct(product: ProductSerializable): PublicProduct {
   const deal = serializeDeal(product.pricing.deal);
   const pricing = getApplicablePrice({
     mrp: product.pricing.mrp,
@@ -90,7 +92,7 @@ export function serializePublicProduct(product: IProduct): PublicProduct {
  * Serializes a product for admin APIs.
  * Includes inwardPrice — must only be called behind auth + finance_manager+ guards.
  */
-export function serializeAdminProduct(product: IProduct): AdminProduct {
+export function serializeAdminProduct(product: ProductSerializable): AdminProduct {
   const deal = serializeDeal(product.pricing.deal);
   const applicablePrice = getApplicablePrice({
     mrp: product.pricing.mrp,

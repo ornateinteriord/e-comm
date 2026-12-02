@@ -64,4 +64,8 @@ const inventoryMovementSchema = new Schema<IInventoryMovementDoc>(
   { timestamps: true },
 );
 
+inventoryMovementSchema.index({ productId: 1, createdAt: -1 });
+inventoryMovementSchema.index({ sku: 1, createdAt: -1 });
+inventoryMovementSchema.index({ createdAt: -1 });
+
 export const InventoryMovement = mongoose.model<IInventoryMovementDoc>('InventoryMovement', inventoryMovementSchema);

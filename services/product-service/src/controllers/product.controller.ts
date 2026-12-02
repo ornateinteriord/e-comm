@@ -110,7 +110,8 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
         .populate('subcategory', 'name slug')
         .sort((sortMap[sort] as any) ?? { createdAt: -1 })
         .skip(skip)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       Product.countDocuments(filter),
     ]);
 
@@ -164,16 +165,16 @@ export async function getProductBySlug(req: Request, res: Response, next: NextFu
 export async function getFeaturedProduct(_req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     // 1. Explicitly sponsor/featured product
-    let product = await Product.findOne({ isFeatured: true, status: 'active', isPublished: true }).populate('category', 'name slug');
+    let product: any = await Product.findOne({ isFeatured: true, status: 'active', isPublished: true }).populate('category', 'name slug').lean();
 
     // 2. Fallback to active product with deal
     if (!product) {
-      product = await Product.findOne({ 'pricing.deal.isActive': true, status: 'active', isPublished: true }).populate('category', 'name slug');
+      product = await Product.findOne({ 'pricing.deal.isActive': true, status: 'active', isPublished: true }).populate('category', 'name slug').lean();
     }
 
     // 3. Fallback to any active published product
     if (!product) {
-      product = await Product.findOne({ status: 'active', isPublished: true }).populate('category', 'name slug');
+      product = await Product.findOne({ status: 'active', isPublished: true }).populate('category', 'name slug').lean();
     }
 
     if (!product) {
@@ -210,7 +211,8 @@ export async function adminListProducts(req: Request, res: Response, next: NextF
         .populate('subcategory', 'name slug')
         .skip(skip)
         .limit(limit)
-        .sort({ createdAt: -1 }),
+        .sort({ createdAt: -1 })
+        .lean(),
       Product.countDocuments(filter),
     ]);
 
@@ -219,7 +221,7 @@ export async function adminListProducts(req: Request, res: Response, next: NextF
     res.json({
       success: true,
       data: {
-        items: products.map((p) => isFinance ? serializeAdminProduct(p) : serializePublicProduct(p)),
+        items: products.map((p: any) => isFinance ? serializeAdminProduct(p) : serializePublicProduct(p)),
         pagination: {
           page, limit, total,
           totalPages: Math.ceil(total / limit),
@@ -925,7 +927,8 @@ export async function getPublicSellerProducts(req: Request, res: Response, next:
         .populate('subcategory', 'name slug')
         .sort((sortMap[sort] as any) ?? { createdAt: -1 })
         .skip(skip)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       Product.countDocuments(filter),
     ]);
 

@@ -9,24 +9,38 @@ export async function checkStock(req: Request, res: Response, next: NextFunction
       return;
     }
 
-    const results = await Promise.all(
-      items.map(async (item: { productId: string; variantId?: string; quantity: number }) => {
-        const inv = await InventoryItem.findOne({
-          productId: item.productId,
-          variantId: item.variantId || null,
-        });
+    const normalizedItems = items as Array<{ productId: string; variantId?: string; quantity: number; sku?: string; name?: string }>;
+    if (normalizedItems.length === 0) {
+      res.json({ success: true, data: { isAvailable: true, items: [] } });
+      return;
+    }
 
-        // If inventory item doesn't exist yet, assume in stock for dev (or 50)
-        const available = inv ? inv.available : 50;
-        return {
-          productId: item.productId,
-          variantId: item.variantId || null,
-          requested: item.quantity,
-          available,
-          isSufficient: available >= item.quantity,
-        };
-      }),
-    );
+    const invDocs = await InventoryItem.find({
+      $or: normalizedItems.map((it) => ({
+        productId: it.productId,
+        variantId: it.variantId || null,
+      })),
+    })
+      .select('productId variantId available')
+      .lean();
+
+    const invMap = new Map<string, number>();
+    for (const inv of invDocs) {
+      invMap.set(`${inv.productId}:${inv.variantId || ''}`, inv.available);
+    }
+
+    const results = normalizedItems.map((item) => {
+      const key = `${item.productId}:${item.variantId || ''}`;
+      // If inventory item doesn't exist yet, assume in stock for dev (or 50)
+      const available = invMap.has(key) ? invMap.get(key)! : 50;
+      return {
+        productId: item.productId,
+        variantId: item.variantId || null,
+        requested: item.quantity,
+        available,
+        isSufficient: available >= item.quantity,
+      };
+    });
 
     const allSufficient = results.every((r) => r.isSufficient);
     res.json({ success: true, data: { isAvailable: allSufficient, items: results } });
@@ -43,40 +57,56 @@ export async function reserveStock(req: Request, res: Response, next: NextFuncti
       return;
     }
 
-    for (const item of items) {
-      let inv = await InventoryItem.findOne({
-        productId: item.productId,
-        variantId: item.variantId || null,
+    if (items.length > 0) {
+      const existingInvs = await InventoryItem.find({
+        $or: items.map((it: any) => ({
+          productId: it.productId,
+          variantId: it.variantId || null,
+        })),
       });
+      const invMap = new Map(existingInvs.map((inv) => [`${inv.productId}:${inv.variantId || ''}`, inv]));
+      const performedBy = req.user?.email || 'System';
+      const movements: Array<Record<string, unknown>> = [];
+      const saveOps: Promise<unknown>[] = [];
 
-      if (!inv) {
-        inv = await InventoryItem.create({
+      for (const item of items) {
+        const key = `${item.productId}:${item.variantId || ''}`;
+        let inv = invMap.get(key);
+        if (!inv) {
+          inv = new InventoryItem({
+            productId: item.productId,
+            variantId: item.variantId || null,
+            sku: item.sku || `SKU-${item.productId}`,
+            productName: item.name || 'Product',
+            quantity: 100,
+            reserved: 0,
+            available: 100,
+          });
+          invMap.set(key, inv);
+        }
+
+        const before = inv.available;
+        inv.reserved += item.quantity;
+        inv.available = Math.max(0, inv.quantity - inv.reserved);
+        saveOps.push(inv.save());
+
+        movements.push({
           productId: item.productId,
           variantId: item.variantId || null,
-          sku: item.sku || `SKU-${item.productId}`,
-          productName: item.name || 'Product',
-          quantity: 100,
-          reserved: 0,
-          available: 100,
+          sku: inv.sku,
+          type: 'reservation',
+          delta: item.quantity,
+          balanceBefore: before,
+          balanceAfter: inv.available,
+          reason: 'Order checkout reservation',
+          performedBy,
         });
       }
 
-      const before = inv.available;
-      inv.reserved += item.quantity;
-      inv.available = Math.max(0, inv.quantity - inv.reserved);
-      await inv.save();
-
-      await InventoryMovement.create({
-        productId: item.productId,
-        variantId: item.variantId || null,
-        sku: inv.sku,
-        type: 'reservation',
-        delta: item.quantity,
-        balanceBefore: before,
-        balanceAfter: inv.available,
-        reason: 'Order checkout reservation',
-        performedBy: req.user?.email || 'System',
-      });
+      await Promise.all([
+        ...saveOps,
+        movements.length > 0 ? InventoryMovement.insertMany(movements) : Promise.resolve(),
+      ]);
     }
 
     res.json({ success: true, message: 'Stock reserved successfully.' });
@@ -93,31 +123,45 @@ export async function deductStock(req: Request, res: Response, next: NextFunctio
       return;
     }
 
-    for (const item of items) {
-      const inv = await InventoryItem.findOne({
-        productId: item.productId,
-        variantId: item.variantId || null,
+    if (items.length > 0) {
+      const existingInvs = await InventoryItem.find({
+        $or: items.map((it: any) => ({
+          productId: it.productId,
+          variantId: it.variantId || null,
+        })),
       });
+      const invMap = new Map(existingInvs.map((inv) => [`${inv.productId}:${inv.variantId || ''}`, inv]));
+      const performedBy = req.user?.email || 'System';
+      const movements: Array<Record<string, unknown>> = [];
+      const saveOps: Promise<unknown>[] = [];
 
-      if (inv) {
-        const before = inv.quantity;
-        inv.quantity = Math.max(0, inv.quantity - item.quantity);
-        inv.reserved = Math.max(0, inv.reserved - item.quantity);
-        inv.available = Math.max(0, inv.quantity - inv.reserved);
-        await inv.save();
+      for (const item of items) {
+        const inv = invMap.get(`${item.productId}:${item.variantId || ''}`);
+        if (inv) {
+          const before = inv.quantity;
+          inv.quantity = Math.max(0, inv.quantity - item.quantity);
+          inv.reserved = Math.max(0, inv.reserved - item.quantity);
+          inv.available = Math.max(0, inv.quantity - inv.reserved);
+          saveOps.push(inv.save());
 
-        await InventoryMovement.create({
-          productId: item.productId,
-          variantId: item.variantId || null,
-          sku: inv.sku,
-          type: 'sale',
-          delta: -item.quantity,
-          balanceBefore: before,
-          balanceAfter: inv.quantity,
-          reason: 'Order confirmed sale',
-          performedBy: req.user?.email || 'System',
-        });
+          movements.push({
+            productId: item.productId,
+            variantId: item.variantId || null,
+            sku: inv.sku,
+            type: 'sale',
+            delta: -item.quantity,
+            balanceBefore: before,
+            balanceAfter: inv.quantity,
+            reason: 'Order confirmed sale',
+            performedBy,
+          });
+        }
       }
+
+      await Promise.all([
+        ...saveOps,
+        movements.length > 0 ? InventoryMovement.insertMany(movements) : Promise.resolve(),
+      ]);
     }
 
     res.json({ success: true, message: 'Stock deducted successfully.' });
@@ -148,7 +192,8 @@ export async function adminListInventory(req: Request, res: Response, next: Next
       InventoryItem.find(filter)
         .sort({ quantity: 1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       InventoryItem.countDocuments(filter),
     ]);
 
@@ -229,7 +274,8 @@ export async function adminListMovements(req: Request, res: Response, next: Next
       InventoryMovement.find(filter)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       InventoryMovement.countDocuments(filter),
     ]);
 

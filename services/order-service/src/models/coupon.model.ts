@@ -38,4 +38,6 @@ const couponSchema = new Schema<ICoupon>(
   { timestamps: true },
 );
 
+couponSchema.index({ isActive: 1, validFrom: 1, validTo: 1 });
+
 export const Coupon = mongoose.model<ICoupon>('Coupon', couponSchema);

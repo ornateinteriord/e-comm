@@ -60,6 +60,9 @@ const walletTransactionSchema = new Schema<IWalletTransaction>(
   },
 );
 
+walletTransactionSchema.index({ customerId: 1, createdAt: -1 });
+walletTransactionSchema.index({ status: 1, category: 1, createdAt: -1 });
+
 export const WalletTransaction = mongoose.model<IWalletTransaction>(
   'WalletTransaction',
   walletTransactionSchema,

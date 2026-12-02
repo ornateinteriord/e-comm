@@ -162,6 +162,10 @@ customerSchema.pre('save', function (next) {
   next();
 });
 
+customerSchema.index({ role: 1, createdAt: -1 });
+customerSchema.index({ vendor_id: 1, createdAt: -1 });
+customerSchema.index({ createdAt: -1 });
+
 export const Customer = mongoose.model<ICustomer>('Customer', customerSchema);
 
 export async function generateNextCustomerId(): Promise<string> {

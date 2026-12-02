@@ -59,6 +59,7 @@ export default function OrdersFeedPage() {
 
   const [tab, setTab] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [claimingOrderId, setClaimingOrderId] = useState<string | null>(null);
 
   const isKycVerified = outletCtx?.isKycVerified ?? partner?.kycStatus === 'verified';
   const isGpsReady = outletCtx?.geo?.isGpsReady ?? false;
@@ -112,10 +113,12 @@ export default function OrdersFeedPage() {
 
   const claimMutation = useMutation({
     mutationFn: async (orderId: string) => {
+      setClaimingOrderId(orderId);
       const resp = await api.post(`/delivery/orders/${orderId}/claim`);
       return resp.data?.data as DeliveryAssignment;
     },
     onSuccess: (assignment) => {
+      setClaimingOrderId(null);
       setActionError(null);
       updatePartnerProfile({ availabilityStatus: 'on_delivery' });
       playConfirmationChime();
@@ -123,9 +126,20 @@ export default function OrdersFeedPage() {
       navigate(`/deliveries/${assignment.id}`);
     },
     onError: (err: unknown) => {
-      const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
-      setActionError(axiosErr.response?.data?.error?.message || 'Could not claim order.');
+      setClaimingOrderId(null);
+      const axiosErr = err as {
+        code?: string;
+        response?: { data?: { error?: { message?: string } } };
+      };
+      const serverMsg = axiosErr.response?.data?.error?.message;
+      const msg =
+        serverMsg ||
+        (axiosErr.code === 'ECONNABORTED'
+          ? 'Network timed out while claiming order. Refreshing active tasks to verify...'
+          : 'Could not claim order.');
+      setActionError(msg);
       invalidateAll();
+      refetchActive();
     },
   });
 
@@ -171,6 +185,8 @@ export default function OrdersFeedPage() {
   const ongoingTrip = activeAssignments.find((a) => a.status !== 'assigned');
   const pendingAssignedTrip = activeAssignments.find((a) => a.status === 'assigned');
   const bannerTrip = ongoingTrip || pendingAssignedTrip || null;
+  const hasActiveTrip = activeAssignments.length > 0;
+  const hasOngoingTrip = Boolean(ongoingTrip);
 
   return (
     <Box>
@@ -391,11 +407,23 @@ export default function OrdersFeedPage() {
                 <Button
                   fullWidth
                   variant="contained"
-                  disabled={!canClaimOrAccept || claimMutation.isPending}
+                  disabled={!canClaimOrAccept || hasActiveTrip || claimMutation.isPending}
                   onClick={() => claimMutation.mutate(order.id)}
-                  startIcon={claimMutation.isPending ? <CircularProgress size={16} color="inherit" /> : <BikeIcon />}
+                  startIcon={
+                    claimingOrderId === order.id ? (
+                      <CircularProgress size={16} color="inherit" />
+                    ) : (
+                      <BikeIcon />
+                    )
+                  }
                 >
-                  {canClaimOrAccept ? 'Claim & Start Delivery' : 'Go Online & Enable GPS to Claim'}
+                  {hasActiveTrip
+                    ? 'Complete Active Trip First'
+                    : !canClaimOrAccept
+                      ? 'Go Online & Enable GPS to Claim'
+                      : claimingOrderId === order.id
+                        ? 'Claiming Order...'
+                        : 'Claim & Start Delivery'}
                 </Button>
               </Paper>
             ))
@@ -477,10 +505,10 @@ export default function OrdersFeedPage() {
                       variant="contained"
                       color="success"
                       startIcon={<AcceptIcon />}
-                      disabled={!canClaimOrAccept || acceptMutation.isPending}
+                      disabled={!canClaimOrAccept || hasOngoingTrip || acceptMutation.isPending}
                       onClick={() => acceptMutation.mutate(task.id)}
                     >
-                      Accept Job
+                      {hasOngoingTrip ? 'Finish Current Trip First' : 'Accept Job'}
                     </Button>
                   </Stack>
                 ) : (

@@ -153,6 +153,9 @@ sellerSchema.pre('save', function (next) {
   next();
 });
 
+sellerSchema.index({ isActive: 1, createdAt: -1 });
+sellerSchema.index({ createdAt: -1 });
+
 export const Seller = mongoose.model<ISeller>('Seller', sellerSchema, 'stores');
 
 // Backward compatibility alias

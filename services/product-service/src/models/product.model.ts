@@ -191,8 +191,14 @@ const productSchema = new Schema<IProduct>(
 // Compound index for category + status + published
 productSchema.index({ category: 1, status: 1, isPublished: 1 });
 productSchema.index({ status: 1, isPublished: 1 });
+productSchema.index({ status: 1, isPublished: 1, createdAt: -1 });
+productSchema.index({ status: 1, isPublished: 1, isFeatured: -1, createdAt: -1 });
+productSchema.index({ category: 1, status: 1, isPublished: 1, createdAt: -1 });
+productSchema.index({ sellerId: 1, status: 1, createdAt: -1 });
+productSchema.index({ storeId: 1, status: 1, createdAt: -1 });
 productSchema.index({ 'pricing.mrp': 1 });
 productSchema.index({ 'pricing.sellingPrice': 1 });
 productSchema.index({ stock: 1 });
+productSchema.index({ createdAt: -1 });
 
 export const Product = mongoose.model<IProduct>('Product', productSchema);

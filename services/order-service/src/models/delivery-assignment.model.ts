@@ -185,22 +185,47 @@ deliveryAssignmentSchema.index(
   },
 );
 
+// Fast partner task listing, active trip lookup, earnings aggregation & admin queues
+deliveryAssignmentSchema.index({ partnerId: 1, status: 1, updatedAt: -1 });
+deliveryAssignmentSchema.index({ partnerId: 1, deliveredAt: -1 });
+deliveryAssignmentSchema.index({ status: 1, createdAt: -1 });
+
 export const DeliveryAssignment = mongoose.model<IDeliveryAssignment>(
   'DeliveryAssignment',
   deliveryAssignmentSchema,
   'delivery_assignments',
 );
 
-export function sanitizeAssignmentForPartner(assignment: IDeliveryAssignment) {
-  const obj = assignment.toJSON() as Record<string, unknown>;
+type AssignmentLike =
+  | IDeliveryAssignment
+  | (Record<string, unknown> & {
+      _id?: unknown;
+      id?: string;
+      status: IDeliveryAssignment['status'];
+      pickedUpAt?: Date | string;
+      dropLocation?: IDeliveryAssignment['dropLocation'];
+      deliveryOtp?: string;
+    });
+
+export function sanitizeAssignmentForPartner(assignment: AssignmentLike) {
+  const raw =
+    typeof (assignment as { toJSON?: () => Record<string, unknown> }).toJSON === 'function'
+      ? ((assignment as IDeliveryAssignment).toJSON() as Record<string, unknown>)
+      : ({ ...assignment } as Record<string, unknown>);
+  if (!raw.id && raw._id) raw.id = String(raw._id);
+  delete raw.__v;
+
+  const obj = raw;
   obj.otpRequired = Boolean(obj.deliveryOtp);
   delete obj.deliveryOtp;
 
-  const unlocked = isDropLocationUnlocked(assignment.status, assignment.pickedUpAt);
+  const unlocked = isDropLocationUnlocked(assignment.status, assignment.pickedUpAt as Date | undefined);
   obj.isDropLocked = !unlocked;
-  obj.dropAreaLabel = formatDropAreaLabel(assignment.dropLocation);
-  if (!unlocked && assignment.dropLocation) {
-    obj.dropLocation = maskDropLocationUntilPickup(assignment.dropLocation);
+  if (assignment.dropLocation) {
+    obj.dropAreaLabel = formatDropAreaLabel(assignment.dropLocation);
+    if (!unlocked) {
+      obj.dropLocation = maskDropLocationUntilPickup(assignment.dropLocation);
+    }
   }
 
   return obj;

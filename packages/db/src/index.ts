@@ -142,6 +142,8 @@ export async function connectDB(
           dbName,
           maxPoolSize,
           minPoolSize,
+          maxIdleTimeMS: 60000,
+          autoIndex: process.env.DISABLE_AUTO_INDEX !== 'true',
           serverSelectionTimeoutMS,
           connectTimeoutMS,
           socketTimeoutMS,

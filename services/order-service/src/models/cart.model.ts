@@ -60,4 +60,6 @@ const cartSchema = new Schema<ICart>(
   { timestamps: true },
 );
 
+cartSchema.index({ updatedAt: -1 });
+
 export const Cart = mongoose.model<ICart>('Cart', cartSchema);

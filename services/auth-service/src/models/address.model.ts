@@ -41,4 +41,6 @@ addressSchema.set('toJSON', {
   },
 });
 
+addressSchema.index({ userId: 1, isDefault: -1, createdAt: -1 });
+
 export const Address = mongoose.model<IAddress>('Address', addressSchema);

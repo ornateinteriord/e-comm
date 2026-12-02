@@ -1,5 +1,7 @@
 // Trigger deployment - api-gateway v3 (consolidated 5-service architecture)
 import 'dotenv/config';
+import http from 'http';
+import https from 'https';
 import express, { Express, Request, Response } from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import cors from 'cors';
@@ -363,11 +365,18 @@ const serviceRoutes: Array<{ path: string; target: string }> = [
 // Sort routes so more specific paths match first if needed
 const sortedRoutes = [...serviceRoutes].sort((a, b) => b.path.length - a.path.length);
 
+const keepAliveHttpAgent = new http.Agent({ keepAlive: true, maxSockets: 64, keepAliveMsecs: 30000 });
+const keepAliveHttpsAgent = new https.Agent({ keepAlive: true, maxSockets: 64, keepAliveMsecs: 30000 });
+
 function mountProxy(target: string, pathFilter: (pathname: string) => boolean) {
+  const agent = target.startsWith('https://') ? keepAliveHttpsAgent : keepAliveHttpAgent;
   app.use(
     createProxyMiddleware({
       target,
       changeOrigin: true,
+      agent,
+      timeout: 29000,
+      proxyTimeout: 29000,
       pathFilter,
       on: {
         proxyRes: (proxyRes, req) => {
