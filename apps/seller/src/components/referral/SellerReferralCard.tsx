@@ -35,7 +35,7 @@ export default function SellerReferralCard({
   const [copied, setCopied] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5175';
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://seller.eshopy.biz';
   const referralLink = `${origin}/register?ref=${effectiveId}`;
 
   const handleCopyReferral = async () => {

@@ -176,9 +176,10 @@ export default function AdminLayout() {
       {/* Storefront Link & User footer */}
       <Box sx={{ p: 2 }}>
         <Button
-          component={RouterLink}
-          to="http://localhost:5173"
+          component="a"
+          href="https://eshopy.biz"
           target="_blank"
+          rel="noopener noreferrer"
           startIcon={<StorefrontIcon />}
           fullWidth
           variant="outlined"
