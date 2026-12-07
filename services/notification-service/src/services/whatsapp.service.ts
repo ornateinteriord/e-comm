@@ -12,6 +12,7 @@ export interface WhatsAppConfig {
   appId?: string;
   businessAccountId?: string;
   apiVersion: string;
+  templateLanguage: string;
 }
 
 export interface SendWhatsAppTextOptions {
@@ -87,6 +88,7 @@ export class WhatsAppService {
         '1861063598359054'
       ).trim(),
       apiVersion: (process.env.WHATSAPP_API_VERSION || 'v21.0').trim(),
+      templateLanguage: (process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'en').trim(),
     };
   }
 
@@ -230,6 +232,70 @@ export class WhatsAppService {
   }
 
   /**
+   * Sanitizes a Meta template variable value (cannot be empty or contain newlines/tabs/4+ spaces).
+   */
+  private sanitizeTemplateParam(value: unknown, fallback = 'N/A'): string {
+    const cleaned = String(value ?? '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s{4,}/g, ' ')
+      .trim();
+    return cleaned || fallback;
+  }
+
+  /**
+   * Sends a pre-approved Meta template first, falling back to freeform text if the template
+   * is not yet approved/available in Meta (e.g. error codes 132001 / 132000 / 132015).
+   */
+  private async sendTemplateWithFallback(options: {
+    to: string;
+    templateName: string;
+    bodyParams: unknown[];
+    fallbackText: string;
+    previewUrl?: boolean;
+  }): Promise<WhatsAppSendResult> {
+    const components =
+      options.bodyParams.length > 0
+        ? [
+            {
+              type: 'body',
+              parameters: options.bodyParams.map((param) => ({
+                type: 'text',
+                text: this.sanitizeTemplateParam(param),
+              })),
+            },
+          ]
+        : undefined;
+
+    const templateRes = await this.sendTemplateMessage({
+      to: options.to,
+      templateName: options.templateName,
+      languageCode: this.config.templateLanguage,
+      components,
+    });
+
+    if (templateRes.success) {
+      return templateRes;
+    }
+
+    const errCode = Number(templateRes.error?.code);
+    const shouldFallback = [132000, 132001, 132012, 132015, 132016].includes(errCode);
+    if (!shouldFallback) {
+      return templateRes;
+    }
+
+    log.warn(
+      { templateName: options.templateName, errCode, recipient: templateRes.recipient },
+      'WhatsApp template unavailable/unapproved yet; falling back to freeform text',
+    );
+
+    return this.sendTextMessage({
+      to: options.to,
+      message: options.fallbackText,
+      previewUrl: options.previewUrl,
+    });
+  }
+
+  /**
    * 1. Send Welcome WhatsApp Message
    */
   public async sendWelcomeWhatsApp(data: {
@@ -260,9 +326,11 @@ export class WhatsAppService {
       .filter((line) => line !== null)
       .join('\n');
 
-    return this.sendTextMessage({
+    return this.sendTemplateWithFallback({
       to: data.to,
-      message,
+      templateName: 'eshopy_welcome',
+      bodyParams: [safeName, data.customerId || 'N/A', loginUrl],
+      fallbackText: message,
       previewUrl: true,
     });
   }
@@ -301,9 +369,11 @@ export class WhatsAppService {
       `_E-Shopy Retail (Pvt Ltd)_`,
     ].join('\n');
 
-    return this.sendTextMessage({
+    return this.sendTemplateWithFallback({
       to: data.to,
-      message,
+      templateName: 'eshopy_order_confirmed',
+      bodyParams: [safeName, orderNum, String(data.itemCount ?? 1), totalRupees],
+      fallbackText: message,
       previewUrl: true,
     });
   }
@@ -343,9 +413,17 @@ export class WhatsAppService {
       .filter((line) => line !== null)
       .join('\n');
 
-    return this.sendTextMessage({
+    return this.sendTemplateWithFallback({
       to: data.to,
-      message,
+      templateName: 'eshopy_order_dispatched',
+      bodyParams: [
+        safeName,
+        data.orderNumber,
+        courier,
+        data.trackingNumber || 'N/A',
+        data.deliveryOtp || 'N/A',
+      ],
+      fallbackText: message,
       previewUrl: true,
     });
   }
@@ -374,9 +452,11 @@ export class WhatsAppService {
       `Support: +91 7676518566 | eshopy650@gmail.com`,
     ].join('\n');
 
-    return this.sendTextMessage({
+    return this.sendTemplateWithFallback({
       to: data.to,
-      message,
+      templateName: 'eshopy_order_delivered',
+      bodyParams: [safeName, data.orderNumber],
+      fallbackText: message,
       previewUrl: true,
     });
   }
@@ -411,9 +491,16 @@ export class WhatsAppService {
       .filter((line) => line !== null)
       .join('\n');
 
-    return this.sendTextMessage({
+    return this.sendTemplateWithFallback({
       to: data.to,
-      message,
+      templateName: 'eshopy_order_cancelled',
+      bodyParams: [
+        safeName,
+        data.orderNumber,
+        data.reason || 'Requested by customer',
+        data.refundRupees ?? '0.00',
+      ],
+      fallbackText: message,
       previewUrl: false,
     });
   }

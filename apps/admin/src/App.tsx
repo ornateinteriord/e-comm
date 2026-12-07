@@ -26,6 +26,7 @@ const CouponsPage = lazyWithRetry(() => import('./pages/CouponsPage.tsx'));
 const AuditLogsPage = lazyWithRetry(() => import('./pages/AuditLogsPage.tsx'));
 const SystemHealthPage = lazyWithRetry(() => import('./pages/SystemHealthPage.tsx'));
 const RiderTestPage = lazyWithRetry(() => import('./pages/RiderTestPage.tsx'));
+const WhatsAppTestPage = lazyWithRetry(() => import('./pages/WhatsAppTestPage.tsx'));
 const NotFoundPage = lazyWithRetry(() => import('./pages/NotFoundPage.tsx'));
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 
@@ -91,6 +92,7 @@ export default function App() {
             <Route path="rider-support" element={<RiderSupportPage />} />
             <Route path="rider-apk" element={<RiderApkPage />} />
             <Route path="rider-test" element={<RiderTestPage />} />
+            <Route path="whatsapp-test" element={<WhatsAppTestPage />} />
             <Route path="stores" element={<Navigate to="/sellers" replace />} />
             <Route path="orders" element={<OrdersPage />} />
             <Route path="inventory" element={<InventoryPage />} />
