@@ -29,6 +29,7 @@ import {
 import type { AvailableDeliveryOrder, DeliveryAssignment, DeliveryAssignmentStatus } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
+import { DELIVERY_FEATURE_FLAGS } from '../config/featureFlags';
 import { useDeliveryAppReleaseStore } from '../store/appRelease.store';
 import type { GeolocationSyncState } from '../hooks/useGeolocationSync';
 import DispatchRadarSearch from '../components/common/DispatchRadarSearch';
@@ -372,19 +373,21 @@ export default function OrdersFeedPage() {
                       }}
                     />
                   </Stack>
-                  <Chip
-                    size="small"
-                    label={`Earn ${formatRupeesFromPaise(order.estimatedPayoutPaise)}`}
-                    className="tnum"
-                    sx={{
-                      height: 24,
-                      fontWeight: 800,
-                      fontSize: '0.74rem',
-                      bgcolor: '#FFF7ED',
-                      color: '#C2410C',
-                      border: '1px solid #FED7AA',
-                    }}
-                  />
+                  {DELIVERY_FEATURE_FLAGS.earnings && (
+                    <Chip
+                      size="small"
+                      label={`Earn ${formatRupeesFromPaise(order.estimatedPayoutPaise)}`}
+                      className="tnum"
+                      sx={{
+                        height: 24,
+                        fontWeight: 800,
+                        fontSize: '0.74rem',
+                        bgcolor: '#FFF7ED',
+                        color: '#C2410C',
+                        border: '1px solid #FED7AA',
+                      }}
+                    />
+                  )}
                 </Stack>
 
                 <Stack spacing={1} sx={{ mb: 1.35 }}>
@@ -578,7 +581,7 @@ export default function OrdersFeedPage() {
                     startIcon={<BikeIcon />}
                     className="tnum"
                   >
-                    Open Live Trip ({formatRupeesFromPaise(task.payoutPaise)})
+                    Open Live Trip{DELIVERY_FEATURE_FLAGS.earnings ? ` (${formatRupeesFromPaise(task.payoutPaise)})` : ''}
                   </Button>
                 )}
               </Paper>
@@ -623,7 +626,7 @@ export default function OrdersFeedPage() {
                       color={item.status === 'delivered' ? 'success' : 'error'}
                       sx={{ height: 20, fontWeight: 800, fontSize: '0.65rem' }}
                     />
-                    {item.status === 'delivered' && (
+                    {DELIVERY_FEATURE_FLAGS.earnings && item.status === 'delivered' && (
                       <Typography variant="caption" className="tnum" sx={{ fontWeight: 800, color: '#047857' }}>
                         +{formatRupeesFromPaise(item.payoutPaise + (item.tipPaise || 0))}
                       </Typography>

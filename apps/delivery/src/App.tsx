@@ -7,6 +7,7 @@ import { deliveryTheme } from './styles/theme';
 import { useDeliveryAuthStore } from './store/auth.store';
 import { useDeliveryAppReleaseStore } from './store/appRelease.store';
 import { notifyNativeOtaBundleReady } from './hooks/useAppReleaseUpdater';
+import { DELIVERY_FEATURE_FLAGS } from './config/featureFlags';
 
 import DeliveryLayout from './layouts/DeliveryLayout';
 import LoginPage from './pages/LoginPage';
@@ -78,10 +79,19 @@ export default function App() {
               <Route path="incoming-order/:id" element={<IncomingOrderPage />} />
               <Route path="active" element={<ActiveDeliveryPage />} />
               <Route path="deliveries/:id" element={<ActiveDeliveryPage />} />
-              <Route path="earnings" element={<EarningsPage />} />
+              <Route
+                path="earnings"
+                element={DELIVERY_FEATURE_FLAGS.earnings ? <EarningsPage /> : <Navigate to="/" replace />}
+              />
               <Route path="profile" element={<ProfilePage />} />
-              <Route path="support" element={<SupportPage />} />
-              <Route path="support/:id" element={<SupportTicketDetailPage />} />
+              <Route
+                path="support"
+                element={DELIVERY_FEATURE_FLAGS.support ? <SupportPage /> : <Navigate to="/" replace />}
+              />
+              <Route
+                path="support/:id"
+                element={DELIVERY_FEATURE_FLAGS.support ? <SupportTicketDetailPage /> : <Navigate to="/" replace />}
+              />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

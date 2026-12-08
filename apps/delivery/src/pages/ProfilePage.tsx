@@ -32,6 +32,7 @@ import {
 import type { DeliveryVehicleType } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
+import { DELIVERY_FEATURE_FLAGS } from '../config/featureFlags';
 import { useAppReleaseUpdater } from '../hooks/useAppReleaseUpdater';
 import {
   checkAllNativePermissions,
@@ -146,6 +147,7 @@ export default function ProfilePage() {
         activeCount: Number(resp.data?.data?.activeCount || 0),
       };
     },
+    enabled: DELIVERY_FEATURE_FLAGS.support,
     refetchInterval: 45_000,
   });
 
@@ -388,15 +390,17 @@ export default function ProfilePage() {
                 Saved details are locked for rider safety. Only blank fields can be filled once.
               </Typography>
             </Box>
-            <Button
-              size="small"
-              variant="text"
-              startIcon={<SupportIcon />}
-              onClick={() => navigate('/support?category=profile_kyc_change')}
-              sx={{ fontWeight: 700 }}
-            >
-              Request Change
-            </Button>
+            {DELIVERY_FEATURE_FLAGS.support && (
+              <Button
+                size="small"
+                variant="text"
+                startIcon={<SupportIcon />}
+                onClick={() => navigate('/support?category=profile_kyc_change')}
+                sx={{ fontWeight: 700 }}
+              >
+                Request Change
+              </Button>
+            )}
           </Stack>
           <Grid container spacing={2}>
             <Grid item xs={12} sm={6}>
@@ -555,17 +559,20 @@ export default function ProfilePage() {
               icon={<LockIcon fontSize="small" />}
               sx={{ mt: 3, borderRadius: 2 }}
               action={
-                <Button
-                  size="small"
-                  color="inherit"
-                  sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
-                  onClick={() => navigate('/support?category=profile_kyc_change')}
-                >
-                  Raise Query
-                </Button>
+                DELIVERY_FEATURE_FLAGS.support ? (
+                  <Button
+                    size="small"
+                    color="inherit"
+                    sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+                    onClick={() => navigate('/support?category=profile_kyc_change')}
+                  >
+                    Raise Query
+                  </Button>
+                ) : undefined
               }
             >
-              All profile &amp; payout fields are locked. Raise a Support Query if any correction is required.
+              All profile &amp; payout fields are locked.
+              {DELIVERY_FEATURE_FLAGS.support ? ' Raise a Support Query if any correction is required.' : ''}
             </Alert>
           )}
         </Box>
@@ -585,15 +592,17 @@ export default function ProfilePage() {
                   : 'Uploaded documents lock automatically once saved.'}
             </Typography>
           </Box>
-          <Button
-            size="small"
-            variant="text"
-            startIcon={<SupportIcon />}
-            onClick={() => navigate('/support?category=profile_kyc_change')}
-            sx={{ fontWeight: 700 }}
-          >
-            Need Doc Update?
-          </Button>
+          {DELIVERY_FEATURE_FLAGS.support && (
+            <Button
+              size="small"
+              variant="text"
+              startIcon={<SupportIcon />}
+              onClick={() => navigate('/support?category=profile_kyc_change')}
+              sx={{ fontWeight: 700 }}
+            >
+              Need Doc Update?
+            </Button>
+          )}
         </Stack>
 
         <Stack spacing={1.5}>
@@ -697,42 +706,44 @@ export default function ProfilePage() {
       </Paper>
 
       {/* Rider Help & Support Queries Card */}
-      <Paper elevation={0} sx={{ p: { xs: 1.75, sm: 2.5 }, border: '1px solid #E2E8F0', borderRadius: 2.5, mb: 1.75 }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.25}>
-          <Box sx={{ minWidth: 0, flex: 1 }}>
-            <Stack direction="row" spacing={0.85} alignItems="center" flexWrap="wrap">
-              <SupportIcon sx={{ color: '#FF7900', fontSize: 19 }} />
-              <Typography variant="subtitle1" sx={{ fontWeight: 800, fontSize: '0.94rem' }}>
-                Help &amp; Support Queries
+      {DELIVERY_FEATURE_FLAGS.support && (
+        <Paper elevation={0} sx={{ p: { xs: 1.75, sm: 2.5 }, border: '1px solid #E2E8F0', borderRadius: 2.5, mb: 1.75 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.25}>
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Stack direction="row" spacing={0.85} alignItems="center" flexWrap="wrap">
+                <SupportIcon sx={{ color: '#FF7900', fontSize: 19 }} />
+                <Typography variant="subtitle1" sx={{ fontWeight: 800, fontSize: '0.94rem' }}>
+                  Help &amp; Support Queries
+                </Typography>
+                {(supportMeta?.unreadCount ?? 0) > 0 && (
+                  <Chip
+                    size="small"
+                    color="error"
+                    label={`${supportMeta!.unreadCount} New Reply`}
+                    sx={{ height: 20, fontSize: '0.67rem', fontWeight: 800 }}
+                  />
+                )}
+              </Stack>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.35, mt: 0.2 }}>
+                {supportMeta?.activeCount
+                  ? `${supportMeta.activeCount} active ticket(s) — report order, payout, app, or KYC change issues.`
+                  : 'Raise a ticket for order issues, COD/payout disputes, app bugs, or locked profile updates.'}
               </Typography>
-              {(supportMeta?.unreadCount ?? 0) > 0 && (
-                <Chip
-                  size="small"
-                  color="error"
-                  label={`${supportMeta!.unreadCount} New Reply`}
-                  sx={{ height: 20, fontSize: '0.67rem', fontWeight: 800 }}
-                />
-              )}
-            </Stack>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.35, mt: 0.2 }}>
-              {supportMeta?.activeCount
-                ? `${supportMeta.activeCount} active ticket(s) — report order, payout, app, or KYC change issues.`
-                : 'Raise a ticket for order issues, COD/payout disputes, app bugs, or locked profile updates.'}
-            </Typography>
-          </Box>
-          <Badge color="error" badgeContent={supportMeta?.unreadCount || 0} invisible={!supportMeta?.unreadCount}>
-            <Button
-              size="small"
-              variant="contained"
-              startIcon={<SupportIcon />}
-              onClick={() => navigate('/support')}
-              sx={{ fontWeight: 700 }}
-            >
-              Open Support
-            </Button>
-          </Badge>
-        </Stack>
-      </Paper>
+            </Box>
+            <Badge color="error" badgeContent={supportMeta?.unreadCount || 0} invisible={!supportMeta?.unreadCount}>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<SupportIcon />}
+                onClick={() => navigate('/support')}
+                sx={{ fontWeight: 700 }}
+              >
+                Open Support
+              </Button>
+            </Badge>
+          </Stack>
+        </Paper>
+      )}
 
       {/* Android App Download / Version Card */}
       <Paper elevation={0} sx={{ p: { xs: 1.75, sm: 2.5 }, border: '1px solid #E2E8F0', borderRadius: 2.5, mb: 1.75 }}>

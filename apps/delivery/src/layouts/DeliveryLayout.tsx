@@ -52,6 +52,7 @@ import {
 import type { DeliveryAssignment, DeliveryPartnerProfile } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
+import { DELIVERY_FEATURE_FLAGS } from '../config/featureFlags';
 import { useGeolocationSync } from '../hooks/useGeolocationSync';
 import { useAppReleaseUpdater } from '../hooks/useAppReleaseUpdater';
 import DeliveryPendingActivationView from '../components/auth/DeliveryPendingActivationView';
@@ -77,7 +78,9 @@ const DRAWER_WIDTH = 250;
 const NAV_ITEMS = [
   { label: 'Orders', path: '/', icon: <OrdersIcon /> },
   { label: 'Active Trip', path: '/active', icon: <ActiveTripIcon /> },
-  { label: 'Earnings', path: '/earnings', icon: <EarningsIcon /> },
+  ...(DELIVERY_FEATURE_FLAGS.earnings
+    ? [{ label: 'Earnings', path: '/earnings', icon: <EarningsIcon /> }]
+    : []),
   { label: 'Profile', path: '/profile', icon: <ProfileIcon /> },
 ];
 
@@ -160,7 +163,7 @@ export default function DeliveryLayout() {
         activeCount: Number(resp.data?.data?.activeCount || 0),
       };
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && DELIVERY_FEATURE_FLAGS.support,
     refetchInterval: 45_000,
   });
 
@@ -449,40 +452,42 @@ export default function DeliveryLayout() {
         })}
 
         {/* Rider Support & Queries Link */}
-        <ListItem disablePadding sx={{ mb: 0.75 }}>
-          <ListItemButton
-            component={RouterLink}
-            to="/support"
-            sx={{
-              borderRadius: 2,
-              py: 1.25,
-              bgcolor: location.pathname.startsWith('/support') ? '#FF7900' : 'transparent',
-              color: location.pathname.startsWith('/support') ? '#FFFFFF' : '#CBD5E1',
-              '&:hover': {
-                bgcolor: location.pathname.startsWith('/support') ? '#E85D04' : 'rgba(255,255,255,0.08)',
-                color: '#FFFFFF',
-              },
-            }}
-          >
-            <ListItemIcon
+        {DELIVERY_FEATURE_FLAGS.support && (
+          <ListItem disablePadding sx={{ mb: 0.75 }}>
+            <ListItemButton
+              component={RouterLink}
+              to="/support"
               sx={{
-                color: location.pathname.startsWith('/support') ? '#FFFFFF' : '#94A3B8',
-                minWidth: 38,
+                borderRadius: 2,
+                py: 1.25,
+                bgcolor: location.pathname.startsWith('/support') ? '#FF7900' : 'transparent',
+                color: location.pathname.startsWith('/support') ? '#FFFFFF' : '#CBD5E1',
+                '&:hover': {
+                  bgcolor: location.pathname.startsWith('/support') ? '#E85D04' : 'rgba(255,255,255,0.08)',
+                  color: '#FFFFFF',
+                },
               }}
             >
-              <Badge color="error" badgeContent={supportSummary?.unreadCount || 0} invisible={!supportSummary?.unreadCount}>
-                <SupportIcon />
-              </Badge>
-            </ListItemIcon>
-            <ListItemText
-              primary="Support & Queries"
-              primaryTypographyProps={{
-                fontWeight: location.pathname.startsWith('/support') ? 800 : 600,
-                fontSize: '0.9rem',
-              }}
-            />
-          </ListItemButton>
-        </ListItem>
+              <ListItemIcon
+                sx={{
+                  color: location.pathname.startsWith('/support') ? '#FFFFFF' : '#94A3B8',
+                  minWidth: 38,
+                }}
+              >
+                <Badge color="error" badgeContent={supportSummary?.unreadCount || 0} invisible={!supportSummary?.unreadCount}>
+                  <SupportIcon />
+                </Badge>
+              </ListItemIcon>
+              <ListItemText
+                primary="Support & Queries"
+                primaryTypographyProps={{
+                  fontWeight: location.pathname.startsWith('/support') ? 800 : 600,
+                  fontSize: '0.9rem',
+                }}
+              />
+            </ListItemButton>
+          </ListItem>
+        )}
       </List>
 
       <Divider sx={{ borderColor: '#1E293B' }} />
@@ -609,29 +614,31 @@ export default function DeliveryLayout() {
 
             {/* Support Shortcut + Clear Trip/Duty Control */}
             <Stack direction="row" alignItems="center" spacing={0.85}>
-              <Tooltip title="Rider Support & Queries">
-                <IconButton
-                  size="small"
-                  onClick={() => navigate('/support')}
-                  aria-label="Rider Support"
-                  sx={{
-                    width: 32,
-                    height: 32,
-                    border: '1px solid #E2E8F0',
-                    bgcolor: location.pathname.startsWith('/support') ? '#FFF7ED' : '#FFFFFF',
-                    color: location.pathname.startsWith('/support') ? '#FF7900' : '#64748B',
-                  }}
-                >
-                  <Badge
-                    color="error"
-                    badgeContent={supportSummary?.unreadCount || 0}
-                    invisible={!supportSummary?.unreadCount}
-                    sx={{ '& .MuiBadge-badge': { fontSize: '0.62rem', minWidth: 15, height: 15 } }}
+              {DELIVERY_FEATURE_FLAGS.support && (
+                <Tooltip title="Rider Support & Queries">
+                  <IconButton
+                    size="small"
+                    onClick={() => navigate('/support')}
+                    aria-label="Rider Support"
+                    sx={{
+                      width: 32,
+                      height: 32,
+                      border: '1px solid #E2E8F0',
+                      bgcolor: location.pathname.startsWith('/support') ? '#FFF7ED' : '#FFFFFF',
+                      color: location.pathname.startsWith('/support') ? '#FF7900' : '#64748B',
+                    }}
                   >
-                    <SupportIcon sx={{ fontSize: 18 }} />
-                  </Badge>
-                </IconButton>
-              </Tooltip>
+                    <Badge
+                      color="error"
+                      badgeContent={supportSummary?.unreadCount || 0}
+                      invisible={!supportSummary?.unreadCount}
+                      sx={{ '& .MuiBadge-badge': { fontSize: '0.62rem', minWidth: 15, height: 15 } }}
+                    >
+                      <SupportIcon sx={{ fontSize: 18 }} />
+                    </Badge>
+                  </IconButton>
+                </Tooltip>
+              )}
 
               {partner?.availabilityStatus === 'on_delivery' ? (
                 <Tooltip title="Active delivery in progress">

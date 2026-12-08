@@ -36,6 +36,7 @@ import type { DeliveryAssignment, DeliveryAssignmentStatus } from '@ornate/types
 import api from '../api/client';
 import React, { Suspense } from 'react';
 import { useDeliveryAuthStore } from '../store/auth.store';
+import { DELIVERY_FEATURE_FLAGS } from '../config/featureFlags';
 import type { GeolocationSyncState } from '../hooks/useGeolocationSync';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 const DeliveryRouteMap = lazyWithRetry(() => import('../components/map/DeliveryRouteMap'));
@@ -347,10 +348,14 @@ export default function ActiveDeliveryPage() {
             <Typography className="tnum" sx={{ fontWeight: 800, fontSize: '1rem', color: '#0F172A', lineHeight: 1.2 }}>
               Order #{assignment.orderNumber}
             </Typography>
-            <Typography variant="caption" className="tnum" sx={{ color: '#64748B', fontWeight: 600 }}>
-              Payout {formatRupeesFromPaise(assignment.payoutPaise)}
-              {displayDistanceKm !== null ? ` • ~${displayDistanceKm} km to ${dropUnlocked ? 'drop' : 'store'}` : ''}
-            </Typography>
+            {(DELIVERY_FEATURE_FLAGS.earnings || displayDistanceKm !== null) && (
+              <Typography variant="caption" className="tnum" sx={{ color: '#64748B', fontWeight: 600 }}>
+                {DELIVERY_FEATURE_FLAGS.earnings ? `Payout ${formatRupeesFromPaise(assignment.payoutPaise)}` : ''}
+                {displayDistanceKm !== null
+                  ? `${DELIVERY_FEATURE_FLAGS.earnings ? ' • ' : ''}~${displayDistanceKm} km to ${dropUnlocked ? 'drop' : 'store'}`
+                  : ''}
+              </Typography>
+            )}
           </Box>
           {assignment.isCod ? (
             <Chip
@@ -1017,27 +1022,29 @@ export default function ActiveDeliveryPage() {
                 >
                   Report an issue
                 </Button>
-                <Button
-                  fullWidth
-                  size="small"
-                  variant="text"
-                  startIcon={<SupportIcon sx={{ fontSize: '14px !important' }} />}
-                  onClick={() =>
-                    navigate(
-                      `/support?category=order_delivery&orderNumber=${encodeURIComponent(
-                        assignment.orderNumber,
-                      )}&assignmentId=${encodeURIComponent(assignment.id)}`,
-                    )
-                  }
-                  sx={{
-                    minHeight: 28,
-                    fontWeight: 600,
-                    fontSize: '0.73rem',
-                    color: '#64748B',
-                  }}
-                >
-                  Dispatch help for #{assignment.orderNumber}
-                </Button>
+                {DELIVERY_FEATURE_FLAGS.support && (
+                  <Button
+                    fullWidth
+                    size="small"
+                    variant="text"
+                    startIcon={<SupportIcon sx={{ fontSize: '14px !important' }} />}
+                    onClick={() =>
+                      navigate(
+                        `/support?category=order_delivery&orderNumber=${encodeURIComponent(
+                          assignment.orderNumber,
+                        )}&assignmentId=${encodeURIComponent(assignment.id)}`,
+                      )
+                    }
+                    sx={{
+                      minHeight: 28,
+                      fontWeight: 600,
+                      fontSize: '0.73rem',
+                      color: '#64748B',
+                    }}
+                  >
+                    Dispatch help for #{assignment.orderNumber}
+                  </Button>
+                )}
               </Stack>
             )}
           </Stack>
@@ -1046,8 +1053,10 @@ export default function ActiveDeliveryPage() {
 
       {assignment.status === 'delivered' && (
         <Alert severity="success" sx={{ borderRadius: 2.5 }}>
-          Delivered on {assignment.deliveredAt ? new Date(assignment.deliveredAt).toLocaleString('en-IN') : 'today'} •
-          Trip payout {formatRupeesFromPaise(assignment.payoutPaise)} credited!
+          Delivered on {assignment.deliveredAt ? new Date(assignment.deliveredAt).toLocaleString('en-IN') : 'today'}
+          {DELIVERY_FEATURE_FLAGS.earnings
+            ? ` • Trip payout ${formatRupeesFromPaise(assignment.payoutPaise)} credited!`
+            : '!'}
         </Alert>
       )}
 

@@ -26,6 +26,7 @@ import {
 import type { DeliveryAssignment } from '@ornate/types';
 import api from '../../api/client';
 import { resolveVisibleReceiverName } from '../../utils/navigation';
+import { DELIVERY_FEATURE_FLAGS } from '../../config/featureFlags';
 import SignaturePad from './SignaturePad';
 
 interface ProofOfDeliveryDialogProps {
@@ -440,39 +441,43 @@ export default function ProofOfDeliveryDialog({
               onChange={(e) => setRecipientName(e.target.value)}
             />
 
-            <Box>
-              <Typography variant="caption" sx={{ fontWeight: 700, color: '#475569', display: 'block', mb: 0.65 }}>
-                Parcel Photo Proof (Optional)
-              </Typography>
-              <Button
-                component="label"
-                variant="outlined"
-                fullWidth
-                size="small"
-                disabled={isUploadingPhoto}
-                startIcon={isUploadingPhoto ? <CircularProgress size={16} /> : <CameraIcon />}
-              >
-                {isUploadingPhoto ? 'Uploading Photo...' : photoUrl ? 'Retake / Replace Photo' : 'Capture / Upload Photo'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  hidden
-                  onChange={handlePhotoUpload}
-                />
-              </Button>
-              {photoUrl && (
-                <Box sx={{ mt: 1, borderRadius: 2, overflow: 'hidden', border: '1px solid #E2E8F0', maxHeight: 132 }}>
-                  <img
-                    src={photoUrl}
-                    alt="POD Preview"
-                    style={{ width: '100%', maxHeight: 132, objectFit: 'cover', display: 'block' }}
-                  />
+            {DELIVERY_FEATURE_FLAGS.pod && (
+              <>
+                <Box>
+                  <Typography variant="caption" sx={{ fontWeight: 700, color: '#475569', display: 'block', mb: 0.65 }}>
+                    Parcel Photo Proof (Optional)
+                  </Typography>
+                  <Button
+                    component="label"
+                    variant="outlined"
+                    fullWidth
+                    size="small"
+                    disabled={isUploadingPhoto}
+                    startIcon={isUploadingPhoto ? <CircularProgress size={16} /> : <CameraIcon />}
+                  >
+                    {isUploadingPhoto ? 'Uploading Photo...' : photoUrl ? 'Retake / Replace Photo' : 'Capture / Upload Photo'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      hidden
+                      onChange={handlePhotoUpload}
+                    />
+                  </Button>
+                  {photoUrl && (
+                    <Box sx={{ mt: 1, borderRadius: 2, overflow: 'hidden', border: '1px solid #E2E8F0', maxHeight: 132 }}>
+                      <img
+                        src={photoUrl}
+                        alt="POD Preview"
+                        style={{ width: '100%', maxHeight: 132, objectFit: 'cover', display: 'block' }}
+                      />
+                    </Box>
+                  )}
                 </Box>
-              )}
-            </Box>
 
-            <SignaturePad onChange={setSignatureDataUrl} />
+                <SignaturePad onChange={setSignatureDataUrl} />
+              </>
+            )}
 
             <TextField
               fullWidth
