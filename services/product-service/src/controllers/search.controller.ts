@@ -87,18 +87,25 @@ export async function searchProducts(req: Request, res: Response, next: NextFunc
     }
 
     const prodCollection = getProductModel();
-    const [rawDocs, total] = await Promise.all([
+    const [rawDocs, total, categories] = await Promise.all([
       prodCollection
-        .find(filter)
+        .find(filter, {
+          projection: {
+            priceHistory: 0,
+            createdBy: 0,
+            seoTitle: 0,
+            seoDescription: 0,
+            lowStockThreshold: 0,
+            taxClass: 0,
+          },
+        })
         .sort(sortOption)
         .skip((page - 1) * limit)
         .limit(limit)
         .toArray(),
       prodCollection.countDocuments(filter),
+      getCategoryModel().find({}, { projection: { _id: 1, name: 1 } }).toArray(),
     ]);
-
-    // Categories map for categoryName resolution
-    const categories = await getCategoryModel().find({}).toArray();
     const catMap = new Map(categories.map((c) => [c._id.toString(), c.name]));
 
     const products: PublicProduct[] = rawDocs.map((doc: any) => {
@@ -152,11 +159,17 @@ export async function getSuggestions(req: Request, res: Response, next: NextFunc
 
     const [products, categories] = await Promise.all([
       getProductModel()
-        .find({ name: { $regex: q, $options: 'i' }, status: 'active', isPublished: true })
+        .find(
+          { name: { $regex: q, $options: 'i' }, status: 'active', isPublished: true },
+          { projection: { name: 1, slug: 1, images: { $slice: 1 } } },
+        )
         .limit(5)
         .toArray(),
       getCategoryModel()
-        .find({ name: { $regex: q, $options: 'i' } })
+        .find(
+          { name: { $regex: q, $options: 'i' } },
+          { projection: { name: 1, slug: 1 } },
+        )
         .limit(3)
         .toArray(),
     ]);

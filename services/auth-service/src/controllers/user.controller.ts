@@ -426,7 +426,7 @@ export async function setDefaultAddress(req: Request, res: Response, next: NextF
 export async function getWishlist(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const userId = req.user!.userId;
-    const wishlist = await Wishlist.findOne({ userId });
+    const wishlist = await Wishlist.findOne({ userId }).select('products').lean();
     res.json({ success: true, data: wishlist ? wishlist.products : [] });
   } catch (err) {
     next(err);
@@ -498,9 +498,11 @@ export async function adminListCustomers(req: Request, res: Response, next: Next
 
     const [items, total] = await Promise.all([
       Customer.find(filter)
+        .select('-passwordHash -emailOtp -emailOtpExpires -emailVerificationToken -emailVerificationExpires -resetPasswordToken -resetPasswordExpires -__v')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       Customer.countDocuments(filter),
     ]);
 

@@ -143,7 +143,7 @@ export async function getInvoiceByOrderId(req: Request, res: Response, next: Nex
         { orderNumber: `ORD-${cleanId}` },
         { orderNumber: cleanId },
       ],
-    });
+    }).lean();
     if (!invoice) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Invoice not found for this order.' } });
       return;
@@ -159,16 +159,17 @@ export async function getInvoiceById(req: Request, res: Response, next: NextFunc
     const id = String(req.params.id || '');
     const isObjectId = Boolean(String(id).match(/^[0-9a-fA-F]{24}$/));
     const cleanId = id ? id.replace(/^ORD-/i, '') : '';
+    const upperId = id.toUpperCase();
     const invoice = await Invoice.findOne({
       $or: [
         { invoiceNumber: id },
-        { invoiceNumber: { $regex: `^${id}$`, $options: 'i' } },
+        ...(upperId !== id ? [{ invoiceNumber: upperId }] : []),
         { orderNumber: id },
         { orderNumber: `ORD-${cleanId}` },
         { orderId: id },
         ...(isObjectId ? [{ _id: id }] : []),
       ],
-    });
+    }).lean();
 
     if (!invoice) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Invoice not found.' } });
@@ -263,10 +264,11 @@ export async function renderInvoiceHtml(req: Request, res: Response, next: NextF
     const isObjectId = Boolean(rawId.match(/^[0-9a-fA-F]{24}$/));
     const cleanId = rawId.replace(/^ORD-/i, '');
 
-    let inv: IInvoiceDoc | null = await Invoice.findOne({
+    const upperRawId = rawId.toUpperCase();
+    let inv = await Invoice.findOne({
       $or: [
         { invoiceNumber: rawId },
-        { invoiceNumber: { $regex: `^${rawId}$`, $options: 'i' } },
+        ...(upperRawId !== rawId ? [{ invoiceNumber: upperRawId }] : []),
         { orderNumber: rawId },
         { orderNumber: `ORD-${cleanId}` },
         { orderNumber: cleanId },
@@ -274,7 +276,7 @@ export async function renderInvoiceHtml(req: Request, res: Response, next: NextF
         { orderId: cleanId },
         ...(isObjectId ? [{ _id: rawId }] : []),
       ],
-    });
+    }).lean<IInvoiceDoc | null>();
 
     // If still not found, fallback to on-the-fly generation from order-service!
     if (!inv) {
@@ -819,18 +821,82 @@ export async function adminListInvoices(req: Request, res: Response, next: NextF
       });
       const paidOrders = paidOrdersRes.data?.data?.items || [];
       if (Array.isArray(paidOrders) && paidOrders.length > 0) {
-        for (const po of paidOrders) {
+        const orderIds = paidOrders.map((po: any) => String(po._id || po.id || '')).filter(Boolean);
+        const orderNums = paidOrders.map((po: any) => String(po.orderNumber || '')).filter(Boolean);
+
+        const existingInvoices =
+          orderIds.length > 0 || orderNums.length > 0
+            ? await Invoice.find({
+                $or: [
+                  ...(orderIds.length > 0 ? [{ orderId: { $in: orderIds } }] : []),
+                  ...(orderNums.length > 0 ? [{ orderNumber: { $in: orderNums } }] : []),
+                ],
+              })
+                .select('orderId orderNumber')
+                .lean()
+            : [];
+
+        const existingOrderIds = new Set(existingInvoices.map((inv: any) => String(inv.orderId || '')));
+        const existingOrderNums = new Set(existingInvoices.map((inv: any) => String(inv.orderNumber || '')));
+
+        const missingOrders = paidOrders.filter((po: any) => {
           const poId = String(po._id || po.id || '');
-          const poNum = po.orderNumber || '';
-          const hasInv = await Invoice.exists({
-            $or: [
-              ...(poId ? [{ orderId: poId }] : []),
-              ...(poNum ? [{ orderNumber: poNum }] : []),
-            ],
+          const poNum = String(po.orderNumber || '');
+          return !(poId && existingOrderIds.has(poId)) && !(poNum && existingOrderNums.has(poNum));
+        });
+
+        if (missingOrders.length > 0) {
+          const invoiceDocsToInsert = missingOrders.map((orderData: any, idx: number) => {
+            const oId = String(orderData._id || orderData.id || '');
+            const oNum = orderData.orderNumber || (oId ? `ORD-${oId}` : '');
+            const randomNum = Math.floor(1000 + Math.random() * 9000);
+            const invoiceNumber = `INV-2026-${randomNum}-${idx}`;
+            const lineItems = (orderData.items || []).map((it: any) => ({
+              name: it.name || it.productName || 'Catalog Product',
+              sku: it.sku || `SKU-${Math.floor(1000 + Math.random() * 9000)}`,
+              quantity: it.quantity || 1,
+              unitPrice: it.unitApplicablePrice || it.unitPrice || 0,
+              discount: it.discount || 0,
+              taxRate: 18,
+              taxAmount: Math.round(((it.lineTotal || (it.unitPrice || 0) * (it.quantity || 1)) * 0.18) / 1.18),
+              lineTotal: it.lineTotal || (it.unitPrice || 0) * (it.quantity || 1),
+            }));
+            const subtotal =
+              orderData.pricing?.subtotal || lineItems.reduce((acc: number, l: any) => acc + l.lineTotal, 0);
+            const couponDiscount = orderData.pricing?.couponDiscount || 0;
+            const grossAfterDiscount = Math.max(0, subtotal - couponDiscount);
+            const totalIncludedTax = orderData.pricing?.tax || Math.round((grossAfterDiscount * 0.18) / 1.18);
+            const taxableValue = Math.max(0, grossAfterDiscount - totalIncludedTax);
+            const cgst = Math.round(totalIncludedTax / 2);
+            const sgst = totalIncludedTax - cgst;
+            return {
+              invoiceNumber,
+              orderId: oId || oNum,
+              orderNumber: oNum || `ORD-${oId}`,
+              invoiceDate: orderData.createdAt ? new Date(orderData.createdAt).toISOString() : new Date().toISOString(),
+              sellerDetails: DEFAULT_SELLER,
+              customerDetails: {
+                name: orderData.customerName || orderData.shippingAddress?.name || 'Customer',
+                email: orderData.customerEmail || 'customer@example.com',
+                phone: orderData.shippingAddress?.phone || '',
+                billingAddress: orderData.billingAddress || orderData.shippingAddress,
+              },
+              lineItems,
+              taxBreakdown: [
+                { description: 'CGST (9% Included)', rate: 9, taxableAmount: taxableValue, taxAmount: cgst },
+                { description: 'SGST (9% Included)', rate: 9, taxableAmount: taxableValue, taxAmount: sgst },
+              ],
+              subtotal,
+              couponDiscount,
+              shippingCharge: orderData.pricing?.shippingCharge || 0,
+              totalTax: cgst + sgst,
+              grandTotal:
+                orderData.pricing?.grandTotal || grossAfterDiscount + (orderData.pricing?.shippingCharge || 0),
+              currency: 'INR',
+              paymentReference: orderData.paymentReference || orderData.gatewayOrderId || orderData.cashfreeOrderId,
+            };
           });
-          if (!hasInv) {
-            await createOrGetInvoiceForOrder(po).catch(() => {});
-          }
+          await Invoice.insertMany(invoiceDocsToInsert, { ordered: false }).catch(() => {});
         }
       }
     } catch {
@@ -871,7 +937,8 @@ export async function adminListInvoices(req: Request, res: Response, next: NextF
       Invoice.find(filter)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       Invoice.countDocuments(filter),
     ]);
 

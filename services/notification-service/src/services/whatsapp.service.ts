@@ -243,6 +243,47 @@ export class WhatsAppService {
   }
 
   /**
+   * Uploads a media file (e.g. PDF invoice) to Meta WhatsApp Media API and returns the media ID.
+   */
+  public async uploadMedia(
+    buffer: Buffer,
+    filename: string,
+    mimeType = 'application/pdf',
+  ): Promise<string | null> {
+    if (!this.isConfigured() || !buffer || buffer.length === 0) {
+      return null;
+    }
+
+    try {
+      const form = new FormData();
+      form.append('messaging_product', 'whatsapp');
+      form.append('type', mimeType);
+      form.append('file', new Blob([new Uint8Array(buffer)], { type: mimeType }), filename);
+
+      const url = `https://graph.facebook.com/${this.config.apiVersion}/${this.config.phoneNumberId}/media`;
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.config.token}`,
+        },
+        body: form,
+      });
+
+      const data = (await resp.json()) as { id?: string; error?: unknown };
+      if (!resp.ok || !data?.id) {
+        log.warn({ status: resp.status, data, filename }, 'Failed to upload media to Meta WhatsApp API');
+        return null;
+      }
+
+      log.info({ mediaId: data.id, filename }, 'Uploaded media to Meta WhatsApp API');
+      return data.id;
+    } catch (err: any) {
+      log.warn({ err: err?.message, filename }, 'Error uploading media to Meta WhatsApp API');
+      return null;
+    }
+  }
+
+  /**
    * Sends a pre-approved Meta template first, falling back to freeform text if the template
    * is not yet approved/available in Meta (e.g. error codes 132001 / 132000 / 132015).
    */
@@ -250,27 +291,30 @@ export class WhatsAppService {
     to: string;
     templateName: string;
     bodyParams: unknown[];
+    headerComponents?: any[];
+    buttonComponents?: any[];
     fallbackText: string;
     previewUrl?: boolean;
   }): Promise<WhatsAppSendResult> {
-    const components =
-      options.bodyParams.length > 0
-        ? [
-            {
-              type: 'body',
-              parameters: options.bodyParams.map((param) => ({
-                type: 'text',
-                text: this.sanitizeTemplateParam(param),
-              })),
-            },
-          ]
-        : undefined;
+    const components: any[] = [...(options.headerComponents || [])];
+    if (options.bodyParams.length > 0) {
+      components.push({
+        type: 'body',
+        parameters: options.bodyParams.map((param) => ({
+          type: 'text',
+          text: this.sanitizeTemplateParam(param),
+        })),
+      });
+    }
+    if (options.buttonComponents && options.buttonComponents.length > 0) {
+      components.push(...options.buttonComponents);
+    }
 
     const templateRes = await this.sendTemplateMessage({
       to: options.to,
       templateName: options.templateName,
       languageCode: this.config.templateLanguage,
-      components,
+      components: components.length > 0 ? components : undefined,
     });
 
     if (templateRes.success) {
@@ -293,6 +337,22 @@ export class WhatsAppService {
       message: options.fallbackText,
       previewUrl: options.previewUrl,
     });
+  }
+
+  private buildOrderUrlButtonComponent(orderNumber: string) {
+    return [
+      {
+        type: 'button',
+        sub_type: 'url',
+        index: '0',
+        parameters: [
+          {
+            type: 'text',
+            text: this.sanitizeTemplateParam(orderNumber),
+          },
+        ],
+      },
+    ];
   }
 
   /**
@@ -345,11 +405,35 @@ export class WhatsAppService {
     grandTotal: number; // in paise
     itemCount?: number;
     paymentMethod?: string;
+    invoiceNumber?: string;
+    pdfBuffer?: Buffer;
   }): Promise<WhatsAppSendResult> {
     const safeName = data.name || 'Valued Customer';
     const totalRupees = ((data.grandTotal || 0) / 100).toFixed(2);
     const orderNum = data.orderNumber;
     const paymentMethodText = data.paymentMethod ? ` (${data.paymentMethod.toUpperCase()})` : '';
+    const invoiceFilename = `Tax-Invoice-${data.invoiceNumber || orderNum}.pdf`;
+
+    let headerComponents: any[] | undefined;
+    if (data.pdfBuffer && data.pdfBuffer.length > 0) {
+      const mediaId = await this.uploadMedia(data.pdfBuffer, invoiceFilename, 'application/pdf');
+      if (mediaId) {
+        headerComponents = [
+          {
+            type: 'header',
+            parameters: [
+              {
+                type: 'document',
+                document: {
+                  id: mediaId,
+                  filename: invoiceFilename,
+                },
+              },
+            ],
+          },
+        ];
+      }
+    }
 
     const message = [
       `🛍️ *Order Confirmed!*`,
@@ -361,7 +445,7 @@ export class WhatsAppService {
       `📑 *Tax Invoice:* We have generated your GST tax invoice and sent a copy to your registered email.`,
       '',
       `Track your order status live anytime:`,
-      `👉 https://eshopy.biz/account/orders`,
+      `👉 https://www.eshopy.biz/orders/${orderNum}`,
       '',
       `We are preparing your package for dispatch. You will receive courier tracking details once your shipment leaves our warehouse.`,
       '',
@@ -372,7 +456,9 @@ export class WhatsAppService {
     return this.sendTemplateWithFallback({
       to: data.to,
       templateName: 'eshopy_order_confirmed',
+      headerComponents,
       bodyParams: [safeName, orderNum, String(data.itemCount ?? 1), totalRupees],
+      buttonComponents: this.buildOrderUrlButtonComponent(orderNum),
       fallbackText: message,
       previewUrl: true,
     });
@@ -401,7 +487,7 @@ export class WhatsAppService {
       `📦 *Courier Partner:* ${courier}`,
       data.trackingNumber ? `🔢 *Tracking (AWB):* ${data.trackingNumber}` : null,
       data.deliveryOtp ? `🔑 *Delivery Confirmation OTP:* *${data.deliveryOtp}*` : null,
-      data.trackingUrl ? `🔗 *Track Live:* ${data.trackingUrl}` : `🔗 *Track Live:* https://eshopy.biz/account/orders`,
+      data.trackingUrl ? `🔗 *Track Live:* ${data.trackingUrl}` : `🔗 *Track Live:* https://www.eshopy.biz/orders/${data.orderNumber}`,
       '',
       data.deliveryOtp
         ? `Share this 4-digit OTP with your E-Shopy rider only after inspecting and receiving your parcel.`
@@ -421,8 +507,8 @@ export class WhatsAppService {
         data.orderNumber,
         courier,
         data.trackingNumber || 'N/A',
-        data.deliveryOtp || 'N/A',
       ],
+      buttonComponents: this.buildOrderUrlButtonComponent(data.orderNumber),
       fallbackText: message,
       previewUrl: true,
     });
@@ -446,7 +532,7 @@ export class WhatsAppService {
       `We hope you love your purchase! If you have any feedback or concerns, our customer support is always here for you.`,
       '',
       `Rate your experience:`,
-      `👉 https://eshopy.biz/account/orders`,
+      `👉 https://www.eshopy.biz/orders/${data.orderNumber}`,
       '',
       `Thank you for shopping with E-Shopy! ✨`,
       `Support: +91 7676518566 | eshopy650@gmail.com`,
@@ -456,6 +542,7 @@ export class WhatsAppService {
       to: data.to,
       templateName: 'eshopy_order_delivered',
       bodyParams: [safeName, data.orderNumber],
+      buttonComponents: this.buildOrderUrlButtonComponent(data.orderNumber),
       fallbackText: message,
       previewUrl: true,
     });

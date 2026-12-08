@@ -19,60 +19,68 @@ export async function notifyWelcome(req: Request, res: Response, next: NextFunct
 
     const results: Record<string, any> = {};
 
+    const tasks: Promise<void>[] = [];
+
     // 1. Send Branded Welcome Email
     if (to) {
-      try {
-        const emailRes = await emailService.sendWelcomeEmail({
-          to,
-          name: safeName,
-          customerId,
-          loginUrl: targetLoginUrl,
-        });
-        results.email = emailRes;
+      tasks.push((async () => {
+        try {
+          const emailRes = await emailService.sendWelcomeEmail({
+            to,
+            name: safeName,
+            customerId,
+            loginUrl: targetLoginUrl,
+          });
+          results.email = emailRes;
 
-        await NotificationLog.create({
-          recipient: to,
-          subject: `Welcome to E-Shopy, ${safeName}!`,
-          type: 'customer_welcome',
-          channel: 'email',
-          status: emailRes.success ? 'sent' : 'failed',
-          deliveryStatus: emailRes.success ? 'sent' : 'failed',
-          body: `Welcome email sent to ${to} (Customer ID: ${customerId || 'N/A'})`,
-          metadata: { customerId, loginUrl: targetLoginUrl },
-        }).catch((err) => log.warn({ err }, 'Failed to save welcome email log'));
-      } catch (err: any) {
-        log.error({ err, to }, 'Error sending welcome email');
-        results.email = { success: false, error: err.message };
-      }
+          await NotificationLog.create({
+            recipient: to,
+            subject: `Welcome to E-Shopy, ${safeName}!`,
+            type: 'customer_welcome',
+            channel: 'email',
+            status: emailRes.success ? 'sent' : 'failed',
+            deliveryStatus: emailRes.success ? 'sent' : 'failed',
+            body: `Welcome email sent to ${to} (Customer ID: ${customerId || 'N/A'})`,
+            metadata: { customerId, loginUrl: targetLoginUrl },
+          }).catch((err) => log.warn({ err }, 'Failed to save welcome email log'));
+        } catch (err: any) {
+          log.error({ err, to }, 'Error sending welcome email');
+          results.email = { success: false, error: err.message };
+        }
+      })());
     }
 
     // 2. Send Welcome WhatsApp Message
     if (phone) {
-      try {
-        const waRes = await whatsappService.sendWelcomeWhatsApp({
-          to: String(phone),
-          name: safeName,
-          customerId,
-          loginUrl: targetLoginUrl,
-        });
-        results.whatsapp = waRes;
+      tasks.push((async () => {
+        try {
+          const waRes = await whatsappService.sendWelcomeWhatsApp({
+            to: String(phone),
+            name: safeName,
+            customerId,
+            loginUrl: targetLoginUrl,
+          });
+          results.whatsapp = waRes;
 
-        await NotificationLog.create({
-          recipient: waRes.recipient,
-          subject: 'WhatsApp Welcome',
-          type: 'customer_welcome',
-          channel: 'whatsapp',
-          status: waRes.success ? 'sent' : 'failed',
-          deliveryStatus: waRes.success ? 'sent' : 'failed',
-          whatsappMessageId: waRes.messageId,
-          body: `Welcome WhatsApp sent to ${waRes.recipient}`,
-          metadata: { metaResponse: waRes.data, error: waRes.error },
-        }).catch((err) => log.warn({ err }, 'Failed to save welcome whatsapp log'));
-      } catch (err: any) {
-        log.error({ err, phone }, 'Error sending welcome WhatsApp');
-        results.whatsapp = { success: false, error: err.message };
-      }
+          await NotificationLog.create({
+            recipient: waRes.recipient,
+            subject: 'WhatsApp Welcome',
+            type: 'customer_welcome',
+            channel: 'whatsapp',
+            status: waRes.success ? 'sent' : 'failed',
+            deliveryStatus: waRes.success ? 'sent' : 'failed',
+            whatsappMessageId: waRes.messageId,
+            body: `Welcome WhatsApp sent to ${waRes.recipient}`,
+            metadata: { metaResponse: waRes.data, error: waRes.error },
+          }).catch((err) => log.warn({ err }, 'Failed to save welcome whatsapp log'));
+        } catch (err: any) {
+          log.error({ err, phone }, 'Error sending welcome WhatsApp');
+          results.whatsapp = { success: false, error: err.message };
+        }
+      })());
     }
+
+    await Promise.all(tasks);
 
     res.json({
       success: true,
@@ -172,68 +180,77 @@ export async function notifyOrderConfirmed(req: Request, res: Response, next: Ne
     }
 
     const results: Record<string, any> = {};
+    const tasks: Promise<void>[] = [];
 
     // 1. Dispatch Order Confirmation Email with Attached PDF
     if (to) {
-      try {
-        const emailRes = await emailService.sendOrderConfirmedEmail({
-          to,
-          name: safeName,
-          orderNumber,
-          items: normalizedItems,
-          grandTotal: computedGrandTotal,
-          paymentReference,
-          shippingAddress: safeShipping,
-          pdfBuffer,
-        });
-        results.email = emailRes;
+      tasks.push((async () => {
+        try {
+          const emailRes = await emailService.sendOrderConfirmedEmail({
+            to,
+            name: safeName,
+            orderNumber,
+            items: normalizedItems,
+            grandTotal: computedGrandTotal,
+            paymentReference,
+            shippingAddress: safeShipping,
+            pdfBuffer,
+          });
+          results.email = emailRes;
 
-        await NotificationLog.create({
-          recipient: to,
-          subject: `Order Confirmed - #${orderNumber}`,
-          type: 'order_confirmed',
-          channel: 'email',
-          status: emailRes.success ? 'sent' : 'failed',
-          deliveryStatus: emailRes.success ? 'sent' : 'failed',
-          body: `Order #${orderNumber} confirmed. Total: ₹${(computedGrandTotal / 100).toFixed(2)}. Tax Invoice attached.`,
-          metadata: { orderNumber, invoiceNumber: invoiceNum, grandTotal: computedGrandTotal },
-        }).catch((err) => log.warn({ err }, 'Failed to save order confirmed email log'));
-      } catch (err: any) {
-        log.error({ err, to, orderNumber }, 'Error sending order confirmed email');
-        results.email = { success: false, error: err.message };
-      }
+          await NotificationLog.create({
+            recipient: to,
+            subject: `Order Confirmed - #${orderNumber}`,
+            type: 'order_confirmed',
+            channel: 'email',
+            status: emailRes.success ? 'sent' : 'failed',
+            deliveryStatus: emailRes.success ? 'sent' : 'failed',
+            body: `Order #${orderNumber} confirmed. Total: ₹${(computedGrandTotal / 100).toFixed(2)}. Tax Invoice attached.`,
+            metadata: { orderNumber, invoiceNumber: invoiceNum, grandTotal: computedGrandTotal },
+          }).catch((err) => log.warn({ err }, 'Failed to save order confirmed email log'));
+        } catch (err: any) {
+          log.error({ err, to, orderNumber }, 'Error sending order confirmed email');
+          results.email = { success: false, error: err.message };
+        }
+      })());
     }
 
     // 2. Dispatch Order Confirmation WhatsApp Message
     const targetPhone = phone || safeShipping.phone;
     if (targetPhone) {
-      try {
-        const waRes = await whatsappService.sendOrderConfirmedWhatsApp({
-          to: String(targetPhone),
-          name: safeName,
-          orderNumber,
-          grandTotal: computedGrandTotal,
-          itemCount: normalizedItems.reduce((acc: number, it: any) => acc + (it.quantity || 1), 0),
-          paymentMethod,
-        });
-        results.whatsapp = waRes;
+      tasks.push((async () => {
+        try {
+          const waRes = await whatsappService.sendOrderConfirmedWhatsApp({
+            to: String(targetPhone),
+            name: safeName,
+            orderNumber,
+            grandTotal: computedGrandTotal,
+            itemCount: normalizedItems.reduce((acc: number, it: any) => acc + (it.quantity || 1), 0),
+            paymentMethod,
+            invoiceNumber: invoiceNum,
+            pdfBuffer,
+          });
+          results.whatsapp = waRes;
 
-        await NotificationLog.create({
-          recipient: waRes.recipient,
-          subject: `WhatsApp Order #${orderNumber} Confirmed`,
-          type: 'order_confirmed',
-          channel: 'whatsapp',
-          status: waRes.success ? 'sent' : 'failed',
-          deliveryStatus: waRes.success ? 'sent' : 'failed',
-          whatsappMessageId: waRes.messageId,
-          body: `WhatsApp order confirmation for #${orderNumber}`,
-          metadata: { orderNumber, grandTotal: computedGrandTotal, metaResponse: waRes.data, error: waRes.error },
-        }).catch((err) => log.warn({ err }, 'Failed to save order confirmed whatsapp log'));
-      } catch (err: any) {
-        log.error({ err, targetPhone, orderNumber }, 'Error sending order confirmed WhatsApp');
-        results.whatsapp = { success: false, error: err.message };
-      }
+          await NotificationLog.create({
+            recipient: waRes.recipient,
+            subject: `WhatsApp Order #${orderNumber} Confirmed`,
+            type: 'order_confirmed',
+            channel: 'whatsapp',
+            status: waRes.success ? 'sent' : 'failed',
+            deliveryStatus: waRes.success ? 'sent' : 'failed',
+            whatsappMessageId: waRes.messageId,
+            body: `WhatsApp order confirmation for #${orderNumber}`,
+            metadata: { orderNumber, grandTotal: computedGrandTotal, metaResponse: waRes.data, error: waRes.error },
+          }).catch((err) => log.warn({ err }, 'Failed to save order confirmed whatsapp log'));
+        } catch (err: any) {
+          log.error({ err, targetPhone, orderNumber }, 'Error sending order confirmed WhatsApp');
+          results.whatsapp = { success: false, error: err.message };
+        }
+      })());
     }
+
+    await Promise.all(tasks);
 
     res.json({
       success: true,
@@ -262,65 +279,72 @@ export async function notifyOrderDispatched(req: Request, res: Response, next: N
 
     const safeName = name || 'Customer';
     const results: Record<string, any> = {};
+    const tasks: Promise<void>[] = [];
 
     if (to) {
-      try {
-        const emailRes = await emailService.sendOrderDispatchedEmail({
-          to,
-          name: safeName,
-          orderNumber,
-          courierName: courierName || 'Express Logistics',
-          trackingNumber: trackingNumber || 'N/A',
-          trackingUrl,
-          deliveryOtp: deliveryOtp ? String(deliveryOtp) : undefined,
-        });
-        results.email = emailRes;
+      tasks.push((async () => {
+        try {
+          const emailRes = await emailService.sendOrderDispatchedEmail({
+            to,
+            name: safeName,
+            orderNumber,
+            courierName: courierName || 'Express Logistics',
+            trackingNumber: trackingNumber || 'N/A',
+            trackingUrl,
+            deliveryOtp: deliveryOtp ? String(deliveryOtp) : undefined,
+          });
+          results.email = emailRes;
 
-        await NotificationLog.create({
-          recipient: to,
-          subject: `Order #${orderNumber} Dispatched`,
-          type: 'order_dispatched',
-          channel: 'email',
-          status: emailRes.success ? 'sent' : 'failed',
-          deliveryStatus: emailRes.success ? 'sent' : 'failed',
-          body: `Order #${orderNumber} dispatched via ${courierName || 'Courier'} (Tracking: ${trackingNumber || 'N/A'})`,
-          metadata: { orderNumber, courierName, trackingNumber },
-        }).catch((err) => log.warn({ err }, 'Failed to save dispatched email log'));
-      } catch (err: any) {
-        log.error({ err, to, orderNumber }, 'Error sending dispatched email');
-        results.email = { success: false, error: err.message };
-      }
+          await NotificationLog.create({
+            recipient: to,
+            subject: `Order #${orderNumber} Dispatched`,
+            type: 'order_dispatched',
+            channel: 'email',
+            status: emailRes.success ? 'sent' : 'failed',
+            deliveryStatus: emailRes.success ? 'sent' : 'failed',
+            body: `Order #${orderNumber} dispatched via ${courierName || 'Courier'} (Tracking: ${trackingNumber || 'N/A'})`,
+            metadata: { orderNumber, courierName, trackingNumber },
+          }).catch((err) => log.warn({ err }, 'Failed to save dispatched email log'));
+        } catch (err: any) {
+          log.error({ err, to, orderNumber }, 'Error sending dispatched email');
+          results.email = { success: false, error: err.message };
+        }
+      })());
     }
 
     if (phone) {
-      try {
-        const waRes = await whatsappService.sendOrderDispatchedWhatsApp({
-          to: String(phone),
-          name: safeName,
-          orderNumber,
-          courierName,
-          trackingNumber,
-          trackingUrl,
-          deliveryOtp: deliveryOtp ? String(deliveryOtp) : undefined,
-        });
-        results.whatsapp = waRes;
+      tasks.push((async () => {
+        try {
+          const waRes = await whatsappService.sendOrderDispatchedWhatsApp({
+            to: String(phone),
+            name: safeName,
+            orderNumber,
+            courierName,
+            trackingNumber,
+            trackingUrl,
+            deliveryOtp: deliveryOtp ? String(deliveryOtp) : undefined,
+          });
+          results.whatsapp = waRes;
 
-        await NotificationLog.create({
-          recipient: waRes.recipient,
-          subject: `WhatsApp Order #${orderNumber} Dispatched`,
-          type: 'order_dispatched',
-          channel: 'whatsapp',
-          status: waRes.success ? 'sent' : 'failed',
-          deliveryStatus: waRes.success ? 'sent' : 'failed',
-          whatsappMessageId: waRes.messageId,
-          body: `WhatsApp dispatched notification for #${orderNumber}`,
-          metadata: { orderNumber, courierName, trackingNumber, metaResponse: waRes.data, error: waRes.error },
-        }).catch((err) => log.warn({ err }, 'Failed to save dispatched whatsapp log'));
-      } catch (err: any) {
-        log.error({ err, phone, orderNumber }, 'Error sending dispatched WhatsApp');
-        results.whatsapp = { success: false, error: err.message };
-      }
+          await NotificationLog.create({
+            recipient: waRes.recipient,
+            subject: `WhatsApp Order #${orderNumber} Dispatched`,
+            type: 'order_dispatched',
+            channel: 'whatsapp',
+            status: waRes.success ? 'sent' : 'failed',
+            deliveryStatus: waRes.success ? 'sent' : 'failed',
+            whatsappMessageId: waRes.messageId,
+            body: `WhatsApp dispatched notification for #${orderNumber}`,
+            metadata: { orderNumber, courierName, trackingNumber, metaResponse: waRes.data, error: waRes.error },
+          }).catch((err) => log.warn({ err }, 'Failed to save dispatched whatsapp log'));
+        } catch (err: any) {
+          log.error({ err, phone, orderNumber }, 'Error sending dispatched WhatsApp');
+          results.whatsapp = { success: false, error: err.message };
+        }
+      })());
     }
+
+    await Promise.all(tasks);
 
     res.json({
       success: true,
@@ -347,57 +371,64 @@ export async function notifyOrderDelivered(req: Request, res: Response, next: Ne
 
     const safeName = name || 'Customer';
     const results: Record<string, any> = {};
+    const tasks: Promise<void>[] = [];
 
     if (to) {
-      try {
-        const emailRes = await emailService.sendOrderDeliveredEmail({
-          to,
-          name: safeName,
-          orderNumber,
-        });
-        results.email = emailRes;
+      tasks.push((async () => {
+        try {
+          const emailRes = await emailService.sendOrderDeliveredEmail({
+            to,
+            name: safeName,
+            orderNumber,
+          });
+          results.email = emailRes;
 
-        await NotificationLog.create({
-          recipient: to,
-          subject: `Order #${orderNumber} Delivered`,
-          type: 'order_delivered',
-          channel: 'email',
-          status: emailRes.success ? 'sent' : 'failed',
-          deliveryStatus: emailRes.success ? 'sent' : 'failed',
-          body: `Order #${orderNumber} delivered to customer.`,
-          metadata: { orderNumber },
-        }).catch((err) => log.warn({ err }, 'Failed to save delivered email log'));
-      } catch (err: any) {
-        log.error({ err, to, orderNumber }, 'Error sending delivered email');
-        results.email = { success: false, error: err.message };
-      }
+          await NotificationLog.create({
+            recipient: to,
+            subject: `Order #${orderNumber} Delivered`,
+            type: 'order_delivered',
+            channel: 'email',
+            status: emailRes.success ? 'sent' : 'failed',
+            deliveryStatus: emailRes.success ? 'sent' : 'failed',
+            body: `Order #${orderNumber} delivered to customer.`,
+            metadata: { orderNumber },
+          }).catch((err) => log.warn({ err }, 'Failed to save delivered email log'));
+        } catch (err: any) {
+          log.error({ err, to, orderNumber }, 'Error sending delivered email');
+          results.email = { success: false, error: err.message };
+        }
+      })());
     }
 
     if (phone) {
-      try {
-        const waRes = await whatsappService.sendOrderDeliveredWhatsApp({
-          to: String(phone),
-          name: safeName,
-          orderNumber,
-        });
-        results.whatsapp = waRes;
+      tasks.push((async () => {
+        try {
+          const waRes = await whatsappService.sendOrderDeliveredWhatsApp({
+            to: String(phone),
+            name: safeName,
+            orderNumber,
+          });
+          results.whatsapp = waRes;
 
-        await NotificationLog.create({
-          recipient: waRes.recipient,
-          subject: `WhatsApp Order #${orderNumber} Delivered`,
-          type: 'order_delivered',
-          channel: 'whatsapp',
-          status: waRes.success ? 'sent' : 'failed',
-          deliveryStatus: waRes.success ? 'sent' : 'failed',
-          whatsappMessageId: waRes.messageId,
-          body: `WhatsApp delivered notification for #${orderNumber}`,
-          metadata: { orderNumber, metaResponse: waRes.data, error: waRes.error },
-        }).catch((err) => log.warn({ err }, 'Failed to save delivered whatsapp log'));
-      } catch (err: any) {
-        log.error({ err, phone, orderNumber }, 'Error sending delivered WhatsApp');
-        results.whatsapp = { success: false, error: err.message };
-      }
+          await NotificationLog.create({
+            recipient: waRes.recipient,
+            subject: `WhatsApp Order #${orderNumber} Delivered`,
+            type: 'order_delivered',
+            channel: 'whatsapp',
+            status: waRes.success ? 'sent' : 'failed',
+            deliveryStatus: waRes.success ? 'sent' : 'failed',
+            whatsappMessageId: waRes.messageId,
+            body: `WhatsApp delivered notification for #${orderNumber}`,
+            metadata: { orderNumber, metaResponse: waRes.data, error: waRes.error },
+          }).catch((err) => log.warn({ err }, 'Failed to save delivered whatsapp log'));
+        } catch (err: any) {
+          log.error({ err, phone, orderNumber }, 'Error sending delivered WhatsApp');
+          results.whatsapp = { success: false, error: err.message };
+        }
+      })());
     }
+
+    await Promise.all(tasks);
 
     res.json({
       success: true,
@@ -426,61 +457,68 @@ export async function notifyOrderCancelled(req: Request, res: Response, next: Ne
     const computedRefundAmount = refundAmount ? Number(refundAmount) : (refundRupees ? Math.round(Number(refundRupees) * 100) : undefined);
     const computedRefundRupees = refundRupees || (computedRefundAmount ? (computedRefundAmount / 100).toFixed(2) : undefined);
     const results: Record<string, any> = {};
+    const tasks: Promise<void>[] = [];
 
     if (to) {
-      try {
-        const emailRes = await emailService.sendOrderCancelledEmail({
-          to,
-          name: safeName,
-          orderNumber,
-          reason,
-          refundAmount: computedRefundAmount,
-        });
-        results.email = emailRes;
+      tasks.push((async () => {
+        try {
+          const emailRes = await emailService.sendOrderCancelledEmail({
+            to,
+            name: safeName,
+            orderNumber,
+            reason,
+            refundAmount: computedRefundAmount,
+          });
+          results.email = emailRes;
 
-        await NotificationLog.create({
-          recipient: to,
-          subject: `Order #${orderNumber} Cancelled`,
-          type: 'order_cancelled',
-          channel: 'email',
-          status: emailRes.success ? 'sent' : 'failed',
-          deliveryStatus: emailRes.success ? 'sent' : 'failed',
-          body: `Order #${orderNumber} cancelled. Reason: ${reason || 'N/A'}. Refund: ₹${computedRefundRupees || '0.00'}`,
-          metadata: { orderNumber, reason, refundRupees: computedRefundRupees },
-        }).catch((err) => log.warn({ err }, 'Failed to save cancelled email log'));
-      } catch (err: any) {
-        log.error({ err, to, orderNumber }, 'Error sending cancelled email');
-        results.email = { success: false, error: err.message };
-      }
+          await NotificationLog.create({
+            recipient: to,
+            subject: `Order #${orderNumber} Cancelled`,
+            type: 'order_cancelled',
+            channel: 'email',
+            status: emailRes.success ? 'sent' : 'failed',
+            deliveryStatus: emailRes.success ? 'sent' : 'failed',
+            body: `Order #${orderNumber} cancelled. Reason: ${reason || 'N/A'}. Refund: ₹${computedRefundRupees || '0.00'}`,
+            metadata: { orderNumber, reason, refundRupees: computedRefundRupees },
+          }).catch((err) => log.warn({ err }, 'Failed to save cancelled email log'));
+        } catch (err: any) {
+          log.error({ err, to, orderNumber }, 'Error sending cancelled email');
+          results.email = { success: false, error: err.message };
+        }
+      })());
     }
 
     if (phone) {
-      try {
-        const waRes = await whatsappService.sendOrderCancelledWhatsApp({
-          to: String(phone),
-          name: safeName,
-          orderNumber,
-          refundRupees: computedRefundRupees,
-          reason,
-        });
-        results.whatsapp = waRes;
+      tasks.push((async () => {
+        try {
+          const waRes = await whatsappService.sendOrderCancelledWhatsApp({
+            to: String(phone),
+            name: safeName,
+            orderNumber,
+            refundRupees: computedRefundRupees,
+            reason,
+          });
+          results.whatsapp = waRes;
 
-        await NotificationLog.create({
-          recipient: waRes.recipient,
-          subject: `WhatsApp Order #${orderNumber} Cancelled`,
-          type: 'order_cancelled',
-          channel: 'whatsapp',
-          status: waRes.success ? 'sent' : 'failed',
-          deliveryStatus: waRes.success ? 'sent' : 'failed',
-          whatsappMessageId: waRes.messageId,
-          body: `WhatsApp cancelled notification for #${orderNumber}`,
-          metadata: { orderNumber, reason, refundRupees: computedRefundRupees, metaResponse: waRes.data, error: waRes.error },
-        }).catch((err) => log.warn({ err }, 'Failed to save cancelled whatsapp log'));
-      } catch (err: any) {
-        log.error({ err, phone, orderNumber }, 'Error sending cancelled WhatsApp');
-        results.whatsapp = { success: false, error: err.message };
-      }
+          await NotificationLog.create({
+            recipient: waRes.recipient,
+            subject: `WhatsApp Order #${orderNumber} Cancelled`,
+            type: 'order_cancelled',
+            channel: 'whatsapp',
+            status: waRes.success ? 'sent' : 'failed',
+            deliveryStatus: waRes.success ? 'sent' : 'failed',
+            whatsappMessageId: waRes.messageId,
+            body: `WhatsApp cancelled notification for #${orderNumber}`,
+            metadata: { orderNumber, reason, refundRupees: computedRefundRupees, metaResponse: waRes.data, error: waRes.error },
+          }).catch((err) => log.warn({ err }, 'Failed to save cancelled whatsapp log'));
+        } catch (err: any) {
+          log.error({ err, phone, orderNumber }, 'Error sending cancelled WhatsApp');
+          results.whatsapp = { success: false, error: err.message };
+        }
+      })());
     }
+
+    await Promise.all(tasks);
 
     res.json({
       success: true,
@@ -614,7 +652,7 @@ export async function sendOrderConfirmation(req: Request, res: Response, next: N
 export async function listNotificationLogs(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
-    const logs = await NotificationLog.find().sort({ createdAt: -1 }).limit(limit);
+    const logs = await NotificationLog.find().sort({ createdAt: -1 }).limit(limit).lean();
     res.json({ success: true, data: logs });
   } catch (err) {
     next(err);

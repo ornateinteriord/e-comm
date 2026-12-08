@@ -164,9 +164,11 @@ export async function adminListPayments(req: Request, res: Response, next: NextF
 
     const [items, total] = await Promise.all([
       PaymentTransaction.find(filter)
+        .select('-razorpaySignature -gatewaySignature -paytmTxnToken -paytmChecksum -__v')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       PaymentTransaction.countDocuments(filter),
     ]);
 

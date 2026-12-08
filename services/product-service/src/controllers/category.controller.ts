@@ -13,11 +13,17 @@ function buildSlug(name: string): string {
 
 async function buildAncestors(
   parentId?: string | null,
+  preloadedParent?: any,
 ): Promise<Array<{ id: string; name: string; slug: string }>> {
   if (!parentId || !mongoose.Types.ObjectId.isValid(parentId)) return [];
-  const parent = await Category.findById(parentId);
+  const parent =
+    preloadedParent ||
+    (await Category.findById(parentId).select('ancestors name slug').lean());
   if (!parent) return [];
-  return [...parent.ancestors, { id: parent.id as string, name: parent.name, slug: parent.slug }];
+  return [
+    ...(parent.ancestors || []),
+    { id: String(parent._id), name: parent.name, slug: parent.slug },
+  ];
 }
 
 // GET /api/v1/categories
@@ -32,25 +38,40 @@ export async function listCategories(req: Request, res: Response, next: NextFunc
       else if (parentId) filter.parent = parentId;
     }
 
-    const categories = await Category.find(filter).sort({ order: 1, name: 1 }).lean();
+    const categories = await Category.find(filter)
+      .select('name slug image parent order isActive')
+      .sort({ order: 1, name: 1 })
+      .lean();
     const categoryIds = categories.map((cat) => cat._id);
     const categoryIdStrs = categoryIds.map((id) => id.toString());
 
-    // Aggregate active products by both root category and subcategory fields
-    const [catCounts, subObjCounts, subStrCounts] = await Promise.all([
-      Product.aggregate([
-        { $match: { category: { $in: categoryIds }, status: 'active', isPublished: true } },
-        { $group: { _id: '$category', count: { $sum: 1 } } },
-      ]),
-      Product.aggregate([
-        { $match: { subcategory: { $in: categoryIds }, status: 'active', isPublished: true } },
-        { $group: { _id: '$subcategory', count: { $sum: 1 } } },
-      ]),
-      Product.aggregate([
-        { $match: { subcategoryId: { $in: categoryIdStrs }, status: 'active', isPublished: true } },
-        { $group: { _id: '$subcategoryId', count: { $sum: 1 } } },
-      ]),
-    ]);
+    // Consolidate active product counts by root category and subcategory in a single $facet pipeline
+    const [facetRes] =
+      categoryIds.length > 0
+        ? await Product.aggregate([
+            { $match: { status: 'active', isPublished: true } },
+            {
+              $facet: {
+                catCounts: [
+                  { $match: { category: { $in: categoryIds } } },
+                  { $group: { _id: '$category', count: { $sum: 1 } } },
+                ],
+                subObjCounts: [
+                  { $match: { subcategory: { $in: categoryIds } } },
+                  { $group: { _id: '$subcategory', count: { $sum: 1 } } },
+                ],
+                subStrCounts: [
+                  { $match: { subcategoryId: { $in: categoryIdStrs } } },
+                  { $group: { _id: '$subcategoryId', count: { $sum: 1 } } },
+                ],
+              },
+            },
+          ])
+        : [{ catCounts: [], subObjCounts: [], subStrCounts: [] }];
+
+    const catCounts = facetRes?.catCounts || [];
+    const subObjCounts = facetRes?.subObjCounts || [];
+    const subStrCounts = facetRes?.subStrCounts || [];
 
     const catCountMap = new Map<string, number>(catCounts.map((c: any) => [c._id.toString(), c.count]));
     const subObjMap = new Map<string, number>(subObjCounts.map((c: any) => [c._id.toString(), c.count]));
@@ -116,7 +137,7 @@ export async function listCategories(req: Request, res: Response, next: NextFunc
 // GET /api/v1/categories/:slug
 export async function getCategoryBySlug(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const category = await Category.findOne({ slug: req.params.slug, isActive: true });
+    const category = await Category.findOne({ slug: req.params.slug, isActive: true }).lean();
     if (!category) {
       res.status(404).json({
         success: false,
@@ -125,15 +146,17 @@ export async function getCategoryBySlug(req: Request, res: Response, next: NextF
       return;
     }
 
-    const children = await Category.find({ parent: category._id, isActive: true }).sort({ order: 1, name: 1 });
+    const children = await Category.find({ parent: category._id, isActive: true })
+      .sort({ order: 1, name: 1 })
+      .lean();
     const formatted = {
-      ...category.toObject(),
+      ...category,
       id: category._id.toString(),
       _id: category._id.toString(),
       parent: category.parent ? category.parent.toString() : null,
       parentId: category.parent ? category.parent.toString() : null,
-      subcategories: children.map((c) => ({
-        ...c.toObject(),
+      subcategories: children.map((c: any) => ({
+        ...c,
         id: c._id.toString(),
         _id: c._id.toString(),
         parent: category._id.toString(),
@@ -158,26 +181,38 @@ export async function createCategory(req: Request, res: Response, next: NextFunc
     const targetParent = parent || parentId || null;
     let parentDoc: any = null;
 
-    if (targetParent) {
-      if (!mongoose.Types.ObjectId.isValid(targetParent)) {
-        res.status(400).json({ success: false, error: { code: 'INVALID_PARENT_ID', message: 'Invalid parent category ID.' } });
-        return;
-      }
-      parentDoc = await Category.findById(targetParent);
-      if (!parentDoc) {
-        res.status(404).json({ success: false, error: { code: 'PARENT_NOT_FOUND', message: 'Parent category not found.' } });
-        return;
-      }
-    }
-
     const baseSlug = buildSlug(String(name).trim());
+    const escapedBase = baseSlug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    const [loadedParent, existingSlugDocs] = await Promise.all([
+      targetParent
+        ? mongoose.Types.ObjectId.isValid(targetParent)
+          ? Category.findById(targetParent).select('ancestors name slug').lean()
+          : Promise.resolve('INVALID' as const)
+        : Promise.resolve(null),
+      Category.find({ slug: new RegExp(`^${escapedBase}(-\\d+)?$`) })
+        .select('slug')
+        .lean(),
+    ]);
+
+    if (loadedParent === 'INVALID') {
+      res.status(400).json({ success: false, error: { code: 'INVALID_PARENT_ID', message: 'Invalid parent category ID.' } });
+      return;
+    }
+    if (targetParent && !loadedParent) {
+      res.status(404).json({ success: false, error: { code: 'PARENT_NOT_FOUND', message: 'Parent category not found.' } });
+      return;
+    }
+    parentDoc = loadedParent;
+
+    const usedSlugs = new Set(existingSlugDocs.map((d: any) => d.slug));
     let slug = baseSlug;
     let counter = 1;
-    while (await Category.findOne({ slug })) {
+    while (usedSlugs.has(slug)) {
       slug = `${baseSlug}-${counter++}`;
     }
 
-    const ancestors = parentDoc ? await buildAncestors(parentDoc._id.toString()) : [];
+    const ancestors = parentDoc ? await buildAncestors(parentDoc._id.toString(), parentDoc) : [];
     const category = await Category.create({
       name: String(name).trim(),
       slug,
@@ -244,17 +279,19 @@ export async function updateCategory(req: Request, res: Response, next: NextFunc
           res.status(400).json({ success: false, error: { code: 'INVALID_PARENT_ID', message: 'Invalid parent category ID.' } });
           return;
         }
-        const parentDoc = await Category.findById(String(targetParent));
+        const [parentDoc, childCount] = await Promise.all([
+          Category.findById(String(targetParent)).select('ancestors name slug').lean(),
+          Category.countDocuments({ parent: category._id }),
+        ]);
         if (!parentDoc) {
           res.status(404).json({ success: false, error: { code: 'PARENT_NOT_FOUND', message: 'Parent category not found.' } });
           return;
         }
-        const wouldLoop = (parentDoc.ancestors || []).some((a) => String(a.id) === id);
+        const wouldLoop = (parentDoc.ancestors || []).some((a: any) => String(a.id) === id);
         if (wouldLoop) {
           res.status(422).json({ success: false, error: { code: 'CIRCULAR_REFERENCE', message: 'Cannot move a parent category underneath its own subcategory.' } });
           return;
         }
-        const childCount = await Category.countDocuments({ parent: category._id });
         if (childCount > 0) {
           res.status(409).json({
             success: false,
@@ -263,7 +300,7 @@ export async function updateCategory(req: Request, res: Response, next: NextFunc
           return;
         }
         updates.parent = parentDoc._id;
-        updates.ancestors = await buildAncestors(parentDoc._id.toString());
+        updates.ancestors = await buildAncestors(parentDoc._id.toString(), parentDoc);
       }
       delete updates.parentId;
     }
@@ -277,9 +314,19 @@ export async function updateCategory(req: Request, res: Response, next: NextFunc
       updates.name = trimmedName;
       const baseSlug = buildSlug(trimmedName);
       let candidateSlug = baseSlug || category.slug;
-      let counter = 1;
-      while (await Category.findOne({ slug: candidateSlug, _id: { $ne: category._id } })) {
-        candidateSlug = `${baseSlug}-${counter++}`;
+      if (baseSlug) {
+        const escapedBase = baseSlug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const existingSlugs = await Category.find({
+          slug: new RegExp(`^${escapedBase}(-\\d+)?$`),
+          _id: { $ne: category._id },
+        })
+          .select('slug')
+          .lean();
+        const usedSlugs = new Set(existingSlugs.map((d: any) => d.slug));
+        let counter = 1;
+        while (usedSlugs.has(candidateSlug)) {
+          candidateSlug = `${baseSlug}-${counter++}`;
+        }
       }
       updates.slug = candidateSlug;
     }
@@ -291,36 +338,44 @@ export async function updateCategory(req: Request, res: Response, next: NextFunc
     Object.assign(category, updates);
     await category.save();
 
-    // Cascade name/slug changes to descendants, products, and partner sellers
+    // Cascade name/slug changes to descendants, products, and partner sellers in parallel
     if (category.name !== previousName || category.slug !== previousSlug) {
-      await Category.updateMany(
-        { 'ancestors.id': category._id.toString() },
-        {
-          $set: {
-            'ancestors.$.name': category.name,
-            'ancestors.$.slug': category.slug,
+      const cascadeOps: Promise<unknown>[] = [
+        Category.updateMany(
+          { 'ancestors.id': category._id.toString() },
+          {
+            $set: {
+              'ancestors.$.name': category.name,
+              'ancestors.$.slug': category.slug,
+            },
           },
-        },
-      );
+        ),
+      ];
 
       if (category.name !== previousName) {
-        await Product.updateMany(
-          { $or: [{ subcategory: category._id }, { subcategoryId: category._id.toString() }] },
-          { $set: { subcategoryName: category.name } },
+        cascadeOps.push(
+          Product.updateMany(
+            { $or: [{ subcategory: category._id }, { subcategoryId: category._id.toString() }] },
+            { $set: { subcategoryName: category.name } },
+          ),
         );
 
         try {
           const authDb = mongoose.connection.useDb(process.env.AUTH_DB_NAME || 'ornate_auth', { useCache: true });
           const storesCol = authDb.collection('stores');
           const catIdStr = category._id.toString();
-          await Promise.all([
+          cascadeOps.push(
             storesCol.updateMany({ categoryId: catIdStr }, { $set: { categoryName: category.name } }),
             storesCol.updateMany({ subcategoryId: catIdStr }, { $set: { subcategoryName: category.name } }),
-          ]);
+          );
         } catch (syncErr) {
           log.warn({ syncErr, categoryId: id }, 'Non-fatal: failed to sync category rename to partner stores');
         }
       }
+
+      await Promise.all(cascadeOps).catch((syncErr) => {
+        log.warn({ syncErr, categoryId: id }, 'Non-fatal: failed to cascade category update');
+      });
     }
 
     const parentStr = category.parent ? category.parent.toString() : null;
@@ -349,14 +404,18 @@ export async function deleteCategory(req: Request, res: Response, next: NextFunc
   try {
     const { id } = req.params;
 
-    // Check for dependent products (either root category or subcategory)
-    const productCount = await Product.countDocuments({
-      $or: [
-        { category: id },
-        { subcategory: id },
-        { subcategoryId: id },
-      ],
-    });
+    // Check for dependent products and subcategories in parallel
+    const [productCount, childCount] = await Promise.all([
+      Product.countDocuments({
+        $or: [
+          { category: id },
+          { subcategory: id },
+          { subcategoryId: id },
+        ],
+      }),
+      Category.countDocuments({ parent: id }),
+    ]);
+
     if (productCount > 0) {
       res.status(409).json({
         success: false,
@@ -368,8 +427,6 @@ export async function deleteCategory(req: Request, res: Response, next: NextFunc
       return;
     }
 
-    // Check for subcategories
-    const childCount = await Category.countDocuments({ parent: id });
     if (childCount > 0) {
       res.status(409).json({
         success: false,

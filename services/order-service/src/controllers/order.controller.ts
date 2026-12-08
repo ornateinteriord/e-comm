@@ -415,19 +415,20 @@ export async function createCheckoutOrder(req: Request, res: Response, next: Nex
         : (mongoose.connection as any).client;
       const productDb = client ? client.db('ornate_products') : null;
       if (productDb && items.length > 0) {
-        await Promise.all(
-          items.map((item: any) => {
-            const isObjectId = mongoose.Types.ObjectId.isValid(item.productId);
-            const pQuery: any[] = [{ sku: item.sku }];
-            if (isObjectId) {
-              pQuery.unshift({ _id: new mongoose.Types.ObjectId(item.productId) });
-            }
-            return productDb.collection('products').updateOne(
-              { $or: pQuery },
-              { $inc: { stock: -item.quantity } },
-            );
-          }),
-        );
+        const bulkStockOps = items.map((item: any) => {
+          const isObjectId = mongoose.Types.ObjectId.isValid(item.productId);
+          const pQuery: any[] = [{ sku: item.sku }];
+          if (isObjectId) {
+            pQuery.unshift({ _id: new mongoose.Types.ObjectId(item.productId) });
+          }
+          return {
+            updateOne: {
+              filter: { $or: pQuery },
+              update: { $inc: { stock: -item.quantity } },
+            },
+          };
+        });
+        await productDb.collection('products').bulkWrite(bulkStockOps, { ordered: false });
       }
     } catch (stockDecErr) {
       log.warn({ stockDecErr }, 'Could not decrement product stock after order creation');
@@ -461,6 +462,7 @@ export async function getMyOrders(req: Request, res: Response, next: NextFunctio
 
     const [items, total] = await Promise.all([
       Order.find({ userId })
+        .select('-commissionBreakdown -commissionSkipped -shadowfaxDetails.rawResponse -deliveryDetails.trackingHistory')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -495,7 +497,7 @@ function getOrderQuery(idOrNumber: string | string[] | undefined) {
 
 export async function getOrderById(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const order = await Order.findOne(getOrderQuery(req.params.id));
+    const order = await Order.findOne(getOrderQuery(req.params.id)).lean();
 
     if (!order) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found.' } });
@@ -584,6 +586,7 @@ export async function adminListOrders(req: Request, res: Response, next: NextFun
 
     const [items, total] = await Promise.all([
       Order.find(filter)
+        .select('-commissionBreakdown -commissionSkipped -shadowfaxDetails.rawResponse -deliveryDetails.trackingHistory')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -732,7 +735,11 @@ export async function adminGetDashboardMetrics(_req: Request, res: Response, nex
         { $group: { _id: null, totalRevenue: { $sum: '$pricing.grandTotal' } } },
       ]),
       Order.countDocuments({ fulfilmentStatus: 'pending' }),
-      Order.find().sort({ createdAt: -1 }).limit(7).lean(),
+      Order.find()
+        .select('orderNumber userId customerName customerEmail pricing.grandTotal paymentStatus fulfilmentStatus createdAt')
+        .sort({ createdAt: -1 })
+        .limit(7)
+        .lean(),
     ]);
 
     const paidRevenue = paidOrdersResult[0]?.totalRevenue || 0;
@@ -890,7 +897,12 @@ export async function sellerListOrders(req: Request, res: Response, next: NextFu
     const query: any = { $or: matchConditions };
 
     const [orders, total] = await Promise.all([
-      Order.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      Order.find(query)
+        .select('-commissionBreakdown -commissionSkipped -shadowfaxDetails.rawResponse -deliveryDetails.trackingHistory')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
       Order.countDocuments(query),
     ]);
 
@@ -943,14 +955,14 @@ export async function sellerGetOrderDetails(req: Request, res: Response, next: N
         { orderNumber: orderId },
         ...(mongoose.Types.ObjectId.isValid(orderId) ? [{ _id: new mongoose.Types.ObjectId(orderId) }] : []),
       ],
-    });
+    }).lean();
 
     if (!order) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found.' } });
       return;
     }
 
-    const obj = order.toObject();
+    const obj = { ...order };
     const scope = { sellerId, categoryId, subcategoryId };
     obj.items = (obj.items || []).filter((it: any) => doesOrderItemMatchSeller(it, scope));
 
@@ -1269,7 +1281,9 @@ export async function adminGetShadowfaxQuote(req: Request, res: Response, next: 
         { orderNumber: orderId },
         ...(mongoose.Types.ObjectId.isValid(orderId) ? [{ _id: new mongoose.Types.ObjectId(orderId) }] : []),
       ],
-    });
+    })
+      .select('orderNumber items shippingAddress')
+      .lean();
 
     if (!order) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found.' } });

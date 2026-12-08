@@ -98,6 +98,10 @@ const deliveryWithdrawalSchema = new Schema<IDeliveryWithdrawal>(
 deliveryWithdrawalSchema.index({ partnerId: 1, createdAt: -1 });
 deliveryWithdrawalSchema.index({ partnerId: 1, status: 1, createdAt: -1 });
 deliveryWithdrawalSchema.index({ status: 1, createdAt: -1 });
+deliveryWithdrawalSchema.index({ status: 1, payoutMethod: 1, createdAt: -1 });
+deliveryWithdrawalSchema.index({ payoutMethod: 1, createdAt: -1 });
+deliveryWithdrawalSchema.index({ requestedAt: -1 });
+deliveryWithdrawalSchema.index({ createdAt: -1 });
 
 export const DeliveryWithdrawal = mongoose.model<IDeliveryWithdrawal>(
   'DeliveryWithdrawal',

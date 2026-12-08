@@ -47,6 +47,9 @@ const categorySchema = new Schema<ICategory>(
 );
 
 categorySchema.index({ parent: 1, isActive: 1, order: 1 });
+categorySchema.index({ parent: 1, isActive: 1, order: 1, name: 1 });
 categorySchema.index({ isActive: 1, order: 1 });
+categorySchema.index({ isActive: 1, order: 1, name: 1 });
+categorySchema.index({ 'ancestors.id': 1 });
 
 export const Category = mongoose.model<ICategory>('Category', categorySchema);

@@ -187,8 +187,13 @@ deliveryAssignmentSchema.index(
 
 // Fast partner task listing, active trip lookup, earnings aggregation & admin queues
 deliveryAssignmentSchema.index({ partnerId: 1, status: 1, updatedAt: -1 });
+deliveryAssignmentSchema.index({ partnerId: 1, status: 1, deliveredAt: -1, updatedAt: -1 });
+deliveryAssignmentSchema.index({ partnerId: 1, status: 1, createdAt: -1 });
 deliveryAssignmentSchema.index({ partnerId: 1, deliveredAt: -1 });
+deliveryAssignmentSchema.index({ partnerId: 1, createdAt: -1 });
+deliveryAssignmentSchema.index({ orderId: 1, createdAt: -1 });
 deliveryAssignmentSchema.index({ status: 1, createdAt: -1 });
+deliveryAssignmentSchema.index({ createdAt: -1 });
 
 export const DeliveryAssignment = mongoose.model<IDeliveryAssignment>(
   'DeliveryAssignment',

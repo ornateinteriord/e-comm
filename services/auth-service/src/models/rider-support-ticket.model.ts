@@ -147,6 +147,9 @@ const riderSupportTicketSchema = new Schema<IRiderSupportTicket>(
 
 riderSupportTicketSchema.index({ partnerId: 1, lastMessageAt: -1 });
 riderSupportTicketSchema.index({ status: 1, lastMessageAt: -1 });
+riderSupportTicketSchema.index({ hasUnreadRiderMessage: -1, lastMessageAt: -1 });
+riderSupportTicketSchema.index({ partnerId: 1, status: 1, lastMessageAt: -1 });
+riderSupportTicketSchema.index({ partnerId: 1, hasUnreadAdminReply: 1 });
 
 export const RiderSupportTicket = mongoose.model<IRiderSupportTicket>(
   'RiderSupportTicket',

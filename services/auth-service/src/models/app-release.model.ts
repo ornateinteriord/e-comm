@@ -256,6 +256,7 @@ const appReleaseHistorySchema = new Schema<IAppReleaseHistory>(
 );
 
 appReleaseHistorySchema.index({ publishedAt: -1, versionCode: -1, webBuild: -1 });
+appReleaseHistorySchema.index({ webBuild: -1 });
 
 export const AppRelease = mongoose.model<IAppRelease>('AppRelease', appReleaseSchema, 'app_releases');
 export const AppReleaseHistory = mongoose.model<IAppReleaseHistory>(
@@ -317,11 +318,10 @@ export async function syncGitHubReleasesToHistory(force = false): Promise<LeanAp
     (await AppReleaseHistory.find({}).select('releaseKey').lean()).map((r) => r.releaseKey),
   );
 
-  for (const entry of ghEntries) {
-    const isUnseenRelease = !existingKeys.has(entry.releaseKey);
-    await AppReleaseHistory.findOneAndUpdate(
-      { releaseKey: entry.releaseKey },
-      {
+  const bulkOps = ghEntries.map((entry) => ({
+    updateOne: {
+      filter: { releaseKey: entry.releaseKey },
+      update: {
         $setOnInsert: {
           releaseKey: entry.releaseKey,
           kind: entry.kind,
@@ -340,8 +340,16 @@ export async function syncGitHubReleasesToHistory(force = false): Promise<LeanAp
         },
         ...(entry.publishedAt ? { $set: { publishedAt: entry.publishedAt } } : {}),
       },
-      { upsert: true },
-    ).catch(() => undefined);
+      upsert: true,
+    },
+  }));
+
+  if (bulkOps.length > 0) {
+    await AppReleaseHistory.bulkWrite(bulkOps, { ordered: false }).catch(() => undefined);
+  }
+
+  for (const entry of ghEntries) {
+    const isUnseenRelease = !existingKeys.has(entry.releaseKey);
 
     if (entry.kind === 'apk' && entry.versionCode > knownHighestApk) {
       if (!bestNewApk || entry.versionCode > bestNewApk.versionCode) {
@@ -528,11 +536,13 @@ export async function rollbackDeliveryAppRelease(params: {
     throw new Error('Selected release version was not found in history.');
   }
 
-  const currentDoc = await AppRelease.findOne({ key: 'delivery_android' }).lean();
-  const maxHistoryWebRow = await AppReleaseHistory.findOne({})
-    .sort({ webBuild: -1 })
-    .select('webBuild')
-    .lean();
+  const [currentDoc, maxHistoryWebRow] = await Promise.all([
+    AppRelease.findOne({ key: 'delivery_android' }).lean(),
+    AppReleaseHistory.findOne({})
+      .sort({ webBuild: -1 })
+      .select('webBuild')
+      .lean(),
+  ]);
 
   const currentMaxWebBuild = Math.max(
     Number(currentDoc?.webBuild ?? 0),

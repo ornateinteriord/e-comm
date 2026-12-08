@@ -120,8 +120,10 @@ export async function getWhatsAppLogs(req: Request, res: Response, next: NextFun
   try {
     const limit = Math.min(50, Math.max(1, Number(req.query.limit ?? 20)));
     const logs = await NotificationLog.find({ channel: 'whatsapp' })
+      .select('-metadata.metaResponse')
       .sort({ createdAt: -1 })
-      .limit(limit);
+      .limit(limit)
+      .lean();
 
     res.json({
       success: true,
@@ -162,6 +164,7 @@ export async function receiveWhatsAppWebhook(req: Request, res: Response): Promi
     log.info({ body }, 'Meta WhatsApp Webhook event received');
 
     if (body.object === 'whatsapp_business_account') {
+      const bulkOps: any[] = [];
       const entries = body.entry || [];
       for (const entry of entries) {
         const changes = entry.changes || [];
@@ -173,26 +176,33 @@ export async function receiveWhatsAppWebhook(req: Request, res: Response): Promi
               const deliveryStatus = statusObj.status; // sent, delivered, read, failed
 
               if (wamid) {
-                await NotificationLog.updateOne(
-                  { whatsappMessageId: wamid },
-                  {
-                    $set: {
-                      deliveryStatus,
-                      ...(deliveryStatus === 'failed' ? { status: 'failed' } : {}),
-                    },
-                    $push: {
-                      'metadata.statusUpdates': {
-                        status: deliveryStatus,
-                        timestamp: statusObj.timestamp,
-                        errors: statusObj.errors,
+                bulkOps.push({
+                  updateOne: {
+                    filter: { whatsappMessageId: wamid },
+                    update: {
+                      $set: {
+                        deliveryStatus,
+                        ...(deliveryStatus === 'failed' ? { status: 'failed' } : {}),
+                      },
+                      $push: {
+                        'metadata.statusUpdates': {
+                          status: deliveryStatus,
+                          timestamp: statusObj.timestamp,
+                          errors: statusObj.errors,
+                        },
                       },
                     },
                   },
-                ).catch((err) => log.warn({ err }, 'Error updating notification status'));
+                });
               }
             }
           }
         }
+      }
+      if (bulkOps.length > 0) {
+        await NotificationLog.bulkWrite(bulkOps, { ordered: false }).catch((err) =>
+          log.warn({ err }, 'Error batch-updating notification statuses'),
+        );
       }
     }
 

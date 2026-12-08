@@ -52,6 +52,9 @@ dataDeletionRequestSchema.set('toJSON', {
 
 dataDeletionRequestSchema.index({ status: 1, requestedAt: -1 });
 dataDeletionRequestSchema.index({ customerId: 1, requestedAt: -1 });
+dataDeletionRequestSchema.index({ userId: 1, status: 1 });
+dataDeletionRequestSchema.index({ userId: 1, createdAt: -1 });
+dataDeletionRequestSchema.index({ requestedAt: -1 });
 
 export const DataDeletionRequest = mongoose.model<IDataDeletionRequest>(
   'DataDeletionRequest',

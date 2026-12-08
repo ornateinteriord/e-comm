@@ -107,7 +107,9 @@ export async function createCashfreeOrder(req: Request, res: Response, next: Nex
     }
 
     // Prevent duplicate payment for already-paid orders
-    const alreadyPaid = await PaymentTransaction.findOne({ orderId, status: 'success' });
+    const alreadyPaid = await PaymentTransaction.findOne({ orderId, status: 'success' })
+      .select('_id')
+      .lean();
     if (alreadyPaid) {
       res.status(409).json({
         success: false,
@@ -264,22 +266,28 @@ export async function verifyCashfreePayment(req: Request, res: Response, next: N
 
     if (targetCfOrderId) {
       const client = getCashfreeClient(txn.environment);
-      try {
-        const cfRes = await client.PGFetchOrder(targetCfOrderId);
-        const orderData = cfRes?.data as any;
+      const [cfOrderResult, cfPaymentsResult] = await Promise.allSettled([
+        client.PGFetchOrder(targetCfOrderId),
+        client.PGOrderFetchPayments(targetCfOrderId),
+      ]);
+
+      if (cfOrderResult.status === 'fulfilled') {
+        const orderData = cfOrderResult.value?.data as any;
         cfStatus = orderData?.order_status ?? 'ACTIVE';
-      } catch (err: any) {
-        log.warn({ err: err?.message, cfOrderId: targetCfOrderId }, 'Cashfree fetch order failed');
+      } else {
+        log.warn({ err: cfOrderResult.reason?.message, cfOrderId: targetCfOrderId }, 'Cashfree fetch order failed');
       }
 
-      try {
-        const paymentsRes = await client.PGOrderFetchPayments(targetCfOrderId);
-        const paymentList = paymentsRes?.data;
+      if (cfPaymentsResult.status === 'fulfilled') {
+        const paymentList = cfPaymentsResult.value?.data;
         if (Array.isArray(paymentList)) {
           payments = paymentList;
         }
-      } catch (err: any) {
-        log.warn({ err: err?.message, cfOrderId: targetCfOrderId }, 'Cashfree fetch payments failed or no payments found');
+      } else {
+        log.warn(
+          { err: cfPaymentsResult.reason?.message, cfOrderId: targetCfOrderId },
+          'Cashfree fetch payments failed or no payments found',
+        );
       }
     }
 

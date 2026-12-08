@@ -29,6 +29,8 @@ const inventoryItemSchema = new Schema<IInventoryItem>(
 );
 
 inventoryItemSchema.index({ productId: 1, variantId: 1 }, { unique: true });
+inventoryItemSchema.index({ quantity: 1 });
+inventoryItemSchema.index({ updatedAt: -1 });
 
 export const InventoryItem = mongoose.model<IInventoryItem>('InventoryItem', inventoryItemSchema);
 
@@ -65,6 +67,8 @@ const inventoryMovementSchema = new Schema<IInventoryMovementDoc>(
 );
 
 inventoryMovementSchema.index({ productId: 1, createdAt: -1 });
+inventoryMovementSchema.index({ productId: 1, type: 1, createdAt: -1 });
+inventoryMovementSchema.index({ type: 1, createdAt: -1 });
 inventoryMovementSchema.index({ sku: 1, createdAt: -1 });
 inventoryMovementSchema.index({ createdAt: -1 });
 

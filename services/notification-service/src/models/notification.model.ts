@@ -45,5 +45,6 @@ const notificationLogSchema = new Schema<INotificationLog>(
 notificationLogSchema.index({ channel: 1, status: 1, createdAt: -1 });
 notificationLogSchema.index({ recipient: 1, createdAt: -1 });
 notificationLogSchema.index({ createdAt: -1 });
+notificationLogSchema.index({ channel: 1, createdAt: -1 });
 
 export const NotificationLog = mongoose.model<INotificationLog>('NotificationLog', notificationLogSchema);

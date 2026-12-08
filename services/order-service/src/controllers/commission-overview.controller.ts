@@ -360,6 +360,7 @@ export async function adminListCommissionsOverview(
       commAgg,
     ] = await Promise.all([
       Order.find(queryFilter)
+        .select('-statusHistory -shadowfaxDetails.rawResponse -deliveryDetails.trackingHistory')
         .sort(sortSpec)
         .skip((page - 1) * limit)
         .limit(limit)
@@ -390,20 +391,96 @@ export async function adminListCommissionsOverview(
         : Promise.resolve([]),
     ]);
 
-    const productMaps = await fetchProductsMap(orders, productDb);
     const orderNumbers = orders.map((o: any) => o.orderNumber).filter(Boolean);
 
-    const commDocs =
+    // Pre-build batch customer query across all orders on this page (eliminates N+1 per-order findOne)
+    const custOrConditions: any[] = [];
+    const custObjIds: mongoose.Types.ObjectId[] = [];
+    const custLookupStrings = new Set<string>();
+    for (const o of orders as any[]) {
+      const uid = String(o.userId || '').trim();
+      if (uid && uid !== 'guest_user') {
+        if (mongoose.Types.ObjectId.isValid(uid)) {
+          custObjIds.push(new mongoose.Types.ObjectId(uid));
+        }
+        custLookupStrings.add(uid);
+      }
+      const email = String(o.customerEmail || '').trim();
+      if (email) custLookupStrings.add(email);
+    }
+    if (custObjIds.length > 0) {
+      custOrConditions.push({ _id: { $in: custObjIds } });
+    }
+    for (const val of custLookupStrings) {
+      const q = buildCustomerQuery(val);
+      if (Array.isArray(q.$or)) custOrConditions.push(...q.$or);
+    }
+
+    const [productMaps, commDocs, prefetchedCustomers] = await Promise.all([
+      fetchProductsMap(orders, productDb),
       ecashDb && orderNumbers.length > 0
-        ? await ecashDb
+        ? ecashDb
             .collection('commission_tbl')
-            .find({
-              transaction_id: { $in: orderNumbers },
-              account_type_id: 'COMMISSION_MARGIN',
-            })
+            .find(
+              {
+                transaction_id: { $in: orderNumbers },
+                account_type_id: 'COMMISSION_MARGIN',
+              },
+              { projection: { transaction_id: 1, commission_amount: 1 } },
+            )
             .toArray()
             .catch(() => [])
-        : [];
+        : Promise.resolve([]),
+      authDb && custOrConditions.length > 0
+        ? authDb
+            .collection('customers')
+            .find(
+              { $or: custOrConditions },
+              {
+                projection: {
+                  _id: 1,
+                  userId: 1,
+                  customerId: 1,
+                  customer_id: 1,
+                  name: 1,
+                  fullName: 1,
+                  email: 1,
+                  mobileNumber: 1,
+                  phone: 1,
+                  level: 1,
+                  token: 1,
+                  referralCode: 1,
+                  referralName: 1,
+                  referralType: 1,
+                  vendor_id: 1,
+                  vendor_name: 1,
+                },
+              },
+            )
+            .toArray()
+            .catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    const customerByOrderKey = new Map<string, any>();
+    for (const c of prefetchedCustomers as any[]) {
+      if (c._id) customerByOrderKey.set(String(c._id).toLowerCase(), c);
+      for (const k of collectCustomerIdentifiers(c)) {
+        if (!customerByOrderKey.has(k)) customerByOrderKey.set(k, c);
+      }
+    }
+
+    const resolveCachedCustomerForOrder = (order: any) => {
+      const uid = String(order.userId || '').trim().toLowerCase();
+      if (uid && uid !== 'guest_user' && customerByOrderKey.has(uid)) {
+        return customerByOrderKey.get(uid);
+      }
+      const email = String(order.customerEmail || '').trim().toLowerCase();
+      if (email && customerByOrderKey.has(email)) {
+        return customerByOrderKey.get(email);
+      }
+      return null;
+    };
 
     const commsByOrderNumber = new Map<string, any[]>();
     for (const c of commDocs) {
@@ -413,11 +490,10 @@ export async function adminListCommissionsOverview(
       commsByOrderNumber.set(key, list);
     }
 
-    const items = await Promise.all(
-      orders.map(async (order: any) => {
-        const { products, totalMarginRupees } = buildProductWaterfalls(order.items || [], productMaps);
-        const orderComms = commsByOrderNumber.get(String(order.orderNumber)) || [];
-        const customer = authDb ? await findCustomerForOrder(order, authDb) : null;
+    const items = orders.map((order: any) => {
+      const { products, totalMarginRupees } = buildProductWaterfalls(order.items || [], productMaps);
+      const orderComms = commsByOrderNumber.get(String(order.orderNumber)) || [];
+      const customer = resolveCachedCustomerForOrder(order);
 
         const effectiveMarginRupees =
           order.commissionProcessed && Number(order.commissionMargin || 0) > 0
@@ -484,8 +560,7 @@ export async function adminListCommissionsOverview(
             ? order.commissionSkipped.length
             : null,
         };
-      }),
-    );
+      });
 
     res.json({
       success: true,
@@ -541,27 +616,28 @@ export async function adminGetCommissionOverviewTree(
     const productDb = getDb('ornate_products');
     const ecashDb = getDb('e-cash');
 
-    const productMaps = await fetchProductsMap([order], productDb);
+    const [productMaps, customer, commDocs] = await Promise.all([
+      fetchProductsMap([order], productDb),
+      authDb ? findCustomerForOrder(order, authDb) : Promise.resolve(null),
+      ecashDb
+        ? ecashDb
+            .collection('commission_tbl')
+            .find({
+              transaction_id: order.orderNumber,
+              account_type_id: 'COMMISSION_MARGIN',
+            })
+            .sort({ level: 1, createdAt: 1 })
+            .toArray()
+            .catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
     const { products, totalMarginRupees } = buildProductWaterfalls(order.items || [], productMaps);
 
     const effectiveMarginRupees =
       order.commissionProcessed && Number(order.commissionMargin || 0) > 0
         ? Number(order.commissionMargin)
         : totalMarginRupees;
-
-    const customer = authDb ? await findCustomerForOrder(order, authDb) : null;
-
-    const commDocs: any[] = ecashDb
-      ? await ecashDb
-          .collection('commission_tbl')
-          .find({
-            transaction_id: order.orderNumber,
-            account_type_id: 'COMMISSION_MARGIN',
-          })
-          .sort({ level: 1, createdAt: 1 })
-          .toArray()
-          .catch(() => [])
-      : [];
 
     // Helper caches to resolve full member/vendor profile details
     const custProfileCache = new Map<string, any | null>();
@@ -632,14 +708,24 @@ export async function adminGetCommissionOverviewTree(
 
     const nodes: CommissionTreeNode[] = [];
 
+    // 1 & 2. Pre-fetch Direct Referrer, Direct Vendor, and Upline Chain in parallel
+    const isVendorSponsor = customer?.referralType === 'vendor';
+    const [sponsorCust, sponsorVendorFromLookup, directVendorDoc, uplineChain] = await Promise.all([
+      sponsorId && !isVendorSponsor ? lookupCustomer(String(sponsorId)) : Promise.resolve(null),
+      sponsorId && isVendorSponsor ? lookupVendor(String(sponsorId)) : Promise.resolve(null),
+      vendorId ? lookupVendor(String(vendorId)) : Promise.resolve(null),
+      customer && (sponsorId || vendorId)
+        ? traceReferralChain(customer, authDb, ecashDb, sponsorId)
+        : Promise.resolve([]),
+    ]);
+
     // 1. Direct Referrer (Level 1 — 5%)
     if (sponsorId) {
       const commRec = commByLevel.get(1);
       if (commRec) usedCommIds.add(String(commRec.commission_id || commRec._id));
 
-      const isVendorSponsor = customer?.referralType === 'vendor';
-      const sponsorCust = !isVendorSponsor ? await lookupCustomer(String(sponsorId)) : null;
-      const sponsorVendor = isVendorSponsor || !sponsorCust ? await lookupVendor(String(sponsorId)) : null;
+      const sponsorVendor =
+        sponsorVendorFromLookup || (!sponsorCust ? await lookupVendor(String(sponsorId)) : null);
       const isSelfSponsor =
         matchesAnyIdentifier(String(sponsorId), buyerKeys) ||
         Boolean(sponsorCust && setsOverlap(collectCustomerIdentifiers(sponsorCust), buyerKeys)) ||
@@ -697,7 +783,7 @@ export async function adminGetCommissionOverviewTree(
       const commRec = commByLevel.get(0);
       if (commRec) usedCommIds.add(String(commRec.commission_id || commRec._id));
 
-      const vendorDoc = await lookupVendor(String(vendorId));
+      const vendorDoc = directVendorDoc || (await lookupVendor(String(vendorId)));
       const isSelfVendor =
         matchesAnyIdentifier(String(vendorId), buyerKeys) ||
         Boolean(vendorDoc && setsOverlap(collectVendorIdentifiers(vendorDoc), buyerKeys));
@@ -748,10 +834,36 @@ export async function adminGetCommissionOverviewTree(
     }
 
     // 3. Upline Chain (Level 2 at 5%, Levels 3..20 at 0.5% — gated by userLevel === requiredLevel)
-    const uplineChain =
-      customer && (sponsorId || vendorId)
-        ? await traceReferralChain(customer, authDb, ecashDb, sponsorId)
-        : [];
+    // Batch-preload all upline member profiles in at most 2 queries instead of 1 query per hop
+    const uplineCustIds = uplineChain
+      .filter((m) => m.type === 'customer' && !custProfileCache.has(m.id.trim().toLowerCase()))
+      .map((m) => m.id);
+    const uplineVendorIds = uplineChain
+      .filter((m) => m.type !== 'customer' && !vendorProfileCache.has(m.id.trim().toLowerCase()))
+      .map((m) => m.id);
+
+    const uplineCustOr = uplineCustIds.flatMap((id) => buildCustomerQuery(id).$or || []);
+    const uplineVendorOr = uplineVendorIds.flatMap((id) => buildVendorQuery(id).$or || []);
+
+    const [uplineCustDocs, uplineVendorDocs] = await Promise.all([
+      authDb && uplineCustOr.length > 0
+        ? authDb.collection('customers').find({ $or: uplineCustOr }).toArray().catch(() => [])
+        : Promise.resolve([]),
+      ecashDb && uplineVendorOr.length > 0
+        ? ecashDb.collection('vendor_tbl').find({ $or: uplineVendorOr }).toArray().catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    for (const cDoc of uplineCustDocs as any[]) {
+      for (const ck of collectCustomerIdentifiers(cDoc)) {
+        if (!custProfileCache.has(ck)) custProfileCache.set(ck, cDoc);
+      }
+    }
+    for (const vDoc of uplineVendorDocs as any[]) {
+      for (const vk of collectVendorIdentifiers(vDoc)) {
+        if (!vendorProfileCache.has(vk)) vendorProfileCache.set(vk, vDoc);
+      }
+    }
 
     for (const member of uplineChain) {
       const reqLevel = member.level;

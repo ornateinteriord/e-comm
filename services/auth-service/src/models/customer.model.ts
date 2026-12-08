@@ -59,7 +59,7 @@ const customerSchema = new Schema<ICustomer>(
       index: true,
     },
     mobileNumber: { type: String, trim: true, index: true, sparse: true },
-    phone: { type: String, trim: true },
+    phone: { type: String, trim: true, index: true, sparse: true },
     username: { type: String, trim: true, index: true, sparse: true },
     passwordHash: { type: String, required: true, select: false },
     role: {
@@ -165,6 +165,10 @@ customerSchema.pre('save', function (next) {
 customerSchema.index({ role: 1, createdAt: -1 });
 customerSchema.index({ vendor_id: 1, createdAt: -1 });
 customerSchema.index({ createdAt: -1 });
+customerSchema.index({ resetPasswordToken: 1, resetPasswordExpires: 1 }, { sparse: true });
+customerSchema.index({ referralType: 1, createdAt: -1 });
+customerSchema.index({ level: -1, token: -1, createdAt: -1 });
+customerSchema.index({ token: -1, level: -1, createdAt: -1 });
 
 export const Customer = mongoose.model<ICustomer>('Customer', customerSchema);
 

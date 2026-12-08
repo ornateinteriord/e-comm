@@ -85,23 +85,47 @@ export function getDb(dbName: string): any {
 export async function calculateOrderMargin(order: IOrder, productDb: any): Promise<MarginCalculationResult> {
   let totalMarginPaise = 0;
   const itemBreakdown: MarginCalculationResult['itemBreakdown'] = [];
+  const items = order.items || [];
 
-  for (const item of order.items || []) {
-    let inwardPricePaise = 0;
+  const byId = new Map<string, any>();
+  const bySku = new Map<string, any>();
 
+  if (productDb && items.length > 0) {
     try {
-      const isObjectId = mongoose.Types.ObjectId.isValid(item.productId);
-      const query: any[] = [{ sku: item.sku }];
-      if (isObjectId) {
-        query.unshift({ _id: new mongoose.Types.ObjectId(item.productId) });
+      const objIds: mongoose.Types.ObjectId[] = [];
+      const skus = new Set<string>();
+      for (const item of items) {
+        if (item.productId && mongoose.Types.ObjectId.isValid(item.productId)) {
+          objIds.push(new mongoose.Types.ObjectId(item.productId));
+        }
+        if (item.sku) {
+          skus.add(item.sku);
+        }
       }
+      const orClauses: any[] = [];
+      if (objIds.length > 0) orClauses.push({ _id: { $in: objIds } });
+      if (skus.size > 0) orClauses.push({ sku: { $in: Array.from(skus) } });
 
-      const product = await productDb.collection('products').findOne({ $or: query });
-      if (product?.pricing?.inwardPrice !== undefined && product?.pricing?.inwardPrice !== null) {
-        inwardPricePaise = Number(product.pricing.inwardPrice) || 0;
+      if (orClauses.length > 0) {
+        const products = await productDb
+          .collection('products')
+          .find({ $or: orClauses }, { projection: { _id: 1, sku: 1, 'pricing.inwardPrice': 1 } })
+          .toArray();
+        for (const p of products) {
+          if (p._id) byId.set(String(p._id), p);
+          if (p.sku) bySku.set(String(p.sku), p);
+        }
       }
     } catch (err) {
-      log.warn({ err, productId: item.productId, sku: item.sku }, 'Could not fetch product for inward price lookup');
+      log.warn({ err }, 'Could not batch-fetch products for inward price lookup');
+    }
+  }
+
+  for (const item of items) {
+    let inwardPricePaise = 0;
+    const product = byId.get(String(item.productId)) || (item.sku ? bySku.get(String(item.sku)) : undefined);
+    if (product?.pricing?.inwardPrice !== undefined && product?.pricing?.inwardPrice !== null) {
+      inwardPricePaise = Number(product.pricing.inwardPrice) || 0;
     }
 
     const sellingPricePaise = Number(item.unitApplicablePrice || item.unitSellingPrice || 0);
@@ -547,17 +571,41 @@ export async function traceReferralChain(
         }
 
         // Trace vendor's upline introducers
-        // A. Check introducer_hierarchy array
-        if (Array.isArray(vendorDoc.introducer_hierarchy)) {
+        // A. Check introducer_hierarchy array (batch-fetch all entries in 1 query)
+        if (Array.isArray(vendorDoc.introducer_hierarchy) && vendorDoc.introducer_hierarchy.length > 0) {
+          const hierarchyIds = vendorDoc.introducer_hierarchy
+            .map((id: any) => String(id || '').trim())
+            .filter((cleanId: string) => Boolean(cleanId) && !matchesAnyIdentifier(cleanId, visited));
+
+          const hierarchyVendorMap = new Map<string, any>();
+          if (hierarchyIds.length > 0) {
+            try {
+              const orClauses = hierarchyIds.flatMap((id: string) => buildVendorQuery(id).$or || []);
+              if (orClauses.length > 0) {
+                const hDocs = await ecashDb.collection('vendor_tbl').find({ $or: orClauses }).toArray();
+                for (const hDoc of hDocs) {
+                  for (const hk of collectVendorIdentifiers(hDoc)) {
+                    hierarchyVendorMap.set(hk, hDoc);
+                  }
+                }
+              }
+            } catch {}
+          }
+
           for (const uplineId of vendorDoc.introducer_hierarchy) {
             if (currentLevel > 20) break;
             const cleanId = String(uplineId || '').trim();
             if (!cleanId || matchesAnyIdentifier(cleanId, visited)) continue;
 
-            let uDoc: any = null;
-            try {
-              uDoc = await ecashDb.collection('vendor_tbl').findOne(buildVendorQuery(cleanId));
-            } catch {}
+            const uDoc =
+              hierarchyVendorMap.get(cleanId.toLowerCase()) ||
+              (() => {
+                for (const s of getSearchVariants(cleanId).strings) {
+                  const found = hierarchyVendorMap.get(s.toLowerCase());
+                  if (found) return found;
+                }
+                return null;
+              })();
 
             const uKeys = collectVendorIdentifiers(uDoc, [cleanId]);
             if (setsOverlap(uKeys, buyerKeys) || setsOverlap(uKeys, visited)) {
@@ -687,8 +735,11 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
     return null;
   }
 
-  // 4. Calculate Margin (Selling Price - Inward Cost Price)
-  const marginResult = await calculateOrderMargin(lockedOrder, productDb);
+  // 4 & 5. Calculate Margin and Identify Customer in parallel
+  const [marginResult, customer] = await Promise.all([
+    calculateOrderMargin(lockedOrder, productDb),
+    findCustomerForOrder(lockedOrder, authDb),
+  ]);
   const marginRupees = marginResult.marginRupees;
 
   if (marginRupees <= 0) {
@@ -696,9 +747,6 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
     await Order.updateOne({ _id: lockedOrder._id }, { $set: { commissionMargin: 0, commissionTotal: 0, commissionBreakdown: [] } }).catch(() => {});
     return null;
   }
-
-  // 5. Identify Customer & full set of buyer identifiers to prevent any self-commission
-  const customer = await findCustomerForOrder(lockedOrder, authDb);
   const sourceId = String(customer?.mobileNumber || customer?.customerId || lockedOrder.userId || 'CUSTOMER');
   const sourceName = String(customer?.fullName || customer?.name || lockedOrder.customerName || 'Customer');
   const rawOrderUserId = String(lockedOrder.userId || '').trim();
@@ -986,6 +1034,67 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
   if (records.length > 0) {
     await ecashDb.collection('commission_tbl').insertMany(records);
 
+    // Pre-fetch all customer & vendor beneficiaries in 2 batch queries instead of N+1 roundtrips
+    const custBenIds: string[] = [];
+    const vendorBenIds: string[] = [];
+    for (const rec of records) {
+      const amountPaise = Math.round(Number(rec.commission_amount) * 100);
+      const benId = String(rec.beneficiary_id || rec.userId || '').trim();
+      if (!benId || amountPaise <= 0 || matchesAnyIdentifier(benId, buyerKeys)) continue;
+      if (rec.beneficiary_type === 'CUSTOMER') custBenIds.push(benId);
+      else if (rec.beneficiary_type === 'MEMBER') vendorBenIds.push(benId);
+    }
+
+    const custOrClauses = custBenIds.flatMap((id) => buildCustomerQuery(id).$or || []);
+    const vendorOrClauses = vendorBenIds.flatMap((id) => buildVendorQuery(id).$or || []);
+
+    const [prefetchedCustomers, prefetchedVendors] = await Promise.all([
+      custOrClauses.length > 0
+        ? authDb
+            .collection('customers')
+            .find({
+              $or: custOrClauses,
+              ...(buyerObjId ? { _id: { $ne: buyerObjId } } : {}),
+            })
+            .toArray()
+            .catch(() => [])
+        : Promise.resolve([]),
+      vendorOrClauses.length > 0
+        ? ecashDb
+            .collection('vendor_tbl')
+            .find({ $or: vendorOrClauses })
+            .toArray()
+            .catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    const custMap = new Map<string, any>();
+    for (const cDoc of prefetchedCustomers) {
+      for (const k of collectCustomerIdentifiers(cDoc)) {
+        if (!custMap.has(k)) custMap.set(k, cDoc);
+      }
+    }
+    const vendorMap = new Map<string, any>();
+    for (const vDoc of prefetchedVendors) {
+      for (const k of collectVendorIdentifiers(vDoc)) {
+        if (!vendorMap.has(k)) vendorMap.set(k, vDoc);
+      }
+    }
+
+    const lookupInMap = (map: Map<string, any>, id: string) => {
+      const direct = map.get(id.toLowerCase());
+      if (direct) return direct;
+      for (const v of getSearchVariants(id).strings) {
+        const hit = map.get(v.toLowerCase());
+        if (hit) return hit;
+      }
+      return null;
+    };
+
+    const walletTxDocs: any[] = [];
+    const vendorBulkOps: any[] = [];
+    const customerCredits = new Map<string, { customerDoc: any; totalPaise: number; entries: any[] }>();
+
     // Credit beneficiaries: Customers receive customer wallet credit & transaction log; Vendors receive vendor wallet balance
     for (const rec of records) {
       try {
@@ -1000,13 +1109,8 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
           continue;
         }
 
-        // 1. If beneficiary is a CUSTOMER -> Credit customer wallet in ornate_auth.customers
         if (rec.beneficiary_type === 'CUSTOMER') {
-          const customerDoc = await authDb.collection('customers').findOne({
-            ...buildCustomerQuery(benId),
-            ...(buyerObjId ? { _id: { $ne: buyerObjId } } : {}),
-          });
-
+          const customerDoc = lookupInMap(custMap, benId);
           if (customerDoc) {
             if (setsOverlap(collectCustomerIdentifiers(customerDoc), buyerKeys)) {
               log.warn(
@@ -1015,20 +1119,57 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
               );
               continue;
             }
+            const cidKey = String(customerDoc._id);
+            const bucket = customerCredits.get(cidKey) || { customerDoc, totalPaise: 0, entries: [] };
+            bucket.totalPaise += amountPaise;
+            bucket.entries.push({ rec, amountPaise, amountRupees });
+            customerCredits.set(cidKey, bucket);
+          } else {
+            log.warn({ benId, level: rec.level }, '[COMMISSION] Customer beneficiary not found in ornate_auth.customers');
+          }
+        } else if (rec.beneficiary_type === 'MEMBER') {
+          const vendorDoc = lookupInMap(vendorMap, benId);
+          if (vendorDoc) {
+            if (setsOverlap(collectVendorIdentifiers(vendorDoc), buyerKeys)) {
+              log.warn(
+                { orderNumber, benId, vendorId: vendorDoc.Member_id || vendorDoc.member_id, level: rec.level },
+                '[COMMISSION] Blocked vendor wallet credit: resolved vendor matches buyer',
+              );
+              continue;
+            }
+            vendorBulkOps.push({
+              updateOne: {
+                filter: { _id: vendorDoc._id },
+                update: { $inc: { wallet_balance: amountRupees, commission_balance: amountRupees } },
+              },
+            });
+          } else {
+            log.warn({ benId, level: rec.level }, '[COMMISSION] Vendor beneficiary not found in e-cash.vendor_tbl');
+          }
+        }
+      } catch (creditErr) {
+        log.error({ creditErr, beneficiaryId: rec.beneficiary_id, record: rec }, 'Failed to prepare beneficiary credit');
+      }
+    }
 
-            // Atomically update customer's wallet balance
-            const updatedCust = await authDb.collection('customers').findOneAndUpdate(
-              { _id: customerDoc._id },
-              { $inc: { walletBalance: amountPaise } },
-              { returnDocument: 'after' },
-            );
+    // Apply customer balance increments concurrently (grouped per customer _id) + batch insert wallettransactions + batch vendor bulkWrite
+    await Promise.all([
+      ...Array.from(customerCredits.values()).map(async ({ customerDoc, totalPaise, entries }) => {
+        try {
+          const updatedCust = await authDb.collection('customers').findOneAndUpdate(
+            { _id: customerDoc._id },
+            { $inc: { walletBalance: totalPaise } },
+            { returnDocument: 'after' },
+          );
 
-            const newBalancePaise =
-              (updatedCust && (updatedCust.walletBalance ?? updatedCust.value?.walletBalance)) ??
-              ((customerDoc.walletBalance || 0) + amountPaise);
+          const finalBalancePaise =
+            (updatedCust && (updatedCust.walletBalance ?? updatedCust.value?.walletBalance)) ??
+            ((customerDoc.walletBalance || 0) + totalPaise);
 
-            // Record in wallettransactions collection
-            await authDb.collection('wallettransactions').insertOne({
+          let runningBalancePaise = finalBalancePaise - totalPaise;
+          for (const { rec, amountPaise, amountRupees } of entries) {
+            runningBalancePaise += amountPaise;
+            walletTxDocs.push({
               transactionId: `txn_comm_${rec.commission_id || Date.now()}`,
               userId: String(customerDoc._id),
               customerId: customerDoc.customerId || customerDoc.customer_id,
@@ -1036,8 +1177,8 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
               category: 'commission',
               amount: amountPaise,
               amountRupees,
-              balanceAfter: newBalancePaise,
-              balanceAfterRupees: Number((newBalancePaise / 100).toFixed(2)),
+              balanceAfter: runningBalancePaise,
+              balanceAfterRupees: Number((runningBalancePaise / 100).toFixed(2)),
               status: 'success',
               referenceId: orderNumber,
               description: `Commission from Order #${orderNumber} (Level ${rec.level})`,
@@ -1053,51 +1194,31 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
               createdAt: now,
               updatedAt: now,
             });
-
-            log.info(
-              {
-                customerId: customerDoc.customerId,
-                amountRupees,
-                newBalanceRupees: Number((newBalancePaise / 100).toFixed(2)),
-                level: rec.level,
-              },
-              '[COMMISSION] Credited customer wallet successfully',
-            );
-          } else {
-            log.warn({ benId, level: rec.level }, '[COMMISSION] Customer beneficiary not found in ornate_auth.customers');
           }
-        } else if (rec.beneficiary_type === 'MEMBER') {
-          // 2. If beneficiary is a MEMBER (Vendor) -> Credit vendor wallet in e-cash.vendor_tbl
-          const vendorDoc = await ecashDb.collection('vendor_tbl').findOne(buildVendorQuery(benId));
-
-          if (vendorDoc) {
-            if (setsOverlap(collectVendorIdentifiers(vendorDoc), buyerKeys)) {
-              log.warn(
-                { orderNumber, benId, vendorId: vendorDoc.Member_id || vendorDoc.member_id, level: rec.level },
-                '[COMMISSION] Blocked vendor wallet credit: resolved vendor matches buyer',
-              );
-              continue;
-            }
-
-            await ecashDb.collection('vendor_tbl').updateOne(
-              { _id: vendorDoc._id },
-              { $inc: { wallet_balance: amountRupees, commission_balance: amountRupees } },
-            );
-            log.info(
-              {
-                vendorId: vendorDoc.Member_id || vendorDoc.member_id,
-                amountRupees,
-                level: rec.level,
-              },
-              '[COMMISSION] Credited vendor wallet balance successfully',
-            );
-          } else {
-            log.warn({ benId, level: rec.level }, '[COMMISSION] Vendor beneficiary not found in e-cash.vendor_tbl');
-          }
+        } catch (creditErr) {
+          log.error({ creditErr, customerId: customerDoc.customerId }, 'Failed to credit customer wallet');
         }
-      } catch (creditErr) {
-        log.error({ creditErr, beneficiaryId: rec.beneficiary_id, record: rec }, 'Failed to credit beneficiary wallet');
-      }
+      }),
+      vendorBulkOps.length > 0
+        ? (() => {
+            const vendorCol = ecashDb.collection('vendor_tbl');
+            if (typeof vendorCol.bulkWrite === 'function') {
+              return vendorCol
+                .bulkWrite(vendorBulkOps, { ordered: false })
+                .catch((err: any) => log.error({ err }, 'Failed to batch credit vendor wallets'));
+            }
+            return Promise.all(
+              vendorBulkOps.map((op: any) => vendorCol.updateOne(op.updateOne.filter, op.updateOne.update)),
+            ).catch((err: any) => log.error({ err }, 'Failed to credit vendor wallets'));
+          })()
+        : Promise.resolve(),
+    ]);
+
+    if (walletTxDocs.length > 0) {
+      await authDb
+        .collection('wallettransactions')
+        .insertMany(walletTxDocs, { ordered: false })
+        .catch((err: any) => log.error({ err }, 'Failed to batch insert wallettransactions'));
     }
   }
 

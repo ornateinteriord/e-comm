@@ -42,17 +42,18 @@ function sanitizePreview(text: string): string {
 async function extractUploadedAttachments(req: Request): Promise<RiderSupportAttachment[]> {
   const rawFiles = (req as unknown as { files?: Express.Multer.File[] }).files;
   const files = Array.isArray(rawFiles) ? rawFiles.slice(0, 3) : req.file ? [req.file] : [];
-  const attachments: RiderSupportAttachment[] = [];
+  if (files.length === 0) return [];
 
-  for (const file of files) {
-    const uploaded = await uploadImageWithFallback(file, '/ornate/rider-support');
-    attachments.push({
-      url: uploaded.url,
-      fileId: uploaded.fileId,
-      name: file.originalname || 'attachment.jpg',
-    });
-  }
-  return attachments;
+  return Promise.all(
+    files.map(async (file) => {
+      const uploaded = await uploadImageWithFallback(file, '/ornate/rider-support');
+      return {
+        url: uploaded.url,
+        fileId: uploaded.fileId,
+        name: file.originalname || 'attachment.jpg',
+      };
+    }),
+  );
 }
 
 async function resolveAdminDisplayName(req: Request): Promise<string> {
@@ -121,7 +122,11 @@ export async function listMyRiderSupportTickets(req: Request, res: Response): Pr
     }
 
     const [items, unreadCount, activeCount] = await Promise.all([
-      RiderSupportTicket.find(filter).sort({ lastMessageAt: -1 }).limit(100),
+      RiderSupportTicket.find(filter)
+        .select('-__v')
+        .sort({ lastMessageAt: -1 })
+        .limit(100)
+        .lean(),
       RiderSupportTicket.countDocuments({
         partnerId: req.user.userId,
         hasUnreadAdminReply: true,
@@ -135,7 +140,14 @@ export async function listMyRiderSupportTickets(req: Request, res: Response): Pr
     res.json({
       success: true,
       data: {
-        items: items.map((t) => t.toJSON()),
+        items: items.map((t: any) => ({
+          ...t,
+          id: String(t._id),
+          partnerId: t.partnerId ? String(t.partnerId) : t.partnerId,
+          messages: Array.isArray(t.messages)
+            ? t.messages.map((m: any) => ({ ...m, id: m._id ? String(m._id) : undefined }))
+            : [],
+        })),
         total: items.length,
         unreadCount,
         activeCount,
@@ -208,8 +220,10 @@ export async function createRiderSupportTicket(req: Request, res: Response): Pro
       return;
     }
 
-    const attachments = await extractUploadedAttachments(req);
-    const ticketNumber = await generateNextSupportTicketNumber();
+    const [attachments, ticketNumber] = await Promise.all([
+      extractUploadedAttachments(req),
+      generateNextSupportTicketNumber(),
+    ]);
     const now = new Date();
 
     const ticket = await RiderSupportTicket.create({
@@ -479,30 +493,33 @@ export async function adminListRiderSupportTickets(req: Request, res: Response):
       ];
     }
 
-    const [
-      items,
-      totalAll,
-      openCount,
-      inProgressCount,
-      waitingCount,
-      resolvedCount,
-      closedCount,
-      unreadCount,
-    ] = await Promise.all([
-      RiderSupportTicket.find(filter).sort({ hasUnreadRiderMessage: -1, lastMessageAt: -1 }).limit(150),
-      RiderSupportTicket.countDocuments({}),
-      RiderSupportTicket.countDocuments({ status: 'open' }),
-      RiderSupportTicket.countDocuments({ status: 'in_progress' }),
-      RiderSupportTicket.countDocuments({ status: 'waiting_on_rider' }),
-      RiderSupportTicket.countDocuments({ status: 'resolved' }),
-      RiderSupportTicket.countDocuments({ status: 'closed' }),
-      RiderSupportTicket.countDocuments({ hasUnreadRiderMessage: true }),
-    ]);
+    const [items, totalAll, openCount, inProgressCount, waitingCount, resolvedCount, closedCount, unreadCount] =
+      await Promise.all([
+        RiderSupportTicket.find(filter)
+          .select('-__v')
+          .sort({ hasUnreadRiderMessage: -1, lastMessageAt: -1 })
+          .limit(150)
+          .lean(),
+        RiderSupportTicket.countDocuments({}),
+        RiderSupportTicket.countDocuments({ status: 'open' }),
+        RiderSupportTicket.countDocuments({ status: 'in_progress' }),
+        RiderSupportTicket.countDocuments({ status: 'waiting_on_rider' }),
+        RiderSupportTicket.countDocuments({ status: 'resolved' }),
+        RiderSupportTicket.countDocuments({ status: 'closed' }),
+        RiderSupportTicket.countDocuments({ hasUnreadRiderMessage: true }),
+      ]);
 
     res.json({
       success: true,
       data: {
-        items: items.map((t) => t.toJSON()),
+        items: items.map((t: any) => ({
+          ...t,
+          id: String(t._id),
+          partnerId: t.partnerId ? String(t.partnerId) : t.partnerId,
+          messages: Array.isArray(t.messages)
+            ? t.messages.map((m: any) => ({ ...m, id: m._id ? String(m._id) : undefined }))
+            : [],
+        })),
         counts: {
           total: totalAll,
           open: openCount,
@@ -570,7 +587,10 @@ export async function adminReplyRiderSupportTicket(req: Request, res: Response):
     const messageText = String(req.body?.message || '').trim();
     const targetStatus = String(req.body?.status || '').trim() as RiderSupportStatus;
     const resolutionNote = String(req.body?.resolutionNote || '').trim();
-    const attachments = await extractUploadedAttachments(req);
+    const [attachments, adminName] = await Promise.all([
+      extractUploadedAttachments(req),
+      resolveAdminDisplayName(req),
+    ]);
 
     if (!messageText && attachments.length === 0) {
       res.status(422).json({
@@ -580,7 +600,6 @@ export async function adminReplyRiderSupportTicket(req: Request, res: Response):
       return;
     }
 
-    const adminName = await resolveAdminDisplayName(req);
     const now = new Date();
     const bodyText = messageText || `Attached ${attachments.length} file(s)`;
 

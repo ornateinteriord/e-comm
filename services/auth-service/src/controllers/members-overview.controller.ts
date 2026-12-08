@@ -203,10 +203,11 @@ export async function traceSignupRewardChain(params: {
   member: any;
   customerByKey: Map<string, any>;
   resolveVendor: (code: string) => Promise<any | null>;
+  preloadVendors?: (codes: string[]) => Promise<void>;
   maxCap?: number;
   collectBeyondCap?: number;
 }) {
-  const { member, customerByKey, resolveVendor, maxCap = MAX_TOTAL_TOKENS, collectBeyondCap = 5 } = params;
+  const { member, customerByKey, resolveVendor, preloadVendors, maxCap = MAX_TOTAL_TOKENS, collectBeyondCap = 5 } = params;
 
   const customerStepsRaw: Array<{ doc: any; hop: number; relation: string }> = [];
   const vendorStepsRaw: Array<{ doc: any; code: string; hop: number; relation: string }> = [];
@@ -349,11 +350,16 @@ export async function traceSignupRewardChain(params: {
         }
 
         if (Array.isArray(vDoc.introducer_hierarchy) && vDoc.introducer_hierarchy.length > 0) {
+          const newParents: string[] = [];
           for (const parentId of vDoc.introducer_hierarchy) {
             const cleanParent = String(parentId || '').trim();
             if (cleanParent && !visitedVendors.has(cleanParent.toLowerCase())) {
               queue.push(cleanParent);
+              newParents.push(cleanParent);
             }
+          }
+          if (preloadVendors && newParents.length > 1) {
+            await preloadVendors(newParents);
           }
         } else {
           const directParent = String(vDoc.introducer || vDoc.sponsor_id || vDoc.Sponsor_code || '').trim();
@@ -499,12 +505,6 @@ export async function adminListMembersOverview(req: Request, res: Response, next
     };
 
     const itemObjectIds = items.map((c: any) => String(c._id));
-    const events = itemObjectIds.length > 0
-      ? await ReferralRewardEvent.find({ newCustomerId: { $in: itemObjectIds } }).lean()
-      : [];
-    const eventByCustomerId = new Map(events.map((ev: any) => [String(ev.newCustomerId), ev]));
-
-    // Count direct downline referrals for each member on the current page
     const allLookupCodesForPage = Array.from(
       new Set(
         items.flatMap((c: any) =>
@@ -512,11 +512,58 @@ export async function adminListMembersOverview(req: Request, res: Response, next
         ),
       ),
     );
-    const downlineMatchDocs = allLookupCodesForPage.length > 0
-      ? await Customer.find({ referralCode: { $in: allLookupCodesForPage } })
-          .select('referralCode')
-          .lean()
-      : [];
+
+    // Pre-collect all referrer codes & vendor IDs from this page to batch-fetch before enriching
+    const pageRefCustomerCodes = Array.from(
+      new Set(
+        items
+          .filter((c: any) => {
+            const refType = c.referralType || (c.vendor_id && !c.referralCode ? 'vendor' : 'customer');
+            return refType !== 'vendor' && c.referralCode;
+          })
+          .map((c: any) => String(c.referralCode).trim())
+          .filter(Boolean),
+      ),
+    );
+    const pageVendorCodes = Array.from(
+      new Set(
+        items
+          .flatMap((c: any) => [c.vendor_id, c.referralCode])
+          .map((x: any) => String(x || '').trim())
+          .filter(Boolean),
+      ),
+    );
+
+    const customerOrClauses = pageRefCustomerCodes.flatMap((code) => buildCustomerQuery(code).$or || []);
+    const vendorOrClauses = pageVendorCodes.flatMap((code) => buildVendorQuery(code).$or || []);
+
+    const [events, downlineMatchDocs, preloadedCustomers, preloadedVendors] = await Promise.all([
+      itemObjectIds.length > 0
+        ? ReferralRewardEvent.find({ newCustomerId: { $in: itemObjectIds } }).lean()
+        : Promise.resolve([]),
+      allLookupCodesForPage.length > 0
+        ? Customer.find({ referralCode: { $in: allLookupCodesForPage } })
+            .select('referralCode')
+            .lean()
+        : Promise.resolve([]),
+      customerOrClauses.length > 0
+        ? Customer.find({ $or: customerOrClauses })
+            .select('_id customerId customer_id userId name fullName email mobileNumber phone level token referralCode referralName referralType vendor_id vendor_name')
+            .lean()
+        : Promise.resolve([]),
+      ecashDb && vendorOrClauses.length > 0
+        ? ecashDb.collection('vendor_tbl').find({ $or: vendorOrClauses }).toArray().catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    for (const cDoc of preloadedCustomers) {
+      for (const ck of getCustomerKeys(cDoc)) customerCache.set(ck, cDoc);
+    }
+    for (const vDoc of preloadedVendors) {
+      for (const vk of getVendorKeys(vDoc)) vendorCache.set(vk, vDoc);
+    }
+
+    const eventByCustomerId = new Map(events.map((ev: any) => [String(ev.newCustomerId), ev]));
 
     const downlineCountByCode = new Map<string, number>();
     for (const d of downlineMatchDocs) {
@@ -676,10 +723,13 @@ export async function adminGetMemberOverviewTree(req: Request, res: Response, ne
       return;
     }
 
-    // Load lightweight customer graph once for fast upline, historical delta reconstruction & downline calculation
-    const allCustomers = await Customer.find({})
-      .select('_id userId customerId customer_id name fullName email mobileNumber phone username level token referralCode referralName referralType vendor_id vendor_name createdAt')
-      .lean();
+    // Load lightweight customer graph and recorded event in parallel
+    const [allCustomers, recordedEvent] = await Promise.all([
+      Customer.find({})
+        .select('_id userId customerId customer_id name fullName email mobileNumber phone username level token referralCode referralName referralType vendor_id vendor_name createdAt')
+        .lean(),
+      ReferralRewardEvent.findOne({ newCustomerId: String(member._id) }).lean(),
+    ]);
 
     const customerByKey = new Map<string, any>();
     for (const c of allCustomers) {
@@ -690,6 +740,26 @@ export async function adminGetMemberOverviewTree(req: Request, res: Response, ne
 
     const ecashDb = getEcashDb();
     const vendorCache = new Map<string, any | null>();
+    const preloadVendors = async (codes: string[]) => {
+      if (!ecashDb || codes.length === 0) return;
+      const missing = Array.from(new Set(codes.map((c) => String(c || '').trim()).filter((c) => c && !vendorCache.has(c.toLowerCase()))));
+      if (missing.length === 0) return;
+      try {
+        const orClauses = missing.flatMap((code) => buildVendorQuery(code).$or || []);
+        if (orClauses.length === 0) return;
+        const docs = await ecashDb.collection('vendor_tbl').find({ $or: orClauses }).toArray();
+        for (const doc of docs) {
+          for (const vk of getVendorKeys(doc)) vendorCache.set(vk, doc);
+        }
+        for (const code of missing) {
+          const key = code.toLowerCase();
+          if (!vendorCache.has(key)) vendorCache.set(key, null);
+        }
+      } catch {
+        // non-fatal batch preload fallback
+      }
+    };
+
     const resolveVendor = async (code: string) => {
       const clean = String(code || '').trim();
       if (!clean) return null;
@@ -708,12 +778,33 @@ export async function adminGetMemberOverviewTree(req: Request, res: Response, ne
       }
     };
 
-    const recordedEvent = await ReferralRewardEvent.findOne({ newCustomerId: String(member._id) }).lean();
+    // Batch-preload all vendor codes referenced by this member, recorded steps, or legacy chain
+    const initialVendorCodes: string[] = [];
+    if (member.vendor_id) initialVendorCodes.push(String(member.vendor_id));
+    if (member.referralCode && (member.referralType === 'vendor' || !customerByKey.has(String(member.referralCode).trim().toLowerCase()))) {
+      initialVendorCodes.push(String(member.referralCode));
+    }
+    if (recordedEvent && Array.isArray(recordedEvent.steps)) {
+      for (const s of recordedEvent.steps) {
+        if (s.entityType === 'vendor' && s.displayCode) {
+          initialVendorCodes.push(String(s.displayCode));
+        }
+      }
+    } else {
+      for (const c of allCustomers) {
+        if (c.vendor_id) initialVendorCodes.push(String(c.vendor_id));
+        if (c.referralCode && (c.referralType === 'vendor' || !customerByKey.has(String(c.referralCode).trim().toLowerCase()))) {
+          initialVendorCodes.push(String(c.referralCode));
+        }
+      }
+    }
+    await preloadVendors(initialVendorCodes);
 
     const chainResult = await traceSignupRewardChain({
       member,
       customerByKey,
       resolveVendor,
+      preloadVendors,
       maxCap: MAX_TOTAL_TOKENS,
     });
 
@@ -795,6 +886,7 @@ export async function adminGetMemberOverviewTree(req: Request, res: Response, ne
           member: later,
           customerByKey,
           resolveVendor,
+          preloadVendors,
           maxCap: MAX_TOTAL_TOKENS,
           collectBeyondCap: 0,
         });

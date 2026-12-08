@@ -408,6 +408,34 @@ async function rewardVendorHierarchyWithBudget(
   }
 
   const queue: string[] = [String(startVendorId).trim()];
+  const vendorDocCache = new Map<string, any>();
+  const bulkVendorOps: any[] = [];
+  const now = new Date();
+
+  const registerVendorCache = (doc: any) => {
+    const cacheKeys = [
+      String(doc._id || ''),
+      doc.Member_id,
+      doc.member_id,
+      doc.member_code,
+      doc.Member_Code,
+      doc.Member_code,
+      doc.member_Code,
+      doc.mobileno,
+      doc.MobileNo,
+      doc.contactno,
+      doc.ContactNo,
+      doc.email,
+      doc.Email,
+      doc.emailid,
+      doc.EmailId,
+      doc.email_id,
+    ];
+    for (const k of cacheKeys) {
+      const clean = String(k || '').trim().toLowerCase();
+      if (clean) vendorDocCache.set(clean, doc);
+    }
+  };
 
   while (queue.length > 0 && tokensGiven < maxTokensRemaining) {
     const vId = queue.shift()!;
@@ -416,9 +444,12 @@ async function rewardVendorHierarchyWithBudget(
     visitedVendors.add(normalized);
 
     try {
-      const vendorDoc = await ecashDb.collection('vendor_tbl').findOne(buildVendorQuery(vId));
+      const vendorDoc =
+        vendorDocCache.get(normalized) ??
+        (await ecashDb.collection('vendor_tbl').findOne(buildVendorQuery(vId)));
 
       if (vendorDoc) {
+        registerVendorCache(vendorDoc);
         // Track all known identifiers of this vendor to prevent duplicate reward iterations
         visitedVendors.add(String(vendorDoc._id).toLowerCase());
         if (vendorDoc.Member_id) visitedVendors.add(String(vendorDoc.Member_id).toLowerCase());
@@ -428,23 +459,18 @@ async function rewardVendorHierarchyWithBudget(
         if (vendorDoc.mobileno) visitedVendors.add(String(vendorDoc.mobileno).toLowerCase());
         if (vendorDoc.MobileNo) visitedVendors.add(String(vendorDoc.MobileNo).toLowerCase());
 
-        const prevTokens = Math.max(Number(vendorDoc.tokens ?? 0), Number(vendorDoc.token ?? 0));
+        const beforeTokens = Math.max(Number(vendorDoc.tokens ?? 0), Number(vendorDoc.token ?? 0));
+        const afterTokens = beforeTokens + 1;
 
-        // Increment both token and tokens fields so all interfaces reflect the reward
-        const updateRes = await ecashDb.collection('vendor_tbl').findOneAndUpdate(
-          { _id: vendorDoc._id },
-          {
-            $inc: { token: 1, tokens: 1 },
-            $set: { updatedAt: new Date() },
+        bulkVendorOps.push({
+          updateOne: {
+            filter: { _id: vendorDoc._id },
+            update: {
+              $inc: { token: 1, tokens: 1 },
+              $set: { updatedAt: now },
+            },
           },
-          { returnDocument: 'after' },
-        );
-
-        const afterDoc = (updateRes && (updateRes.value ?? updateRes)) || null;
-        const afterTokens = afterDoc
-          ? Math.max(Number(afterDoc.tokens ?? 0), Number(afterDoc.token ?? 0), prevTokens + 1)
-          : prevTokens + 1;
-        const beforeTokens = Math.max(0, afterTokens - 1);
+        });
 
         const canonicalCode = getVendorDisplayCode(vendorDoc, vId);
         updatedVendors.push(canonicalCode);
@@ -471,12 +497,24 @@ async function rewardVendorHierarchyWithBudget(
           break;
         }
 
-        // Check introducer_hierarchy array from this vendor
+        // Check introducer_hierarchy array from this vendor and batch-preload uncached hierarchy docs
         if (Array.isArray(vendorDoc.introducer_hierarchy) && vendorDoc.introducer_hierarchy.length > 0) {
+          const uncachedParents: string[] = [];
           for (const parentId of vendorDoc.introducer_hierarchy) {
             const cleanParent = String(parentId || '').trim();
-            if (cleanParent && !visitedVendors.has(cleanParent.toLowerCase())) {
+            const normParent = cleanParent.toLowerCase();
+            if (cleanParent && !visitedVendors.has(normParent)) {
               queue.push(cleanParent);
+              if (!vendorDocCache.has(normParent)) {
+                uncachedParents.push(cleanParent);
+              }
+            }
+          }
+          if (uncachedParents.length > 1) {
+            const orClauses = uncachedParents.flatMap((pid) => buildVendorQuery(pid).$or || []);
+            if (orClauses.length > 0) {
+              const preloaded = await ecashDb.collection('vendor_tbl').find({ $or: orClauses }).toArray();
+              for (const doc of preloaded) registerVendorCache(doc);
             }
           }
         } else {
@@ -491,6 +529,14 @@ async function rewardVendorHierarchyWithBudget(
       }
     } catch (err) {
       console.error(`Error incrementing token for vendor ${vId}:`, err);
+    }
+  }
+
+  if (bulkVendorOps.length > 0) {
+    try {
+      await ecashDb.collection('vendor_tbl').bulkWrite(bulkVendorOps, { ordered: false });
+    } catch (err) {
+      console.error('Error batch-updating vendor tokens via bulkWrite:', err);
     }
   }
 
@@ -573,6 +619,7 @@ export async function applyReferralRewards(params: {
       let currentCode = params.referralCode;
       let reachedVendorId: string | null = null;
       let customerHop = 0;
+      let fallbackVendorIdForNext: string | undefined;
 
       while (currentCode && tokensDistributed < MAX_TOTAL_TOKENS) {
         const custId = String(currentCode).trim();
@@ -588,6 +635,7 @@ export async function applyReferralRewards(params: {
         });
 
         if (customerDoc) {
+          fallbackVendorIdForNext = undefined;
           // Track all identifiers of this customer to prevent duplicate loops
           visitedCustomers.add(String(customerDoc._id).toLowerCase());
           if (customerDoc.customerId) visitedCustomers.add(String(customerDoc.customerId).toLowerCase());
@@ -649,18 +697,9 @@ export async function applyReferralRewards(params: {
             reachedVendorId = customerDoc.vendor_id || parentRef;
             break;
           } else if (parentRef) {
-            // Check if parentRef is another customer or points to a vendor
-            const parentCustomer = await Customer.findOne({
-              ...buildCustomerQuery(parentRef),
-              _id: { $ne: customerDoc._id },
-            });
-            if (parentCustomer) {
-              currentCode = parentCustomer.customerId || parentRef;
-            } else {
-              // Not a customer -> points to vendor
-              reachedVendorId = customerDoc.vendor_id || parentRef;
-              break;
-            }
+            // Let next iteration resolve parentRef once (avoids double lookup); fall back to vendor_id if not a customer
+            fallbackVendorIdForNext = customerDoc.vendor_id || parentRef;
+            currentCode = parentRef;
           } else if (customerDoc.vendor_id) {
             reachedVendorId = customerDoc.vendor_id;
             break;
@@ -669,15 +708,16 @@ export async function applyReferralRewards(params: {
           }
         } else {
           // If code is not another customer, check if it points to a vendor in vendor_tbl
+          const targetVendorLookup = fallbackVendorIdForNext || custId;
           try {
-            const vDoc = await ecashDb?.collection('vendor_tbl').findOne(buildVendorQuery(custId));
+            const vDoc = await ecashDb?.collection('vendor_tbl').findOne(buildVendorQuery(targetVendorLookup));
             if (vDoc) {
-              reachedVendorId = getVendorDisplayCode(vDoc, custId);
+              reachedVendorId = getVendorDisplayCode(vDoc, targetVendorLookup);
             } else {
-              reachedVendorId = custId;
+              reachedVendorId = targetVendorLookup;
             }
           } catch {
-            reachedVendorId = custId;
+            reachedVendorId = targetVendorLookup;
           }
           break;
         }

@@ -42,8 +42,18 @@ async function resolveCategoryAssignment(params: {
       : undefined;
   let finalSubcatName = params.subcategoryName ? String(params.subcategoryName).trim() : undefined;
 
+  const idsToFetch: string[] = [];
+  if (categoryId && mongoose.Types.ObjectId.isValid(categoryId)) idsToFetch.push(categoryId);
+  if (rawSubcatId && mongoose.Types.ObjectId.isValid(rawSubcatId) && rawSubcatId !== categoryId) {
+    idsToFetch.push(rawSubcatId);
+  }
+  const catDocs = idsToFetch.length > 0
+    ? await Category.find({ _id: { $in: idsToFetch } }).select('name parent').lean().catch(() => [])
+    : [];
+  const catMap = new Map(catDocs.map((d: any) => [String(d._id), d]));
+
   if (categoryId && mongoose.Types.ObjectId.isValid(categoryId)) {
-    const catDoc = await Category.findById(categoryId).select('name parent').catch(() => null);
+    const catDoc = catMap.get(categoryId);
     if (catDoc && catDoc.parent) {
       if (!rawSubcatId) {
         rawSubcatId = catDoc._id.toString();
@@ -55,7 +65,7 @@ async function resolveCategoryAssignment(params: {
 
   let subcatDoc: any = null;
   if (rawSubcatId && mongoose.Types.ObjectId.isValid(rawSubcatId)) {
-    subcatDoc = await Category.findById(rawSubcatId).select('name parent').catch(() => null);
+    subcatDoc = catMap.get(rawSubcatId) || null;
     if (subcatDoc) {
       finalSubcatName = subcatDoc.name;
       if (!categoryId && subcatDoc.parent) {
@@ -107,6 +117,7 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
 
     const [products, total] = await Promise.all([
       Product.find(filter)
+        .select('-priceHistory')
         .populate('category', 'name slug')
         .populate('subcategory', 'name slug')
         .sort((sortMap[sort] as any) ?? { createdAt: -1 })
@@ -144,7 +155,10 @@ export async function getProductBySlug(req: Request, res: Response, next: NextFu
       slug: req.params.slug,
       status: 'active',
       isPublished: true,
-    }).populate('category', 'name slug');
+    })
+      .select('-priceHistory')
+      .populate('category', 'name slug')
+      .lean();
 
     if (!product) {
       res.status(404).json({
@@ -166,16 +180,25 @@ export async function getProductBySlug(req: Request, res: Response, next: NextFu
 export async function getFeaturedProduct(_req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     // 1. Explicitly sponsor/featured product
-    let product: any = await Product.findOne({ isFeatured: true, status: 'active', isPublished: true }).populate('category', 'name slug').lean();
+    let product: any = await Product.findOne({ isFeatured: true, status: 'active', isPublished: true })
+      .select('-priceHistory')
+      .populate('category', 'name slug')
+      .lean();
 
     // 2. Fallback to active product with deal
     if (!product) {
-      product = await Product.findOne({ 'pricing.deal.isActive': true, status: 'active', isPublished: true }).populate('category', 'name slug').lean();
+      product = await Product.findOne({ 'pricing.deal.isActive': true, status: 'active', isPublished: true })
+        .select('-priceHistory')
+        .populate('category', 'name slug')
+        .lean();
     }
 
     // 3. Fallback to any active published product
     if (!product) {
-      product = await Product.findOne({ status: 'active', isPublished: true }).populate('category', 'name slug').lean();
+      product = await Product.findOne({ status: 'active', isPublished: true })
+        .select('-priceHistory')
+        .populate('category', 'name slug')
+        .lean();
     }
 
     if (!product) {
@@ -210,6 +233,7 @@ export async function adminListProducts(req: Request, res: Response, next: NextF
 
     const [products, total] = await Promise.all([
       Product.find(filter)
+        .select('-priceHistory')
         .populate('category', 'name slug')
         .populate('subcategory', 'name slug')
         .skip(skip)
@@ -443,7 +467,9 @@ export async function setSponsorProduct(req: Request, res: Response, next: NextF
   try {
     const { id } = req.params;
     const isObjectId = Boolean(String(id).match(/^[0-9a-fA-F]{24}$/));
-    const target = await Product.findOne(isObjectId ? { _id: id } : { sku: id });
+    const target = await Product.findOne(isObjectId ? { _id: id } : { sku: id })
+      .select('_id name sku')
+      .lean();
 
     if (!target) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Product not found.' } });
@@ -458,12 +484,19 @@ export async function setSponsorProduct(req: Request, res: Response, next: NextF
       target._id,
       { $set: { isFeatured: true, status: 'active', isPublished: true } },
       { new: true },
-    );
+    )
+      .select('-priceHistory')
+      .lean();
 
-    log.info({ productId: target.id, sku: target.sku }, 'Product designated as front sponsor');
+    if (!updated) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Product not found.' } });
+      return;
+    }
+
+    log.info({ productId: String(target._id), sku: target.sku }, 'Product designated as front sponsor');
     res.json({
       success: true,
-      data: serializeAdminProduct(updated || target),
+      data: serializeAdminProduct(updated as any),
       message: `"${target.name}" is now set as the front page Sponsor / Featured product.`,
     });
   } catch (err) {
@@ -498,8 +531,10 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
 export async function getAdminProduct(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const product = await Product.findById(req.params.id)
+      .select('-priceHistory')
       .populate('category', 'name slug')
-      .populate('subcategory', 'name slug');
+      .populate('subcategory', 'name slug')
+      .lean();
     if (!product) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Product not found.' } });
       return;
@@ -578,7 +613,14 @@ export async function sellerListProducts(req: Request, res: Response, next: Next
     const filter: Record<string, unknown> = andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
 
     const [products, total] = await Promise.all([
-      Product.find(filter).populate('category', 'name slug').populate('subcategory', 'name slug').skip(skip).limit(limit).sort({ createdAt: -1 }),
+      Product.find(filter)
+        .select('-priceHistory')
+        .populate('category', 'name slug')
+        .populate('subcategory', 'name slug')
+        .skip(skip)
+        .limit(limit)
+        .sort({ createdAt: -1 })
+        .lean(),
       Product.countDocuments(filter),
     ]);
 
@@ -926,6 +968,7 @@ export async function getPublicSellerProducts(req: Request, res: Response, next:
 
     const [products, total] = await Promise.all([
       Product.find(filter)
+        .select('-priceHistory')
         .populate('category', 'name slug')
         .populate('subcategory', 'name slug')
         .sort((sortMap[sort] as any) ?? { createdAt: -1 })

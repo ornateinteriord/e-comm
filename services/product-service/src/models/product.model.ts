@@ -190,12 +190,32 @@ const productSchema = new Schema<IProduct>(
 
 // Compound index for category + status + published
 productSchema.index({ category: 1, status: 1, isPublished: 1 });
+productSchema.index({ subcategory: 1, status: 1, isPublished: 1 });
+productSchema.index({ subcategoryId: 1, status: 1, isPublished: 1 });
 productSchema.index({ status: 1, isPublished: 1 });
 productSchema.index({ status: 1, isPublished: 1, createdAt: -1 });
 productSchema.index({ status: 1, isPublished: 1, isFeatured: -1, createdAt: -1 });
+productSchema.index({ status: 1, isPublished: 1, 'pricing.sellingPrice': 1 });
+productSchema.index({ status: 1, isPublished: 1, stock: 1, createdAt: -1 });
+productSchema.index({ 'pricing.deal.isActive': 1, status: 1, isPublished: 1 });
 productSchema.index({ category: 1, status: 1, isPublished: 1, createdAt: -1 });
+productSchema.index({ category: 1, status: 1, isPublished: 1, 'pricing.sellingPrice': 1 });
+productSchema.index({ subcategory: 1, status: 1, isPublished: 1, createdAt: -1 });
+productSchema.index({ subcategoryId: 1, status: 1, isPublished: 1, createdAt: -1 });
+productSchema.index({ brand: 1, status: 1, isPublished: 1, createdAt: -1 });
+productSchema.index({ status: 1, createdAt: -1 });
+productSchema.index({ category: 1, createdAt: -1 });
+productSchema.index({ category: 1, status: 1, createdAt: -1 });
+productSchema.index({ subcategory: 1, status: 1, createdAt: -1 });
+productSchema.index({ subcategoryId: 1, status: 1, createdAt: -1 });
 productSchema.index({ sellerId: 1, status: 1, createdAt: -1 });
+productSchema.index({ sellerId: 1, status: 1, isPublished: 1, createdAt: -1 });
 productSchema.index({ storeId: 1, status: 1, createdAt: -1 });
+productSchema.index({ storeId: 1, status: 1, isPublished: 1, createdAt: -1 });
+productSchema.index({ subcategoryId: 1, assignmentStatus: 1, createdAt: 1 });
+productSchema.index({ subcategory: 1, assignmentStatus: 1, createdAt: 1 });
+productSchema.index({ subcategoryId: 1, unassignedStock: 1, createdAt: 1 });
+productSchema.index({ subcategory: 1, unassignedStock: 1, createdAt: 1 });
 productSchema.index({ 'pricing.mrp': 1 });
 productSchema.index({ 'pricing.sellingPrice': 1 });
 productSchema.index({ stock: 1 });

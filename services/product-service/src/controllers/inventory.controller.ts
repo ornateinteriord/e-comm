@@ -64,48 +64,68 @@ export async function reserveStock(req: Request, res: Response, next: NextFuncti
           productId: it.productId,
           variantId: it.variantId || null,
         })),
-      });
-      const invMap = new Map(existingInvs.map((inv) => [`${inv.productId}:${inv.variantId || ''}`, inv]));
+      }).lean();
+      const invMap = new Map(existingInvs.map((inv: any) => [`${inv.productId}:${inv.variantId || ''}`, inv]));
       const performedBy = req.user?.email || 'System';
       const movements: Array<Record<string, unknown>> = [];
-      const saveOps: Promise<unknown>[] = [];
+      const bulkOps: any[] = [];
 
       for (const item of items) {
         const key = `${item.productId}:${item.variantId || ''}`;
-        let inv = invMap.get(key);
-        if (!inv) {
-          inv = new InventoryItem({
+        const existing = invMap.get(key);
+        if (!existing) {
+          const newDoc = {
             productId: item.productId,
             variantId: item.variantId || null,
             sku: item.sku || `SKU-${item.productId}`,
             productName: item.name || 'Product',
             quantity: 100,
-            reserved: 0,
-            available: 100,
+            reserved: item.quantity,
+            available: Math.max(0, 100 - item.quantity),
+          };
+          invMap.set(key, newDoc);
+          bulkOps.push({ insertOne: { document: newDoc } });
+
+          movements.push({
+            productId: item.productId,
+            variantId: item.variantId || null,
+            sku: newDoc.sku,
+            type: 'reservation',
+            delta: item.quantity,
+            balanceBefore: 100,
+            balanceAfter: newDoc.available,
+            reason: 'Order checkout reservation',
+            performedBy,
           });
-          invMap.set(key, inv);
+        } else {
+          const before = existing.available;
+          existing.reserved += item.quantity;
+          existing.available = Math.max(0, existing.quantity - existing.reserved);
+          if (existing._id) {
+            bulkOps.push({
+              updateOne: {
+                filter: { _id: existing._id },
+                update: { $set: { reserved: existing.reserved, available: existing.available } },
+              },
+            });
+          }
+
+          movements.push({
+            productId: item.productId,
+            variantId: item.variantId || null,
+            sku: existing.sku,
+            type: 'reservation',
+            delta: item.quantity,
+            balanceBefore: before,
+            balanceAfter: existing.available,
+            reason: 'Order checkout reservation',
+            performedBy,
+          });
         }
-
-        const before = inv.available;
-        inv.reserved += item.quantity;
-        inv.available = Math.max(0, inv.quantity - inv.reserved);
-        saveOps.push(inv.save());
-
-        movements.push({
-          productId: item.productId,
-          variantId: item.variantId || null,
-          sku: inv.sku,
-          type: 'reservation',
-          delta: item.quantity,
-          balanceBefore: before,
-          balanceAfter: inv.available,
-          reason: 'Order checkout reservation',
-          performedBy,
-        });
       }
 
       await Promise.all([
-        ...saveOps,
+        bulkOps.length > 0 ? InventoryItem.bulkWrite(bulkOps, { ordered: false }) : Promise.resolve(),
         movements.length > 0 ? InventoryMovement.insertMany(movements) : Promise.resolve(),
       ]);
     }
@@ -130,11 +150,11 @@ export async function deductStock(req: Request, res: Response, next: NextFunctio
           productId: it.productId,
           variantId: it.variantId || null,
         })),
-      });
-      const invMap = new Map(existingInvs.map((inv) => [`${inv.productId}:${inv.variantId || ''}`, inv]));
+      }).lean();
+      const invMap = new Map(existingInvs.map((inv: any) => [`${inv.productId}:${inv.variantId || ''}`, inv]));
       const performedBy = req.user?.email || 'System';
       const movements: Array<Record<string, unknown>> = [];
-      const saveOps: Promise<unknown>[] = [];
+      const bulkOps: any[] = [];
 
       for (const item of items) {
         const inv = invMap.get(`${item.productId}:${item.variantId || ''}`);
@@ -143,7 +163,18 @@ export async function deductStock(req: Request, res: Response, next: NextFunctio
           inv.quantity = Math.max(0, inv.quantity - item.quantity);
           inv.reserved = Math.max(0, inv.reserved - item.quantity);
           inv.available = Math.max(0, inv.quantity - inv.reserved);
-          saveOps.push(inv.save());
+          bulkOps.push({
+            updateOne: {
+              filter: { _id: inv._id },
+              update: {
+                $set: {
+                  quantity: inv.quantity,
+                  reserved: inv.reserved,
+                  available: inv.available,
+                },
+              },
+            },
+          });
 
           movements.push({
             productId: item.productId,
@@ -160,7 +191,7 @@ export async function deductStock(req: Request, res: Response, next: NextFunctio
       }
 
       await Promise.all([
-        ...saveOps,
+        bulkOps.length > 0 ? InventoryItem.bulkWrite(bulkOps, { ordered: false }) : Promise.resolve(),
         movements.length > 0 ? InventoryMovement.insertMany(movements) : Promise.resolve(),
       ]);
     }

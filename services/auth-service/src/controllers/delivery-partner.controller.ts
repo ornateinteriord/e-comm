@@ -244,10 +244,9 @@ export async function loginDeliveryPartner(req: Request, res: Response): Promise
       return;
     }
 
-    const escaped = loginKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const cleanDigits = loginKey.replace(/\D/g, '');
     const conditions: Record<string, unknown>[] = [
-      { partnerId: new RegExp(`^${escaped}$`, 'i') },
+      { partnerId: loginKey.trim().toUpperCase() },
       { email: loginKey.toLowerCase() },
     ];
 
@@ -1002,10 +1001,21 @@ export async function adminListDeliveryPartners(req: Request, res: Response): Pr
     if (vehicleType && vehicleType !== 'all') filter.vehicleType = vehicleType;
     if (dateRange) filter.createdAt = dateRange;
 
-    const partners = await DeliveryPartner.find(filter)
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    const page = Math.max(1, Number(req.query.page ?? 1));
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 50)));
+
+    const partnersQuery = DeliveryPartner.find(filter)
       .select('-passwordHash -__v')
-      .sort({ createdAt: -1 })
-      .lean();
+      .sort({ createdAt: -1 });
+    if (hasPagination) {
+      partnersQuery.skip((page - 1) * limit).limit(limit);
+    }
+
+    const [partners, total] = await Promise.all([
+      partnersQuery.lean(),
+      hasPagination ? DeliveryPartner.countDocuments(filter) : Promise.resolve(0),
+    ]);
     res.json({
       success: true,
       data: partners.map((p) => ({
@@ -1013,7 +1023,7 @@ export async function adminListDeliveryPartners(req: Request, res: Response): Pr
         id: String(p._id),
         isKycComplete: isPartnerKycComplete(p),
       })),
-      total: partners.length,
+      total: hasPagination ? total : partners.length,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to list delivery partners.';

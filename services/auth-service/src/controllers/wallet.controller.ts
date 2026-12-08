@@ -88,6 +88,17 @@ export async function syncCustomerCommissions(customer: any): Promise<number> {
 
     if (!comms || comms.length === 0) return 0;
 
+    // Pre-filter eligible commissions and batch-check existing wallet transactions in a single query
+    const candidateComms: Array<{
+      comm: any;
+      commId: string;
+      txId: string;
+      refId: string;
+      amountPaise: number;
+      amountRupees: number;
+    }> = [];
+    const seenCommIds = new Set<string>();
+
     for (const comm of comms) {
       // Vendor-targeted order margin commissions (beneficiary_type: 'MEMBER') belong to e-cash.vendor_tbl, not customer wallets
       if (comm.account_type_id === 'COMMISSION_MARGIN' && comm.beneficiary_type === 'MEMBER') {
@@ -104,45 +115,85 @@ export async function syncCustomerCommissions(customer: any): Promise<number> {
       }
 
       const commId = String(comm.commission_id || '');
-      const refId = String(comm.transaction_id || commId);
+      if (seenCommIds.has(commId)) continue;
+      const amountPaise = Math.round(Number(comm.commission_amount) * 100);
+      if (amountPaise <= 0) continue;
 
-      const existing = await WalletTransaction.findOne({
-        $or: [
-          { transactionId: `txn_comm_${commId}` },
-          { 'metadata.commissionId': commId },
-        ],
+      seenCommIds.add(commId);
+      candidateComms.push({
+        comm,
+        commId,
+        txId: `txn_comm_${commId}`,
+        refId: String(comm.transaction_id || commId),
+        amountPaise,
+        amountRupees: Number(comm.commission_amount),
       });
+    }
 
-      if (!existing) {
-        const amountPaise = Math.round(Number(comm.commission_amount) * 100);
-        const amountRupees = Number(comm.commission_amount);
+    if (candidateComms.length === 0) return 0;
+
+    const txIds = candidateComms.map((c) => c.txId);
+    const commIds = candidateComms.map((c) => c.commId).filter(Boolean);
+    const existingTxs =
+      typeof WalletTransaction.find === 'function'
+        ? await WalletTransaction.find({
+            $or: [
+              { transactionId: { $in: txIds } },
+              ...(commIds.length > 0 ? [{ 'metadata.commissionId': { $in: commIds } }] : []),
+            ],
+          })
+            .select('transactionId metadata.commissionId')
+            .lean()
+        : (
+            await Promise.all(
+              candidateComms.map((c) =>
+                WalletTransaction.findOne({
+                  $or: [{ transactionId: c.txId }, { 'metadata.commissionId': c.commId }],
+                }),
+              ),
+            )
+          ).filter(Boolean);
+
+    const existingTxIdSet = new Set(existingTxs.map((t: any) => String(t.transactionId || '')));
+    const existingCommIdSet = new Set(
+      existingTxs.map((t: any) => String(t.metadata?.commissionId || '')).filter(Boolean),
+    );
+
+    const pendingComms = candidateComms.filter(
+      (c) => !existingTxIdSet.has(c.txId) && !(c.commId && existingCommIdSet.has(c.commId)),
+    );
+
+    if (pendingComms.length > 0) {
+      const batchTotalPaise = pendingComms.reduce((sum, c) => sum + c.amountPaise, 0);
+
+      // Atomically increment walletBalance once for the entire batch
+      const updatedCustomer = await authDb.collection('customers').findOneAndUpdate(
+        { _id: customer._id },
+        { $inc: { walletBalance: batchTotalPaise } },
+        { returnDocument: 'after' },
+      );
+
+      const finalBalancePaise =
+        (updatedCustomer && (updatedCustomer.walletBalance ?? updatedCustomer.value?.walletBalance)) ??
+        ((customer.walletBalance || 0) + batchTotalPaise);
+
+      let runningBalancePaise = finalBalancePaise - batchTotalPaise;
+      const txDocs = pendingComms.map(({ comm, commId, txId, refId, amountPaise, amountRupees }) => {
+        runningBalancePaise += amountPaise;
         const orderNumber = comm.transaction_id || refId;
         const createdAtDate = comm.transaction_date || comm.credited_at || comm.createdAt || new Date();
 
-        if (amountPaise <= 0) continue;
-
-        // ── KEY FIX: atomically increment walletBalance on the customer document ──
-        const updatedCustomer = await authDb.collection('customers').findOneAndUpdate(
-          { _id: customer._id },
-          { $inc: { walletBalance: amountPaise } },
-          { returnDocument: 'after' },
-        );
-
-        const newBalancePaise =
-          (updatedCustomer && (updatedCustomer.walletBalance ?? updatedCustomer.value?.walletBalance)) ??
-          ((customer.walletBalance || 0) + amountPaise);
-
-        await WalletTransaction.create({
-          transactionId: `txn_comm_${commId}`,
+        return {
+          transactionId: txId,
           userId: String(customer._id),
           customerId: customer.customerId || customer.customer_id,
-          type: 'credit',
-          category: 'commission',
+          type: 'credit' as const,
+          category: 'commission' as const,
           amount: amountPaise,
           amountRupees,
-          balanceAfter: newBalancePaise,
-          balanceAfterRupees: Number((newBalancePaise / 100).toFixed(2)),
-          status: 'success',
+          balanceAfter: runningBalancePaise,
+          balanceAfterRupees: Number((runningBalancePaise / 100).toFixed(2)),
+          status: 'success' as const,
           referenceId: orderNumber,
           description: `Commission from Order #${orderNumber} (Level ${comm.level || 1})`,
           metadata: {
@@ -156,17 +207,29 @@ export async function syncCustomerCommissions(customer: any): Promise<number> {
           },
           createdAt: createdAtDate,
           updatedAt: comm.updatedAt || createdAtDate,
+        };
+      });
+
+      if (typeof WalletTransaction.insertMany === 'function') {
+        await WalletTransaction.insertMany(txDocs, { ordered: false }).catch((insertErr: any) => {
+          log.warn({ insertErr }, '[WALLET] Partial/duplicate error during batch commission insertMany');
         });
-
-        // Keep local reference in sync for subsequent iterations
-        customer.walletBalance = newBalancePaise;
-        totalNewlyCreditedPaise += amountPaise;
-
-        log.info(
-          { commissionId: commId, customerId: customer.customerId, amountRupees, newBalancePaise },
-          '[WALLET] Synced commission record + credited walletBalance',
-        );
+      } else {
+        await Promise.all(txDocs.map((doc) => WalletTransaction.create(doc)));
       }
+
+      customer.walletBalance = finalBalancePaise;
+      totalNewlyCreditedPaise = batchTotalPaise;
+
+      log.info(
+        {
+          count: pendingComms.length,
+          customerId: customer.customerId,
+          totalNewlyCreditedPaise,
+          finalBalancePaise,
+        },
+        '[WALLET] Batch-synced commission records + credited walletBalance',
+      );
     }
   } catch (syncErr) {
     log.warn({ syncErr }, '[WALLET] Non-fatal error while syncing commissions from commission_tbl');
@@ -379,9 +442,11 @@ export async function getWalletTransactions(req: Request, res: Response, next: N
 
     const [items, total] = await Promise.all([
       WalletTransaction.find(query)
+        .select('-metadata.cfPaymentData -__v')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       WalletTransaction.countDocuments(query),
     ]);
 

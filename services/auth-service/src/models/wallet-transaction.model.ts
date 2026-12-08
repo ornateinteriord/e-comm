@@ -62,6 +62,11 @@ const walletTransactionSchema = new Schema<IWalletTransaction>(
 
 walletTransactionSchema.index({ customerId: 1, createdAt: -1 });
 walletTransactionSchema.index({ status: 1, category: 1, createdAt: -1 });
+walletTransactionSchema.index({ 'metadata.commissionId': 1 }, { sparse: true });
+walletTransactionSchema.index({ userId: 1, createdAt: -1 });
+walletTransactionSchema.index({ userId: 1, category: 1, createdAt: -1 });
+walletTransactionSchema.index({ userId: 1, type: 1, createdAt: -1 });
+walletTransactionSchema.index({ userId: 1, status: 1 });
 
 export const WalletTransaction = mongoose.model<IWalletTransaction>(
   'WalletTransaction',

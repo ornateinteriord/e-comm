@@ -128,7 +128,9 @@ export async function createUnifiedPaymentOrder(req: Request, res: Response, nex
     }
 
     // Prevent duplicate payments for already-paid orders
-    const alreadyPaid = await PaymentTransaction.findOne({ orderId, status: 'success' });
+    const alreadyPaid = await PaymentTransaction.findOne({ orderId, status: 'success' })
+      .select('_id')
+      .lean();
     if (alreadyPaid) {
       res.status(409).json({
         success: false,

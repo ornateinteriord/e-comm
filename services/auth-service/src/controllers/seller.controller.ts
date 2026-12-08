@@ -72,9 +72,11 @@ export async function getAvailableCategories(_req: Request, res: Response): Prom
       .toArray();
 
     // Find all active sellers and map by subcategoryId & categoryId
-    const activeSellers = await Seller.find({ isActive: true, status: { $ne: 'suspended' } }).select(
-      'categoryId categoryName subcategoryId subcategoryName sellerId storeId name typeOfSeller typeOfStore maxStockLimit currentStockTotal',
-    );
+    const activeSellers = await Seller.find({ isActive: true, status: { $ne: 'suspended' } })
+      .select(
+        'categoryId categoryName subcategoryId subcategoryName sellerId storeId name typeOfSeller typeOfStore maxStockLimit currentStockTotal',
+      )
+      .lean();
 
     const sellerSubcatMap = new Map<string, any>();
     const sellerCatMap = new Map<string, any>();
@@ -312,8 +314,11 @@ export async function registerSeller(req: Request, res: Response): Promise<void>
       }
     }
 
-    // 4. Verify unique mobile and email
-    const existingMobile = await Seller.findOne({ mobileNumber: cleanMobile });
+    // 4. Verify unique mobile and email in parallel
+    const [existingMobile, existingEmail] = await Promise.all([
+      Seller.findOne({ mobileNumber: cleanMobile }).select('_id').lean(),
+      cleanEmail ? Seller.findOne({ email: cleanEmail }).select('_id').lean() : Promise.resolve(null),
+    ]);
     if (existingMobile) {
       res.status(409).json({
         success: false,
@@ -322,22 +327,19 @@ export async function registerSeller(req: Request, res: Response): Promise<void>
       return;
     }
 
-    if (cleanEmail) {
-      const existingEmail = await Seller.findOne({ email: cleanEmail });
-      if (existingEmail) {
-        res.status(409).json({
-          success: false,
-          error: { code: 'EMAIL_EXISTS', message: 'A seller with this email already exists.' },
-        });
-        return;
-      }
+    if (existingEmail) {
+      res.status(409).json({
+        success: false,
+        error: { code: 'EMAIL_EXISTS', message: 'A seller with this email already exists.' },
+      });
+      return;
     }
 
-    // 5. Generate unique Seller ID
-    const sellerId = await generateNextSellerId();
-
-    // 6. Hash password
-    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    // 5 & 6. Generate unique Seller ID and hash password in parallel
+    const [sellerId, passwordHash] = await Promise.all([
+      generateNextSellerId(),
+      bcrypt.hash(password, BCRYPT_ROUNDS),
+    ]);
 
     // 7. Validate location & tier limits
     const lat = Number(location?.lat ?? 12.9716);
@@ -402,17 +404,30 @@ export async function registerSeller(req: Request, res: Response): Promise<void>
       if (remainingCap > 0 && targetSubcat) {
         const pendingProducts = await catalogDb
           .collection('products')
-          .find({
-            $or: [
-              { subcategoryId: targetSubcat, unassignedStock: { $gt: 0 } },
-              { subcategoryId: targetSubcat, assignmentStatus: { $in: ['unassigned', 'partially_assigned'] } },
-              { subcategoryId: targetSubcat, sellerId: null, storeId: null },
-            ],
-          })
+          .find(
+            {
+              $or: [
+                { subcategoryId: targetSubcat, unassignedStock: { $gt: 0 } },
+                { subcategoryId: targetSubcat, assignmentStatus: { $in: ['unassigned', 'partially_assigned'] } },
+                { subcategoryId: targetSubcat, sellerId: null, storeId: null },
+              ],
+            },
+            {
+              projection: {
+                _id: 1,
+                unassignedStock: 1,
+                assignedStock: 1,
+                stock: 1,
+                sellerId: 1,
+                storeId: 1,
+              },
+            },
+          )
           .sort({ createdAt: 1 })
           .toArray();
 
         let allocatedUnits = 0;
+        const productBulkOps: any[] = [];
         for (const prod of pendingProducts) {
           if (remainingCap <= 0) break;
           const unassigned = Number(prod.unassignedStock ?? ((prod.sellerId || prod.storeId) ? 0 : prod.stock));
@@ -423,23 +438,29 @@ export async function registerSeller(req: Request, res: Response): Promise<void>
           const newUnassigned = unassigned - qtyToAllocate;
           const newStatus = newUnassigned === 0 ? 'assigned' : 'partially_assigned';
 
-          await catalogDb.collection('products').updateOne(
-            { _id: prod._id },
-            {
-              $set: {
-                sellerId: seller.sellerId,
-                sellerName: seller.name,
-                storeId: seller.sellerId,
-                storeName: seller.name,
-                assignedStock: newAssigned,
-                unassignedStock: newUnassigned,
-                assignmentStatus: newStatus,
+          productBulkOps.push({
+            updateOne: {
+              filter: { _id: prod._id },
+              update: {
+                $set: {
+                  sellerId: seller.sellerId,
+                  sellerName: seller.name,
+                  storeId: seller.sellerId,
+                  storeName: seller.name,
+                  assignedStock: newAssigned,
+                  unassignedStock: newUnassigned,
+                  assignmentStatus: newStatus,
+                },
               },
             },
-          );
+          });
 
           remainingCap -= qtyToAllocate;
           allocatedUnits += qtyToAllocate;
+        }
+
+        if (productBulkOps.length > 0) {
+          await catalogDb.collection('products').bulkWrite(productBulkOps, { ordered: false });
         }
 
         if (allocatedUnits > 0) {
@@ -774,12 +795,40 @@ export async function adminListSellers(req: Request, res: Response): Promise<voi
     if (status && status !== 'all') filter.status = status;
     if (dateRange) filter.createdAt = dateRange;
 
-    const sellers = await Seller.find(filter).sort({ createdAt: -1 });
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    const page = Math.max(1, Number(req.query.page ?? 1));
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 50)));
+
+    const sellersQuery = Seller.find(filter)
+      .select('-passwordHash -__v')
+      .sort({ createdAt: -1 });
+    if (hasPagination) {
+      sellersQuery.skip((page - 1) * limit).limit(limit);
+    }
+
+    const [sellers, total] = await Promise.all([
+      sellersQuery.lean(),
+      hasPagination ? Seller.countDocuments(filter) : Promise.resolve(0),
+    ]);
+
+    const mapped = sellers.map((s: any) => {
+      const resolvedSellerId = s.sellerId || s.storeId;
+      const resolvedType = s.typeOfSeller || s.typeOfStore;
+      return {
+        ...s,
+        id: s._id?.toString() || s.id,
+        sellerId: resolvedSellerId,
+        storeId: resolvedSellerId,
+        typeOfSeller: resolvedType,
+        typeOfStore: resolvedType,
+        availableCapacity: Math.max(0, (s.maxStockLimit ?? 2500) - (s.currentStockTotal ?? 0)),
+      };
+    });
 
     res.json({
       success: true,
-      data: sellers.map((s) => s.toJSON()),
-      total: sellers.length,
+      data: mapped,
+      total: hasPagination ? total : mapped.length,
     });
   } catch (err: any) {
     res.status(500).json({

@@ -103,16 +103,6 @@ export async function register(req: Request, res: Response, next: NextFunction):
       return;
     }
 
-    // Verify referral code server-side
-    const refResult = await lookupReferralCode(rawRefCode);
-    if (!refResult.valid) {
-      res.status(422).json({
-        success: false,
-        error: { code: 'INVALID_REFERRAL_CODE', message: refResult.message || 'Invalid referral code.' },
-      });
-      return;
-    }
-
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanMobile = String(mobileNumber || phone || '').trim();
     const cleanName = String(fullName || name || '').trim();
@@ -126,15 +116,28 @@ export async function register(req: Request, res: Response, next: NextFunction):
       return;
     }
 
-    // Check for existing customer by email, mobileNumber, or username
-    const existing = await Customer.findOne({
-      $or: [
-        { email: cleanEmail },
-        { mobileNumber: cleanMobile },
-        { phone: cleanMobile },
-        { username },
-      ],
-    });
+    // Verify referral code and check duplicate customer in parallel
+    const [refResult, existing] = await Promise.all([
+      lookupReferralCode(rawRefCode),
+      Customer.findOne({
+        $or: [
+          { email: cleanEmail },
+          { mobileNumber: cleanMobile },
+          { phone: cleanMobile },
+          { username },
+        ],
+      })
+        .select('email')
+        .lean(),
+    ]);
+
+    if (!refResult.valid) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'INVALID_REFERRAL_CODE', message: refResult.message || 'Invalid referral code.' },
+      });
+      return;
+    }
 
     if (existing) {
       const matchField = existing.email === cleanEmail ? 'email' : 'mobile number';
@@ -145,9 +148,11 @@ export async function register(req: Request, res: Response, next: NextFunction):
       return;
     }
 
-    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
     const verificationToken = crypto.randomBytes(32).toString('hex');
-    const customerId = await generateNextCustomerId();
+    const [passwordHash, customerId] = await Promise.all([
+      bcrypt.hash(password, BCRYPT_ROUNDS),
+      generateNextCustomerId(),
+    ]);
 
     // Determine vendor attribution based on referralType
     let vendor_id: string | null = null;
@@ -298,7 +303,9 @@ export async function login(req: Request, res: Response, next: NextFunction): Pr
             { mobileNumber: identifier },
             { phone: identifier },
           ],
-        });
+        })
+          .select('_id')
+          .lean();
         if (isCust) {
           clearRefreshCookie(res);
           res.status(403).json({
@@ -374,7 +381,9 @@ export async function login(req: Request, res: Response, next: NextFunction): Pr
         { mobileNumber: identifier },
         { phone: identifier },
       ],
-    });
+    })
+      .select('_id')
+      .lean();
     if (adminCheck) {
       clearRefreshCookie(res);
       res.status(403).json({
@@ -733,15 +742,20 @@ export async function listUsers(req: Request, res: Response, next: NextFunction)
       : {};
 
     const [items, total] = await Promise.all([
-      Customer.find(filter).skip(skip).limit(limit).sort({ createdAt: -1 }),
+      Customer.find(filter)
+        .select('email name fullName username phone mobileNumber role referralCode referralName emailVerified isActive createdAt')
+        .skip(skip)
+        .limit(limit)
+        .sort({ createdAt: -1 })
+        .lean(),
       Customer.countDocuments(filter),
     ]);
 
     res.json({
       success: true,
       data: {
-        items: items.map((c) => ({
-          id: c.id,
+        items: items.map((c: any) => ({
+          id: String(c._id),
           email: c.email,
           name: c.name,
           fullName: c.fullName || c.name,
@@ -829,7 +843,7 @@ export async function getAuditLogs(req: Request, res: Response, next: NextFuncti
     }
 
     const [logs, total] = await Promise.all([
-      AuditLog.find(filter).skip(skip).limit(limit).sort({ createdAt: -1 }),
+      AuditLog.find(filter).skip(skip).limit(limit).sort({ createdAt: -1 }).lean(),
       AuditLog.countDocuments(filter),
     ]);
 

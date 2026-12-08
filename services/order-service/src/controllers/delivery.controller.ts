@@ -997,9 +997,10 @@ export async function rejectAssignedDelivery(
       changedBy: partner.partnerId,
       timestamp: now.toISOString(),
     });
-    await assignment.save();
-
-    const order = await Order.findOne(getOrderQuery(assignment.orderId));
+    const [, order] = await Promise.all([
+      assignment.save(),
+      Order.findOne(getOrderQuery(assignment.orderId)),
+    ]);
     if (order) {
       order.deliveryDetails = undefined;
       order.trackingNumber = undefined;
@@ -1399,9 +1400,10 @@ export async function completeDeliveryWithPod(
       timestamp: now.toISOString(),
     });
 
-    await assignment.save();
-
-    const order = await Order.findOne(getOrderQuery(assignment.orderId));
+    const [, order] = await Promise.all([
+      assignment.save(),
+      Order.findOne(getOrderQuery(assignment.orderId)),
+    ]);
     if (order) {
       const wasPaid = order.paymentStatus === 'paid';
       if (canTransitionOrder(order.fulfilmentStatus, 'delivered')) {
@@ -1428,23 +1430,21 @@ export async function completeDeliveryWithPod(
         changedAt: now.toISOString(),
         note: `Order delivered with OTP verification by ${partner.name} (${partner.partnerId}).`,
       });
-      await order.save();
-
-      triggerOrderDeliveredNotification(order);
-
-      if (!wasPaid && order.paymentStatus === 'paid') {
-        distributeOrderCommissions(order).catch((err) => {
-          log.error({ err, orderNumber: order.orderNumber }, 'Commission distribution failed on COD delivery');
-        });
-        triggerInvoiceGeneration(order);
-      }
+      await Promise.all([
+        order.save(),
+        syncPartnerAvailabilityAfterTaskEnd(partner.partnerId, String(partner._id), {
+          totalDeliveries: 1,
+          totalEarningsPaise: assignment.payoutPaise + assignment.tipPaise,
+          cashInHandPaise: finalCodCollected,
+        }),
+      ]);
+    } else {
+      await syncPartnerAvailabilityAfterTaskEnd(partner.partnerId, String(partner._id), {
+        totalDeliveries: 1,
+        totalEarningsPaise: assignment.payoutPaise + assignment.tipPaise,
+        cashInHandPaise: finalCodCollected,
+      });
     }
-
-    await syncPartnerAvailabilityAfterTaskEnd(partner.partnerId, String(partner._id), {
-      totalDeliveries: 1,
-      totalEarningsPaise: assignment.payoutPaise + assignment.tipPaise,
-      cashInHandPaise: finalCodCollected,
-    });
 
     res.json({
       success: true,
@@ -2381,18 +2381,20 @@ export async function adminTrackOrderDelivery(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const order = await Order.findOne(getOrderQuery(req.params.id));
+    const order = await Order.findOne(getOrderQuery(req.params.id)).select('_id').lean();
     if (!order) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found.' } });
       return;
     }
 
-    const assignment =
-      (await DeliveryAssignment.findOne({
+    const [activeAssignment, latestAssignment] = await Promise.all([
+      DeliveryAssignment.findOne({
         orderId: String(order._id),
         status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
-      })) ||
-      (await DeliveryAssignment.findOne({ orderId: String(order._id) }).sort({ createdAt: -1 }));
+      }),
+      DeliveryAssignment.findOne({ orderId: String(order._id) }).sort({ createdAt: -1 }),
+    ]);
+    const assignment = activeAssignment || latestAssignment;
     if (!assignment) {
       res.status(404).json({
         success: false,
@@ -2575,15 +2577,34 @@ export async function getAdminRiderTestContext(
 ): Promise<void> {
   try {
     const slug = String(req.query.slug || DEFAULT_RIDER_TEST_SLUG).trim();
-    const product = await resolveTestProductDoc(slug);
-    const store = product ? await resolveApprovedStoreForProduct(product) : null;
-
     const authDb = getAuthDb();
-    const rawPartners = await authDb
-      .collection('delivery_partners')
-      .find({})
-      .sort({ availabilityStatus: -1, lastActiveAt: -1, createdAt: -1 })
-      .toArray();
+    const [product, rawPartners, rawRecentAssignments] = await Promise.all([
+      resolveTestProductDoc(slug),
+      authDb
+        .collection('delivery_partners')
+        .find(
+          {},
+          {
+            projection: {
+              _id: 1,
+              partnerId: 1,
+              name: 1,
+              mobileNumber: 1,
+              city: 1,
+              pincode: 1,
+              status: 1,
+              isActive: 1,
+              kycStatus: 1,
+              availabilityStatus: 1,
+              currentLocation: 1,
+            },
+          },
+        )
+        .sort({ availabilityStatus: -1, lastActiveAt: -1, createdAt: -1 })
+        .toArray(),
+      DeliveryAssignment.find({}).sort({ createdAt: -1 }).limit(20).lean(),
+    ]);
+    const store = product ? await resolveApprovedStoreForProduct(product) : null;
 
     const partners = (rawPartners as PartnerDoc[]).map((p) => ({
       id: String(p._id),
@@ -2608,14 +2629,12 @@ export async function getAdminRiderTestContext(
       return score(b) - score(a);
     });
 
-    const rawRecentAssignments = await DeliveryAssignment.find({})
-      .sort({ createdAt: -1 })
-      .limit(20);
     // Keep active assignments ordered first above cancelled/completed historical attempts
     const activeSet = new Set<string>(ACTIVE_DELIVERY_STATUSES);
     const recentAssignments = rawRecentAssignments
       .sort((a, b) => Number(activeSet.has(b.status)) - Number(activeSet.has(a.status)))
-      .slice(0, 10);
+      .slice(0, 10)
+      .map((a: any) => ({ ...a, id: String(a._id) }));
 
     res.json({
       success: true,
@@ -2910,7 +2929,9 @@ export async function getCustomerOrderDelivery(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const order = await Order.findOne(getOrderQuery(req.params.id));
+    const order = await Order.findOne(getOrderQuery(req.params.id))
+      .select('_id userId deliveryDetails')
+      .lean();
     if (!order) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found.' } });
       return;
@@ -2921,12 +2942,16 @@ export async function getCustomerOrderDelivery(
       return;
     }
 
-    const assignment =
-      (await DeliveryAssignment.findOne({
+    const [activeAssignment, latestAssignment] = await Promise.all([
+      DeliveryAssignment.findOne({
         orderId: String(order._id),
         status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
-      })) ||
-      (await DeliveryAssignment.findOne({ orderId: String(order._id) }).sort({ createdAt: -1 }));
+      }).lean<IDeliveryAssignment | null>(),
+      DeliveryAssignment.findOne({ orderId: String(order._id) })
+        .sort({ createdAt: -1 })
+        .lean<IDeliveryAssignment | null>(),
+    ]);
+    const assignment = activeAssignment || latestAssignment;
     if (!assignment) {
       res.json({ success: true, data: order.deliveryDetails || null });
       return;

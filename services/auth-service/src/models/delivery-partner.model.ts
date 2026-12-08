@@ -137,6 +137,11 @@ const deliveryPartnerSchema = new Schema<IDeliveryPartner>(
 
 deliveryPartnerSchema.index({ status: 1, isActive: 1, kycStatus: 1, availabilityStatus: 1 });
 deliveryPartnerSchema.index({ createdAt: -1 });
+deliveryPartnerSchema.index({ vehicleType: 1 });
+deliveryPartnerSchema.index({ status: 1, createdAt: -1 });
+deliveryPartnerSchema.index({ kycStatus: 1, createdAt: -1 });
+deliveryPartnerSchema.index({ availabilityStatus: 1, createdAt: -1 });
+deliveryPartnerSchema.index({ vehicleType: 1, createdAt: -1 });
 
 export function isPartnerKycComplete(partner: {
   vehicleType?: string;

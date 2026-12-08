@@ -14,7 +14,9 @@ async function recalculateCart(cart: ICart): Promise<void> {
       isActive: true,
       validFrom: { $lte: new Date() },
       validTo: { $gte: new Date() },
-    });
+    })
+      .select('type value maxDiscountAmount minOrderValue')
+      .lean();
 
     if (coupon && subtotal >= coupon.minOrderValue) {
       if (coupon.type === 'percentage') {
@@ -80,7 +82,9 @@ export async function getCart(req: Request, res: Response, next: NextFunction): 
   try {
     const cart = await getOrCreateCart(req);
     await recalculateCart(cart);
-    await cart.save();
+    if (cart.isModified()) {
+      await cart.save();
+    }
     res.json({ success: true, data: cart });
   } catch (err) {
     next(err);
@@ -200,7 +204,9 @@ export async function applyCoupon(req: Request, res: Response, next: NextFunctio
       isActive: true,
       validFrom: { $lte: new Date() },
       validTo: { $gte: new Date() },
-    });
+    })
+      .select('code minOrderValue')
+      .lean();
 
     if (!coupon) {
       res.status(400).json({ success: false, error: { code: 'INVALID_COUPON', message: 'Invalid or expired coupon code.' } });
@@ -245,7 +251,7 @@ export async function removeCoupon(req: Request, res: Response, next: NextFuncti
 // ---- Admin Coupon Management ----
 export async function adminListCoupons(_req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const coupons = await Coupon.find().sort({ createdAt: -1 });
+    const coupons = await Coupon.find().sort({ createdAt: -1 }).lean();
     res.json({ success: true, data: coupons });
   } catch (err) {
     next(err);
@@ -255,7 +261,7 @@ export async function adminListCoupons(_req: Request, res: Response, next: NextF
 export async function adminCreateCoupon(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { code, type, value, maxDiscountAmount, minOrderValue, usageLimit, validFrom, validTo, isActive } = req.body;
-    const existing = await Coupon.findOne({ code: code.toUpperCase() });
+    const existing = await Coupon.findOne({ code: code.toUpperCase() }).select('_id').lean();
     if (existing) {
       res.status(400).json({ success: false, error: { code: 'CONFLICT', message: 'Coupon code already exists.' } });
       return;

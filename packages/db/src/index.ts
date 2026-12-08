@@ -154,6 +154,12 @@ export async function connectDB(
         isConnected = true;
         log.info({ dbName, attempt }, 'MongoDB connected successfully');
         setupListeners();
+        if (
+          dbName === (process.env.AUTH_DB_NAME ?? 'ornate_auth') ||
+          dbName === (process.env.ORDER_DB_NAME ?? 'ornate_orders')
+        ) {
+          void ensureEcashIndexes();
+        }
         return;
       } catch (err: unknown) {
         lastError = err;
@@ -187,14 +193,23 @@ export async function connectDB(
           dbName,
           maxPoolSize,
           minPoolSize,
+          maxIdleTimeMS: 60000,
+          autoIndex: process.env.DISABLE_AUTO_INDEX !== 'true',
           serverSelectionTimeoutMS: 5000,
           connectTimeoutMS: 5000,
+          socketTimeoutMS,
           retryWrites: true,
           w: 'majority',
         });
         isConnected = true;
         log.info({ dbName }, 'MongoDB connected successfully via fallback URI');
         setupListeners();
+        if (
+          dbName === (process.env.AUTH_DB_NAME ?? 'ornate_auth') ||
+          dbName === (process.env.ORDER_DB_NAME ?? 'ornate_orders')
+        ) {
+          void ensureEcashIndexes();
+        }
         return;
       } catch (fallbackErr) {
         log.error({ fallbackErr }, 'Fallback MongoDB connection also failed');
@@ -231,6 +246,50 @@ export async function ensureDbConnected(
     serverSelectionTimeoutMS: 5000,
     connectTimeoutMS: 5000,
   });
+}
+
+let ecashIndexesEnsured = false;
+
+/**
+ * Idempotently ensures indexes on cross-DB `e-cash` collections (`commission_tbl`, `vendor_tbl`)
+ * that do not have local Mongoose schemas in the microservices.
+ */
+export async function ensureEcashIndexes(ecashDbName = process.env.ECASH_DB_NAME ?? 'e-cash'): Promise<void> {
+  if (ecashIndexesEnsured || process.env.DISABLE_AUTO_INDEX === 'true') return;
+  if (mongoose.connection.readyState !== 1) return;
+  ecashIndexesEnsured = true;
+
+  try {
+    const conn = mongoose.connection as unknown as {
+      getClient?: () => { db: (name: string) => mongoose.mongo.Db };
+      client?: { db: (name: string) => mongoose.mongo.Db };
+    };
+    const client = typeof conn.getClient === 'function' ? conn.getClient() : conn.client;
+    if (!client) return;
+
+    const ecashDb = client.db(ecashDbName);
+    const commCol = ecashDb.collection('commission_tbl');
+    const vendorCol = ecashDb.collection('vendor_tbl');
+
+    await Promise.all([
+      commCol.createIndex({ transaction_id: 1, account_type_id: 1 }, { background: true }),
+      commCol.createIndex({ account_type_id: 1 }, { background: true }),
+      commCol.createIndex({ userId: 1, status: 1 }, { background: true }),
+      commCol.createIndex({ beneficiary_id: 1, status: 1 }, { background: true }),
+      vendorCol.createIndex({ Member_id: 1 }, { sparse: true, background: true }),
+      vendorCol.createIndex({ member_id: 1 }, { sparse: true, background: true }),
+      vendorCol.createIndex({ member_code: 1 }, { sparse: true, background: true }),
+      vendorCol.createIndex({ Member_Code: 1 }, { sparse: true, background: true }),
+      vendorCol.createIndex({ mobileno: 1 }, { sparse: true, background: true }),
+      vendorCol.createIndex({ email: 1 }, { sparse: true, background: true }),
+      vendorCol.createIndex({ introducer: 1 }, { sparse: true, background: true }),
+      vendorCol.createIndex({ sponsor_id: 1 }, { sparse: true, background: true }),
+    ]);
+    log.info({ ecashDbName }, 'Ensured e-cash cross-DB indexes');
+  } catch (err) {
+    ecashIndexesEnsured = false;
+    log.warn({ err, ecashDbName }, 'Non-fatal: failed to ensure e-cash indexes');
+  }
 }
 
 export async function disconnectDB(): Promise<void> {

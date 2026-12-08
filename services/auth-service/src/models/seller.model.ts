@@ -76,7 +76,7 @@ const sellerSchema = new Schema<ISeller>(
     typeOfSeller: { type: String, default: 'Standard', trim: true },
     typeOfStore: { type: String, default: 'Standard', trim: true },
     ownerName: { type: String, required: true, trim: true },
-    email: { type: String, required: true, lowercase: true, trim: true },
+    email: { type: String, required: true, lowercase: true, trim: true, index: true },
     mobileNumber: { type: String, required: true, trim: true, index: true },
     passwordHash: { type: String, required: true },
     role: { type: String, default: 'seller', index: true },
@@ -155,6 +155,12 @@ sellerSchema.pre('save', function (next) {
 
 sellerSchema.index({ isActive: 1, createdAt: -1 });
 sellerSchema.index({ createdAt: -1 });
+sellerSchema.index({ subcategoryId: 1, isActive: 1, status: 1 });
+sellerSchema.index({ categoryId: 1, isActive: 1, status: 1 });
+sellerSchema.index({ isActive: 1, status: 1 });
+sellerSchema.index({ status: 1, createdAt: -1 });
+sellerSchema.index({ categoryId: 1, createdAt: -1 });
+sellerSchema.index({ subcategoryId: 1, createdAt: -1 });
 
 export const Seller = mongoose.model<ISeller>('Seller', sellerSchema, 'stores');
 

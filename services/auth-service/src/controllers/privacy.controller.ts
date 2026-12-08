@@ -89,11 +89,11 @@ export async function submitDeletionRequest(req: Request, res: Response, next: N
 export async function getMyDeletionRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const userId = req.user!.userId;
-    const latestRequest = await DataDeletionRequest.findOne({ userId }).sort({ createdAt: -1 });
+    const latestRequest = await DataDeletionRequest.findOne({ userId }).sort({ createdAt: -1 }).lean();
 
     res.json({
       success: true,
-      data: latestRequest || null,
+      data: latestRequest ? { ...latestRequest, id: latestRequest._id?.toString() } : null,
     });
   } catch (err) {
     next(err);
@@ -162,7 +162,7 @@ export async function adminListDataDeletionRequests(req: Request, res: Response,
     }
 
     const [requests, total, pendingCount, completedCount, rejectedCount] = await Promise.all([
-      DataDeletionRequest.find(filter).sort({ requestedAt: -1 }).skip(skip).limit(limitNum),
+      DataDeletionRequest.find(filter).sort({ requestedAt: -1 }).skip(skip).limit(limitNum).lean(),
       DataDeletionRequest.countDocuments(filter),
       DataDeletionRequest.countDocuments({ status: 'pending' }),
       DataDeletionRequest.countDocuments({ status: 'completed' }),
@@ -171,7 +171,7 @@ export async function adminListDataDeletionRequests(req: Request, res: Response,
 
     res.json({
       success: true,
-      data: requests,
+      data: requests.map((r: any) => ({ ...r, id: r._id?.toString() })),
       pagination: {
         page: pageNum,
         limit: limitNum,
@@ -228,9 +228,11 @@ export async function adminExecuteDataDeletion(req: Request, res: Response, next
     if (customer?._id) targetUserIds.push(customer._id.toString());
     if (customer?.userId) targetUserIds.push(customer.userId);
 
-    // 1. Permanently delete addresses and wishlist
-    await Address.deleteMany({ userId: { $in: targetUserIds } });
-    await Wishlist.deleteMany({ userId: { $in: targetUserIds } });
+    // 1. Permanently delete addresses and wishlist in parallel
+    await Promise.all([
+      Address.deleteMany({ userId: { $in: targetUserIds } }),
+      Wishlist.deleteMany({ userId: { $in: targetUserIds } }),
+    ]);
 
     // 2. Anonymize customer personal identification records (preserving transaction references without PII)
     if (customer) {

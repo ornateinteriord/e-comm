@@ -199,10 +199,14 @@ export async function autoAssignUnassignedStockToSeller(seller: {
           ]
         : []),
     ],
-  }).sort({ createdAt: 1 });
+  })
+    .select('unassignedStock assignedStock stock sellerId storeId')
+    .sort({ createdAt: 1 })
+    .lean();
 
   let allocatedProducts = 0;
   let allocatedUnits = 0;
+  const bulkOps: any[] = [];
 
   for (const prod of pendingProducts) {
     if (remainingCapacity <= 0) break;
@@ -211,20 +215,34 @@ export async function autoAssignUnassignedStockToSeller(seller: {
     if (unassigned <= 0) continue;
 
     const qtyToAllocate = Math.min(unassigned, remainingCapacity);
+    const newAssigned = (prod.assignedStock || 0) + qtyToAllocate;
+    const newUnassigned = unassigned - qtyToAllocate;
+    const newStatus = newUnassigned === 0 ? 'assigned' : 'partially_assigned';
 
-    prod.assignedStock = (prod.assignedStock || 0) + qtyToAllocate;
-    prod.unassignedStock = unassigned - qtyToAllocate;
-    prod.sellerId = effectiveId;
-    prod.sellerName = seller.name;
-    prod.storeId = effectiveId;
-    prod.storeName = seller.name;
-    prod.assignmentStatus = prod.unassignedStock === 0 ? 'assigned' : 'partially_assigned';
-
-    await prod.save();
+    bulkOps.push({
+      updateOne: {
+        filter: { _id: prod._id },
+        update: {
+          $set: {
+            assignedStock: newAssigned,
+            unassignedStock: newUnassigned,
+            sellerId: effectiveId,
+            sellerName: seller.name,
+            storeId: effectiveId,
+            storeName: seller.name,
+            assignmentStatus: newStatus,
+          },
+        },
+      },
+    });
 
     remainingCapacity -= qtyToAllocate;
     allocatedUnits += qtyToAllocate;
     allocatedProducts++;
+  }
+
+  if (bulkOps.length > 0) {
+    await Product.bulkWrite(bulkOps, { ordered: false });
   }
 
   if (allocatedUnits > 0) {
