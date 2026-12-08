@@ -758,42 +758,45 @@ export default function ProfilePage() {
             <Button
               size="small"
               variant={updater.hasNativeUpdate || updater.isOtaStagedReady ? 'contained' : 'outlined'}
-                color={
-                  (updater.hasNativeUpdate && updater.downloadState.status === 'ready') || updater.isOtaStagedReady
-                    ? 'success'
-                    : 'primary'
-                }
-                startIcon={<DownloadIcon />}
-                onClick={async () => {
-                  if (updater.hasNativeUpdate && updater.downloadState.status === 'ready') {
-                    await updater.installDownloadedUpdate();
-                  } else if (updater.isOtaStagedReady) {
-                    await updater.applyStagedOtaNow();
-                  } else if (updater.hasNativeUpdate) {
+              color={
+                (updater.hasNativeUpdate && updater.downloadState.status === 'ready') || updater.isOtaStagedReady
+                  ? 'success'
+                  : 'primary'
+              }
+              disabled={updater.isLoading}
+              startIcon={updater.isLoading ? <CircularProgress size={16} color="inherit" /> : <DownloadIcon />}
+              onClick={async () => {
+                if (updater.hasNativeUpdate && updater.downloadState.status === 'ready') {
+                  await updater.installDownloadedUpdate();
+                } else if (updater.isOtaStagedReady) {
+                  await updater.applyStagedOtaNow();
+                } else if (updater.hasNativeUpdate) {
+                  updater.openUpdateDialog();
+                } else {
+                  const latest = await updater.refetch();
+                  if (latest && latest.versionCode > updater.installedBuild) {
                     updater.openUpdateDialog();
+                  } else if (
+                    latest?.webBundleUrl &&
+                    latest.webBuild &&
+                    latest.webBuild > updater.otaState.activeWebBuild
+                  ) {
+                    setMessage({
+                      type: 'success',
+                      text: `Updating automatically to ${latest.webVersion || `#${latest.webBuild}`}...`,
+                    });
                   } else {
-                    const latest = await updater.refetch();
-                    if (latest && latest.versionCode > updater.installedBuild) {
-                      updater.openUpdateDialog();
-                    } else if (
-                      latest?.webBundleUrl &&
-                      latest.webBuild &&
-                      latest.webBuild > updater.otaState.activeWebBuild
-                    ) {
-                      setMessage({
-                        type: 'success',
-                        text: `Updating automatically to ${latest.webVersion || `#${latest.webBuild}`}...`,
-                      });
-                    } else {
-                      setMessage({
-                        type: 'success',
-                        text: `You are on the latest version (v${updater.installedVersion}${updater.otaState.activeWebVersion ? ` / OTA ${updater.otaState.activeWebVersion}` : ''}).`,
-                      });
-                    }
+                    setMessage({
+                      type: 'success',
+                      text: `You are on the latest version (v${updater.installedVersion}${updater.otaState.activeWebVersion ? ` / OTA ${updater.otaState.activeWebVersion}` : ''}).`,
+                    });
                   }
-                }}
-              >
-                {updater.hasNativeUpdate && updater.downloadState.status === 'ready'
+                }
+              }}
+            >
+              {updater.isLoading
+                ? 'Checking...'
+                : updater.hasNativeUpdate && updater.downloadState.status === 'ready'
                   ? 'Install Update'
                   : updater.hasNativeUpdate && updater.downloadState.status === 'downloading'
                     ? `Downloading ${updater.downloadState.percent}%`
