@@ -154,9 +154,9 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
     });
   }, [isNative, syncLocationToBackend]);
 
-  // Continuous watcher whenever authenticated so GPS Live / GPS Off stays accurate across refreshes
+  // Continuous watcher whenever approved & authenticated so GPS stays accurate across refreshes
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || partner?.status !== 'active' || !partner?.isActive) return;
 
     let cancelled = false;
     let nativeWatchId: string | null = null;
@@ -292,7 +292,7 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
         navigator.geolocation.clearWatch(webWatchId);
       }
     };
-  }, [isAuthenticated, isNative, syncLocationToBackend]);
+  }, [isAuthenticated, partner?.status, partner?.isActive, isNative, syncLocationToBackend]);
 
   const hasFreshCoords = isFreshGeoPoint(coords);
 

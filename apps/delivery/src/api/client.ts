@@ -64,7 +64,21 @@ api.interceptors.response.use(
     const isAuthEndpoint =
       requestUrl.includes('/delivery/login') ||
       requestUrl.includes('/delivery/register') ||
-      requestUrl.includes('/delivery/refresh');
+      requestUrl.includes('/delivery/refresh') ||
+      requestUrl.includes('/delivery/logout');
+
+    const errorCode = error.response?.data?.error?.code;
+    if (error.response?.status === 401 && errorCode === 'SESSION_REVOKED') {
+      useDeliveryAuthStore.getState().clearAuth();
+      if (
+        typeof window !== 'undefined' &&
+        window.location.pathname !== '/login' &&
+        window.location.pathname !== '/register'
+      ) {
+        window.location.href = '/login?reason=session_revoked';
+      }
+      return Promise.reject(error);
+    }
 
     if (error.response?.status === 401 && !originalRequest?._retry && !isAuthEndpoint) {
       originalRequest._retry = true;
@@ -110,7 +124,8 @@ api.interceptors.response.use(
             window.location.pathname !== '/login' &&
             window.location.pathname !== '/register'
           ) {
-            window.location.href = '/login';
+            const revoked = refreshErr?.response?.data?.error?.code === 'SESSION_REVOKED';
+            window.location.href = revoked ? '/login?reason=session_revoked' : '/login';
           }
         }
         refreshQueue.forEach(({ reject }) => reject(refreshErr));

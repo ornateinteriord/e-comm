@@ -21,7 +21,7 @@ function getCookieOptions(req?: Request): {
     process.env.VERCEL === '1' ||
     process.env.NODE_ENV === 'production' ||
     Boolean(req?.secure) ||
-    req?.headers['x-forwarded-proto'] === 'https';
+    req?.headers?.['x-forwarded-proto'] === 'https';
 
   const opts: {
     httpOnly: boolean;
@@ -90,13 +90,14 @@ export function signAccessToken(payload: {
   sellerId?: string;
   storeId?: string;
   deliveryPartnerId?: string;
+  sessionId?: string;
   categoryId?: string;
   subcategoryId?: string;
 }): string {
   return jwt.sign(payload, ACCESS_SECRET, { expiresIn: ACCESS_EXPIRY });
 }
 
-export function signRefreshToken(payload: { userId: string }): string {
+export function signRefreshToken(payload: { userId: string; sessionId?: string }): string {
   return jwt.sign(payload, REFRESH_SECRET, { expiresIn: REFRESH_EXPIRY });
 }
 
@@ -104,6 +105,6 @@ export function verifyAccessToken(token: string): JwtPayload {
   return jwt.verify(token, ACCESS_SECRET) as JwtPayload;
 }
 
-export function verifyRefreshToken(token: string): { userId: string; iat: number; exp: number } {
-  return jwt.verify(token, REFRESH_SECRET) as { userId: string; iat: number; exp: number };
+export function verifyRefreshToken(token: string): { userId: string; sessionId?: string; iat: number; exp: number } {
+  return jwt.verify(token, REFRESH_SECRET) as { userId: string; sessionId?: string; iat: number; exp: number };
 }

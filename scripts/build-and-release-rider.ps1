@@ -1,12 +1,12 @@
-################################################################################
+﻿################################################################################
 # E-Shopy Rider — Build, Sign, Commit & GitHub Release Script
 # Run from the repo root:  .\scripts\build-and-release-rider.ps1
 ################################################################################
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot\.."
 
-$VERSION      = "1.0.7"
-$VERSION_CODE = "107"
+$VERSION      = "1.0.8"
+$VERSION_CODE = "108"
 $TAG          = "$VERSION"
 $APK_NAME     = "EShopyRider-$VERSION.apk"
 $GH           = "C:\Program Files\GitHub CLI\gh.exe"
@@ -88,12 +88,11 @@ $releaseNotes = @"
 Configured for https://api-geteway.vercel.app
 
 ### What's New & Fixed in v$VERSION
-- **New E-Shopy Rider App Icon** — updated Android Adaptive, Round & Legacy launcher icons plus Web/PWA favicons from 'Shophy Fast Delivery Icon.png'.
-- **Native APK Update Cache Cleanup** — automatically deletes installed APK cache files on boot and resets update state cleanly so the 'Install Update' button never stays stuck after updating.
-- **No More Recurring Lockscreen Permission Gates** — on Android 14+, keeping Display Over Other Apps (Overlay) allowed satisfies lockscreen order alerts across APK updates even if Full-Screen Intent resets.
-- **Strict Profile & KYC Locking** — prevents tampering with saved profile/bank details and uploaded/verified KYC documents; empty fields lock once saved, with Rejected KYC re-upload & Resubmit support.
-- **End-to-End Rider Support & Queries** — raise tickets with photo attachments for order issues, COD/payouts, app bugs, or locked profile update requests and chat with Support live.
-- **GPS Location Settings Recovery** — tapping GPS Off / Enable GPS opens Android Location Settings directly when device GPS is turned off.
+- **Custom E-Shopy Rider Launch Splash Screen** — replaced the default Capacitor blue cross splash drawables and Android 12+ SplashScreen icon with the E-Shopy Rider logo.
+- **Single-Device Session Lock (One Phone at a Time)** — prevents logging into the same rider account from a second phone while another session (especially Online / On Delivery) is active, with an Admin "Reset Device Lock" option for lost/switched phones.
+- **Online & Active-Trip Sign-Out Guard** — blocks signing out while Online or on an active delivery assignment until trips are completed and duty is switched Offline.
+- **Isolated Per-Rider Cache & Profile State** — clears React Query caches on login/register/logout and resets Profile/Bank inputs on rider switch.
+- **Security & Stability Hardening** — disabled Android cloud backup (`allowBackup="false"`) so stale auth tokens don't restore across devices, stopped background order monitor cleanly on revoked sessions, and closed self-registration admin-override loophole.
 "@
 
 $notesFile = Join-Path $env:TEMP "rider-release-notes-$TAG.md"

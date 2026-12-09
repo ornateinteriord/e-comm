@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import {
@@ -94,19 +95,47 @@ export async function uploadImageWithFallback(
   }
 }
 
-function buildPartnerTokens(partner: {
-  _id: unknown;
-  email: string;
-  partnerId: string;
-}) {
+function buildPartnerTokens(
+  partner: {
+    _id: unknown;
+    email: string;
+    partnerId: string;
+  },
+  sessionId?: string,
+) {
   const accessToken = signAccessToken({
     userId: String(partner._id),
     email: partner.email,
     role: 'delivery_partner',
     deliveryPartnerId: partner.partnerId,
+    ...(sessionId ? { sessionId } : {}),
   });
-  const refreshToken = signRefreshToken({ userId: String(partner._id) });
+  const refreshToken = signRefreshToken({
+    userId: String(partner._id),
+    ...(sessionId ? { sessionId } : {}),
+  });
   return { accessToken, refreshToken };
+}
+
+export function assertValidPartnerSession(
+  partner: { activeSessionId?: string | null },
+  req: Request,
+  res: Response,
+): boolean {
+  if (
+    partner.activeSessionId &&
+    (!req.user?.sessionId || partner.activeSessionId !== req.user.sessionId)
+  ) {
+    res.status(401).json({
+      success: false,
+      error: {
+        code: 'SESSION_REVOKED',
+        message: 'Your session was signed out or is active on another device. Please sign in again.',
+      },
+    });
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -162,13 +191,18 @@ export async function registerDeliveryPartner(req: Request, res: Response): Prom
 
     const partnerId = await generateNextPartnerId();
     const passwordHash = await bcrypt.hash(data.password, BCRYPT_ROUNDS);
-    const isCreatedByAdmin = Boolean(
-      req.body.createdByAdmin ||
-      req.user?.role === 'admin' ||
-      req.user?.role === 'super_admin' ||
-      req.user?.role === 'order_manager',
+    const isAdminActor = Boolean(
+      req.user &&
+        (req.user.role === 'admin' ||
+          req.user.role === 'super_admin' ||
+          req.user.role === 'order_manager'),
     );
+    const isCreatedByAdmin = Boolean(isAdminActor && req.body.createdByAdmin);
     const verifyKycOnCreate = Boolean(isCreatedByAdmin && req.body.verifyKyc);
+    const incomingDeviceId = String(req.body?.deviceId || '').trim() || undefined;
+    const incomingDeviceLabel = String(req.body?.deviceLabel || '').trim().slice(0, 80) || undefined;
+    const incomingPlatform: 'native' | 'web' = req.body?.clientPlatform === 'native' ? 'native' : 'web';
+    const initialSessionId = !isCreatedByAdmin ? crypto.randomUUID() : undefined;
     const kycDocs = {
       drivingLicenseNumber: data.drivingLicenseNumber || '',
       drivingLicenseUrl: data.drivingLicenseUrl || '',
@@ -203,11 +237,20 @@ export async function registerDeliveryPartner(req: Request, res: Response): Prom
           ? { lat: data.lat, lng: data.lng, updatedAt: new Date().toISOString() }
           : undefined,
       kycDocuments: kycDocs,
+      ...(initialSessionId
+        ? {
+            activeSessionId: initialSessionId,
+            activeDeviceId: incomingDeviceId || crypto.randomUUID(),
+            activeDeviceLabel: incomingDeviceLabel || (incomingPlatform === 'native' ? 'Android App' : 'Web Portal'),
+            activeSessionPlatform: incomingPlatform,
+            activeSessionAt: new Date(),
+          }
+        : {}),
     });
 
     await partner.save();
 
-    const tokens = buildPartnerTokens(partner);
+    const tokens = buildPartnerTokens(partner, initialSessionId);
     setRefreshCookie(res, tokens.refreshToken, 'deliveryRefreshToken', req);
     log.info({ partnerId: partner.partnerId, status: partner.status }, 'Delivery partner registered');
 
@@ -233,7 +276,7 @@ export async function registerDeliveryPartner(req: Request, res: Response): Prom
  */
 export async function loginDeliveryPartner(req: Request, res: Response): Promise<void> {
   try {
-    const { identifier, mobileNumber, partnerId, password } = req.body || {};
+    const { identifier, mobileNumber, partnerId, password, deviceId, deviceLabel, clientPlatform } = req.body || {};
     const loginKey = String(identifier || partnerId || mobileNumber || '').trim();
 
     if (!loginKey || !password) {
@@ -288,10 +331,50 @@ export async function loginDeliveryPartner(req: Request, res: Response): Promise
       return;
     }
 
+    const incomingDeviceId = String(deviceId || '').trim();
+    const incomingPlatform: 'native' | 'web' = clientPlatform === 'native' ? 'native' : 'web';
+    const incomingDeviceLabel =
+      String(deviceLabel || '').trim().slice(0, 80) ||
+      (incomingPlatform === 'native' ? 'Android App' : 'Web Browser');
+
+    if (partner.activeSessionId) {
+      const sameDevice = Boolean(
+        incomingDeviceId && partner.activeDeviceId && partner.activeDeviceId === incomingDeviceId,
+      );
+      const isOfflineWebUpgradeToApp =
+        partner.activeSessionPlatform === 'web' &&
+        incomingPlatform === 'native' &&
+        partner.availabilityStatus === 'offline';
+
+      if (!sameDevice && !isOfflineWebUpgradeToApp) {
+        const activeLabel = partner.activeDeviceLabel || 'another device';
+        let conflictMessage = `This rider account is already signed in on ${activeLabel}. Only one phone can use an account at a time — sign out there first or contact Admin to reset device lock.`;
+        if (partner.availabilityStatus === 'on_delivery') {
+          conflictMessage = `This rider account currently has an ongoing delivery on ${activeLabel}. Complete the active delivery and sign out there before signing in here.`;
+        } else if (partner.availabilityStatus === 'online') {
+          conflictMessage = `This rider account is currently Online on ${activeLabel}. Switch Offline and sign out from that device first.`;
+        }
+        res.status(409).json({
+          success: false,
+          error: {
+            code: 'ACCOUNT_ACTIVE_ON_OTHER_DEVICE',
+            message: conflictMessage,
+          },
+        });
+        return;
+      }
+    }
+
+    const nextSessionId = crypto.randomUUID();
+    partner.activeSessionId = nextSessionId;
+    partner.activeDeviceId = incomingDeviceId || partner.activeDeviceId || crypto.randomUUID();
+    partner.activeDeviceLabel = incomingDeviceLabel;
+    partner.activeSessionPlatform = incomingPlatform;
+    partner.activeSessionAt = new Date();
     partner.lastActiveAt = new Date();
     await partner.save();
 
-    const tokens = buildPartnerTokens(partner);
+    const tokens = buildPartnerTokens(partner, nextSessionId);
     setRefreshCookie(res, tokens.refreshToken, 'deliveryRefreshToken', req);
     log.info({ partnerId: partner.partnerId }, 'Delivery partner logged in');
 
@@ -326,7 +409,7 @@ export async function refreshDeliveryPartner(req: Request, res: Response): Promi
       return;
     }
 
-    let payload: { userId: string };
+    let payload: { userId: string; sessionId?: string };
     try {
       payload = verifyRefreshToken(token);
     } catch {
@@ -348,7 +431,22 @@ export async function refreshDeliveryPartner(req: Request, res: Response): Promi
       return;
     }
 
-    const tokens = buildPartnerTokens(partner);
+    if (
+      partner.activeSessionId &&
+      (!payload.sessionId || payload.sessionId !== partner.activeSessionId)
+    ) {
+      clearRefreshCookie(res, 'deliveryRefreshToken', req);
+      res.status(401).json({
+        success: false,
+        error: {
+          code: 'SESSION_REVOKED',
+          message: 'Session was signed out or transferred to another device. Please sign in again.',
+        },
+      });
+      return;
+    }
+
+    const tokens = buildPartnerTokens(partner, partner.activeSessionId || payload.sessionId);
     setRefreshCookie(res, tokens.refreshToken, 'deliveryRefreshToken', req);
 
     res.json({
@@ -386,11 +484,73 @@ export async function getDeliveryPartnerMe(req: Request, res: Response): Promise
       });
       return;
     }
+    if (!assertValidPartnerSession(partner, req, res)) return;
 
     res.json({ success: true, data: partner.toJSON() });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to load profile.';
     res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message } });
+  }
+}
+
+/**
+ * POST /api/v1/delivery/logout
+ * Releases single-device session lock. Blocked while rider is Online or On Delivery.
+ */
+export async function logoutDeliveryPartner(req: Request, res: Response): Promise<void> {
+  try {
+    if (req.user?.role !== 'delivery_partner') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'Delivery partner access required.' },
+      });
+      return;
+    }
+
+    const partner = await DeliveryPartner.findById(req.user.userId);
+    if (!partner) {
+      clearRefreshCookie(res, 'deliveryRefreshToken', req);
+      res.json({ success: true, message: 'Signed out.' });
+      return;
+    }
+
+    if (!assertValidPartnerSession(partner, req, res)) return;
+
+    if (partner.availabilityStatus === 'on_delivery') {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'LOGOUT_BLOCKED_ON_TRIP',
+          message: 'You cannot sign out while an active delivery is in progress. Complete your delivery first.',
+        },
+      });
+      return;
+    }
+
+    if (partner.availabilityStatus === 'online') {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'LOGOUT_BLOCKED_ONLINE',
+          message: 'You are currently Online. Switch your duty toggle to Offline before signing out.',
+        },
+      });
+      return;
+    }
+
+    partner.activeSessionId = undefined;
+    partner.activeDeviceId = undefined;
+    partner.activeDeviceLabel = undefined;
+    partner.activeSessionPlatform = undefined;
+    partner.activeSessionAt = undefined;
+    partner.lastActiveAt = new Date();
+    await partner.save();
+
+    clearRefreshCookie(res, 'deliveryRefreshToken', req);
+    res.json({ success: true, message: 'Signed out cleanly.' });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to sign out.';
+    res.status(500).json({ success: false, error: { code: 'LOGOUT_FAILED', message } });
   }
 }
 
@@ -415,6 +575,7 @@ export async function updateDeliveryPartnerMe(req: Request, res: Response): Prom
       });
       return;
     }
+    if (!assertValidPartnerSession(partner, req, res)) return;
 
     const {
       name,
@@ -643,6 +804,7 @@ export async function uploadDeliveryPartnerDocument(req: Request, res: Response)
       });
       return;
     }
+    if (!assertValidPartnerSession(partner, req, res)) return;
 
     if (partner.kycStatus === 'verified') {
       res.status(403).json({
@@ -732,6 +894,7 @@ export async function resubmitDeliveryPartnerKyc(req: Request, res: Response): P
       });
       return;
     }
+    if (!assertValidPartnerSession(partner, req, res)) return;
 
     if (partner.kycStatus === 'verified') {
       res.json({ success: true, data: partner.toJSON(), message: 'KYC is already verified.' });
@@ -830,6 +993,7 @@ export async function updateDeliveryAvailability(req: Request, res: Response): P
       });
       return;
     }
+    if (!assertValidPartnerSession(partner, req, res)) return;
 
     if (partner.status !== 'active' || !partner.isActive) {
       res.status(403).json({
@@ -935,6 +1099,16 @@ export async function updateDeliveryLocation(req: Request, res: Response): Promi
       return;
     }
 
+    const existingForSession = await DeliveryPartner.findById(req.user.userId).select('activeSessionId');
+    if (!existingForSession) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Delivery partner not found.' },
+      });
+      return;
+    }
+    if (!assertValidPartnerSession(existingForSession, req, res)) return;
+
     const updated = await DeliveryPartner.findByIdAndUpdate(
       req.user.userId,
       {
@@ -1018,11 +1192,15 @@ export async function adminListDeliveryPartners(req: Request, res: Response): Pr
     ]);
     res.json({
       success: true,
-      data: partners.map((p) => ({
-        ...p,
-        id: String(p._id),
-        isKycComplete: isPartnerKycComplete(p),
-      })),
+      data: partners.map((p) => {
+        const { activeSessionId, ...rest } = p as typeof p & { activeSessionId?: string };
+        return {
+          ...rest,
+          id: String(p._id),
+          isKycComplete: isPartnerKycComplete(p),
+          hasActiveSession: Boolean(activeSessionId),
+        };
+      }),
       total: hasPagination ? total : partners.length,
     });
   } catch (err: unknown) {
@@ -1061,13 +1239,25 @@ export async function adminUpdateDeliveryPartnerStatus(req: Request, res: Respon
       partner.isActive = status === 'active';
       if (status !== 'active') {
         partner.availabilityStatus = 'offline';
+        partner.activeSessionId = undefined;
+        partner.activeDeviceId = undefined;
+        partner.activeDeviceLabel = undefined;
+        partner.activeSessionPlatform = undefined;
+        partner.activeSessionAt = undefined;
       }
     }
 
     if (typeof isActive === 'boolean') {
       partner.isActive = isActive;
       partner.status = isActive ? 'active' : 'pending_approval';
-      if (!isActive) partner.availabilityStatus = 'offline';
+      if (!isActive) {
+        partner.availabilityStatus = 'offline';
+        partner.activeSessionId = undefined;
+        partner.activeDeviceId = undefined;
+        partner.activeDeviceLabel = undefined;
+        partner.activeSessionPlatform = undefined;
+        partner.activeSessionAt = undefined;
+      }
     }
 
     await partner.save();
@@ -1112,6 +1302,46 @@ export async function adminResetDeliveryPartnerPassword(req: Request, res: Respo
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to reset password.';
     res.status(500).json({ success: false, error: { code: 'RESET_FAILED', message } });
+  }
+}
+
+/**
+ * POST /api/v1/admin/delivery-partners/:id/reset-session
+ * Clears the single-device lock so the rider can sign in on a replacement phone.
+ */
+export async function adminResetDeliveryPartnerSession(req: Request, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+    const partner =
+      (await DeliveryPartner.findById(id).catch(() => null)) ||
+      (await DeliveryPartner.findOne({ $or: [{ partnerId: id }, { mobileNumber: id }] }));
+
+    if (!partner) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Delivery partner not found.' },
+      });
+      return;
+    }
+
+    partner.activeSessionId = undefined;
+    partner.activeDeviceId = undefined;
+    partner.activeDeviceLabel = undefined;
+    partner.activeSessionPlatform = undefined;
+    partner.activeSessionAt = undefined;
+    if (partner.availabilityStatus === 'online') {
+      partner.availabilityStatus = 'offline';
+    }
+    await partner.save();
+
+    res.json({
+      success: true,
+      data: partner.toJSON(),
+      message: `Device lock reset for ${partner.name} (${partner.partnerId}). They can now sign in on a phone.`,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to reset device lock.';
+    res.status(500).json({ success: false, error: { code: 'RESET_SESSION_FAILED', message } });
   }
 }
 

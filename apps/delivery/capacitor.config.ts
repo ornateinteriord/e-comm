@@ -11,6 +11,12 @@ const config: CapacitorConfig = {
     allowMixedContent: true,
   },
   plugins: {
+    SplashScreen: {
+      launchAutoHide: true,
+      launchShowDuration: 400,
+      backgroundColor: '#FFFFFF',
+      showSpinner: false,
+    },
     SystemBars: {
       style: 'LIGHT',
       insetsHandling: 'native',

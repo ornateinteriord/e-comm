@@ -23,6 +23,7 @@ export interface JwtPayload {
   sellerId?: string;
   storeId?: string;
   deliveryPartnerId?: string;
+  sessionId?: string;
   categoryId?: string;
   subcategoryId?: string;
   iat: number;
@@ -727,6 +728,10 @@ export interface DeliveryPartnerProfile {
   totalDeliveries: number;
   totalEarningsPaise: number;
   cashInHandPaise: number;
+  hasActiveSession?: boolean;
+  activeDeviceLabel?: string;
+  activeSessionPlatform?: 'native' | 'web';
+  activeSessionAt?: string;
   lastActiveAt?: string;
   createdAt: string;
   updatedAt: string;

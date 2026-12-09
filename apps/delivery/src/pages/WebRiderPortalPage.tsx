@@ -39,6 +39,7 @@ import {
 import type { DeliveryPartnerProfile, DeliveryVehicleType } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
+import { getDeliveryDevicePayload } from '../utils/deviceIdentity';
 import WebApkDownloadHero from '../components/web/WebApkDownloadHero';
 
 const VEHICLE_OPTIONS: Array<{ value: DeliveryVehicleType; label: string }> = [
@@ -138,6 +139,7 @@ export default function WebRiderPortalPage({ initialMode = 'register' }: { initi
         servicePincodes,
         lat: coords?.lat,
         lng: coords?.lng,
+        ...getDeliveryDevicePayload(),
       });
 
       if (resp.data?.success) {
@@ -168,6 +170,7 @@ export default function WebRiderPortalPage({ initialMode = 'register' }: { initi
       const resp = await api.post('/delivery/login', {
         identifier: loginIdentifier.trim(),
         password: loginPassword,
+        ...getDeliveryDevicePayload(),
       });
       if (resp.data?.success) {
         const { accessToken, refreshToken, partner: loggedPartner } = resp.data.data;
@@ -270,7 +273,25 @@ export default function WebRiderPortalPage({ initialMode = 'register' }: { initi
                 variant="outlined"
                 color="inherit"
                 startIcon={<LogoutIcon />}
-                onClick={clearAuth}
+                onClick={async () => {
+                  try {
+                    await api.post('/delivery/logout');
+                  } catch (err: unknown) {
+                    const axiosErr = err as {
+                      response?: { status?: number; data?: { error?: { message?: string } } };
+                    };
+                    if (axiosErr.response?.status === 409) {
+                      setStatusBanner({
+                        type: 'error',
+                        text:
+                          axiosErr.response?.data?.error?.message ||
+                          'Go Offline and complete any active trip in the app before signing out.',
+                      });
+                      return;
+                    }
+                  }
+                  clearAuth();
+                }}
                 sx={{ fontWeight: 700, borderColor: '#CBD5E1' }}
               >
                 Sign Out

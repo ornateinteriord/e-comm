@@ -50,9 +50,14 @@ export default function DeliveryPendingActivationView() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await api.post('/delivery/logout');
+    } catch {
+      // Pending accounts are offline; ignore network failure on cleanup
+    }
     clearAuth();
-    navigate('/login');
+    navigate('/login', { replace: true });
   };
 
   return (

@@ -171,7 +171,19 @@ public class OrderMonitorService extends Service {
                 os.write(bodyBytes);
             }
 
-            if (conn.getResponseCode() != 200) {
+            int refreshCode = conn.getResponseCode();
+            if (refreshCode == 401 || refreshCode == 403) {
+                prefs.edit()
+                    .putBoolean(OrderRingController.KEY_MONITOR_ENABLED, false)
+                    .remove(OrderRingController.KEY_AUTH_TOKEN)
+                    .remove(OrderRingController.KEY_REFRESH_TOKEN)
+                    .apply();
+                OrderRingController.cancelMonitorRestart(this);
+                Log.w(TAG, "Refresh rejected (" + refreshCode + ") — session revoked/inactive, stopping monitor");
+                stopSelf();
+                return null;
+            }
+            if (refreshCode != 200) {
                 return null;
             }
 

@@ -55,6 +55,7 @@ import { useDeliveryAuthStore } from '../store/auth.store';
 import { DELIVERY_FEATURE_FLAGS } from '../config/featureFlags';
 import { useGeolocationSync } from '../hooks/useGeolocationSync';
 import { useAppReleaseUpdater } from '../hooks/useAppReleaseUpdater';
+import { getSignOutBlockReason, useDeliverySignOut } from '../hooks/useDeliverySignOut';
 import DeliveryPendingActivationView from '../components/auth/DeliveryPendingActivationView';
 import PullToRefreshContainer from '../components/common/PullToRefreshContainer';
 import RiderPermissionsGate from '../components/permissions/RiderPermissionsGate';
@@ -93,7 +94,9 @@ export default function DeliveryLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { token, refreshToken, partner, isAuthenticated, updatePartnerProfile, clearAuth } = useDeliveryAuthStore();
+  const { partner, isAuthenticated, updatePartnerProfile } = useDeliveryAuthStore();
+  const { attemptSignOut, isSigningOut, signOutError, clearSignOutError } = useDeliverySignOut();
+  const { token, refreshToken } = useDeliveryAuthStore();
   const [isTogglingDuty, setIsTogglingDuty] = useState(false);
   const [dutyError, setDutyError] = useState<string | null>(null);
   const [apkInfoDialogOpen, setApkInfoDialogOpen] = useState(false);
@@ -436,12 +439,14 @@ export default function DeliveryLayout() {
     }
   };
 
-  const handleLogout = () => {
-    stopOrderBellAlert();
-    stopOrderCancelledAlert();
-    stopNativeOrderMonitor().catch(() => undefined);
-    clearAuth();
-    navigate('/login');
+  const hasActiveAssignments = activeAssignments.length > 0;
+  const signOutBlockReason = getSignOutBlockReason(partner, hasActiveAssignments);
+
+  const handleLogout = async () => {
+    const res = await attemptSignOut({ hasActiveAssignments });
+    if (!res.ok && res.error) {
+      setDutyError(res.error);
+    }
   };
 
   const activeNavIndex = NAV_ITEMS.findIndex((item) =>
@@ -567,16 +572,26 @@ export default function DeliveryLayout() {
 
       <Divider sx={{ borderColor: '#1E293B' }} />
       <Box sx={{ p: 2 }}>
-        <Button
-          fullWidth
-          variant="outlined"
-          color="inherit"
-          startIcon={<LogoutIcon />}
-          onClick={handleLogout}
-          sx={{ borderColor: '#475569', color: '#E2E8F0' }}
-        >
-          Sign Out
-        </Button>
+        <Tooltip title={signOutBlockReason || ''}>
+          <span>
+            <Button
+              fullWidth
+              variant="outlined"
+              color="inherit"
+              disabled={isSigningOut || Boolean(signOutBlockReason)}
+              startIcon={<LogoutIcon />}
+              onClick={handleLogout}
+              sx={{ borderColor: '#475569', color: '#E2E8F0' }}
+            >
+              {isSigningOut ? 'Signing Out...' : 'Sign Out'}
+            </Button>
+          </span>
+        </Tooltip>
+        {signOutBlockReason && (
+          <Typography variant="caption" sx={{ display: 'block', mt: 0.75, color: '#FBBF24', fontSize: '0.68rem', lineHeight: 1.3 }}>
+            {signOutBlockReason}
+          </Typography>
+        )}
       </Box>
     </Box>
   );
@@ -590,7 +605,12 @@ export default function DeliveryLayout() {
         : '';
 
   if (isIncomingOrderRoute) {
-    return <Outlet key={currentPartnerId || 'guest'} context={{ geo, primaryActiveAssignment, isKycVerified, isFullyVerified }} />;
+    return (
+      <Outlet
+        key={currentPartnerId || 'guest'}
+        context={{ geo, primaryActiveAssignment, hasActiveAssignments, isKycVerified, isFullyVerified }}
+      />
+    );
   }
 
   if (isNative && !permissionsChecked) {
@@ -819,10 +839,17 @@ export default function DeliveryLayout() {
           </Alert>
         )}
 
-        {/* Duty Error Banner */}
-        {dutyError && (
-          <Alert severity="error" onClose={() => setDutyError(null)} sx={{ borderRadius: 0 }}>
-            {dutyError}
+        {/* Duty / Sign-Out Error Banner */}
+        {(dutyError || signOutError) && (
+          <Alert
+            severity="error"
+            onClose={() => {
+              setDutyError(null);
+              clearSignOutError();
+            }}
+            sx={{ borderRadius: 0 }}
+          >
+            {dutyError || signOutError}
           </Alert>
         )}
 
@@ -986,7 +1013,10 @@ export default function DeliveryLayout() {
             />
           ) : (
             <PullToRefreshContainer onRefresh={handlePullRefresh}>
-              <Outlet key={currentPartnerId || 'guest'} context={{ geo, primaryActiveAssignment, isKycVerified, isFullyVerified }} />
+              <Outlet
+                key={currentPartnerId || 'guest'}
+                context={{ geo, primaryActiveAssignment, hasActiveAssignments, isKycVerified, isFullyVerified }}
+              />
             </PullToRefreshContainer>
           )}
         </Box>

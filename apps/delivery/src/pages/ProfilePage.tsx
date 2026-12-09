@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate, useOutletContext } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -34,11 +34,10 @@ import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
 import { DELIVERY_FEATURE_FLAGS } from '../config/featureFlags';
 import { useAppReleaseUpdater } from '../hooks/useAppReleaseUpdater';
+import { getSignOutBlockReason, useDeliverySignOut } from '../hooks/useDeliverySignOut';
 import {
   checkAllNativePermissions,
   requestNativeFullScreenIntentPermission,
-  stopNativeOrderMonitor,
-  stopOrderBellAlert,
   type NativePermissionsReport,
 } from '../utils/orderAlertAudio';
 
@@ -47,7 +46,9 @@ export default function ProfilePage() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const bankSectionRef = useRef<HTMLDivElement | null>(null);
-  const { partner, updatePartnerProfile, clearAuth } = useDeliveryAuthStore();
+  const { partner, updatePartnerProfile } = useDeliveryAuthStore();
+  const outletCtx = useOutletContext<{ hasActiveAssignments?: boolean } | null>();
+  const { attemptSignOut, isSigningOut, signOutError } = useDeliverySignOut();
   const updater = useAppReleaseUpdater();
 
   const [name, setName] = useState(partner?.name || '');
@@ -322,11 +323,11 @@ export default function ProfilePage() {
     }
   };
 
-  const handleLogout = () => {
-    stopOrderBellAlert();
-    stopNativeOrderMonitor().catch(() => undefined);
-    clearAuth();
-    navigate('/login');
+  const hasActiveAssignments = Boolean(outletCtx?.hasActiveAssignments);
+  const signOutBlockReason = getSignOutBlockReason(partner, hasActiveAssignments);
+
+  const handleLogout = async () => {
+    await attemptSignOut({ hasActiveAssignments });
   };
 
   const lockEndAdornment = (locked: boolean) =>
@@ -887,14 +888,27 @@ export default function ProfilePage() {
         )}
       </Paper>
 
+      {(signOutBlockReason || signOutError) && (
+        <Alert severity="warning" sx={{ mb: 1.25, borderRadius: 2 }}>
+          {signOutError || signOutBlockReason}
+        </Alert>
+      )}
+
       <Button
         fullWidth
         variant="outlined"
         color="error"
-        startIcon={<LogoutIcon />}
+        disabled={isSigningOut || Boolean(signOutBlockReason)}
+        startIcon={isSigningOut ? <CircularProgress size={16} color="inherit" /> : <LogoutIcon />}
         onClick={handleLogout}
       >
-        Sign Out of Delivery App
+        {isSigningOut
+          ? 'Signing Out...'
+          : partner?.availabilityStatus === 'on_delivery' || hasActiveAssignments
+            ? 'Sign Out Blocked (Active Trip)'
+            : partner?.availabilityStatus === 'online'
+              ? 'Go Offline to Sign Out'
+              : 'Sign Out of Delivery App'}
       </Button>
     </Box>
   );

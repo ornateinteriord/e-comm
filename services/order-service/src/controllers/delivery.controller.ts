@@ -68,6 +68,7 @@ interface PartnerDoc {
   cashInHandPaise?: number;
   currentLocation?: DeliveryGeoPoint;
   lastActiveAt?: Date | string;
+  activeSessionId?: string;
   bankDetails?: DeliveryBankDetails;
 }
 
@@ -142,6 +143,7 @@ async function requireActiveDeliveryPartner(
           totalEarningsPaise: 1,
           cashInHandPaise: 1,
           currentLocation: 1,
+          activeSessionId: 1,
           bankDetails: 1,
         },
       },
@@ -151,6 +153,20 @@ async function requireActiveDeliveryPartner(
     res.status(404).json({
       success: false,
       error: { code: 'PARTNER_NOT_FOUND', message: 'Delivery partner profile not found.' },
+    });
+    return null;
+  }
+
+  if (
+    partner.activeSessionId &&
+    (!req.user?.sessionId || partner.activeSessionId !== req.user.sessionId)
+  ) {
+    res.status(401).json({
+      success: false,
+      error: {
+        code: 'SESSION_REVOKED',
+        message: 'Your session is no longer active on this device. Please sign in again.',
+      },
     });
     return null;
   }

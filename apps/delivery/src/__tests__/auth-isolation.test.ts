@@ -130,4 +130,13 @@ describe('Delivery auth store & cache isolation', () => {
     expect(active?.name).toBe('Suresh Reddy');
     expect(active?.bankDetails).toBeUndefined();
   });
+
+  it('blocks sign out whenever rider is on_delivery, has active assignments, or is online', async () => {
+    const { getSignOutBlockReason } = await import('../hooks/useDeliverySignOut');
+
+    expect(getSignOutBlockReason({ availabilityStatus: 'on_delivery' }, false)).toMatch(/active/i);
+    expect(getSignOutBlockReason({ availabilityStatus: 'offline' }, true)).toMatch(/active/i);
+    expect(getSignOutBlockReason({ availabilityStatus: 'online' }, false)).toMatch(/Offline/i);
+    expect(getSignOutBlockReason({ availabilityStatus: 'offline' }, false)).toBeNull();
+  });
 });

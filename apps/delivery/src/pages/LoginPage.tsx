@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router';
 import {
   Alert,
   Box,
@@ -20,10 +20,13 @@ import {
 } from '@mui/icons-material';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
+import { getDeliveryDevicePayload } from '../utils/deviceIdentity';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { setAuth, isAuthenticated } = useDeliveryAuthStore();
+  const isSessionRevoked = new URLSearchParams(location.search).get('reason') === 'session_revoked';
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -51,6 +54,7 @@ export default function LoginPage() {
       const resp = await api.post('/delivery/login', {
         identifier: identifier.trim(),
         password,
+        ...getDeliveryDevicePayload(),
       });
 
       if (resp.data?.success) {
@@ -100,6 +104,12 @@ export default function LoginPage() {
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2.5, lineHeight: 1.4, fontSize: '0.8rem' }}>
             Go online, claim deliveries, navigate routes, and track your earnings
           </Typography>
+
+          {isSessionRevoked && !error && (
+            <Alert severity="warning" sx={{ mb: 2.5, textAlign: 'left' }}>
+              Your session ended because this account was signed out, suspended, or reset by Admin.
+            </Alert>
+          )}
 
           {error && (
             <Alert severity="error" sx={{ mb: 2.5, textAlign: 'left' }}>

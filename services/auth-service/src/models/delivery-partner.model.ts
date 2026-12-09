@@ -35,6 +35,11 @@ export interface IDeliveryPartner extends Document {
   totalDeliveries: number;
   totalEarningsPaise: number;
   cashInHandPaise: number;
+  activeSessionId?: string;
+  activeDeviceId?: string;
+  activeDeviceLabel?: string;
+  activeSessionPlatform?: 'native' | 'web';
+  activeSessionAt?: Date;
   lastActiveAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -117,6 +122,11 @@ const deliveryPartnerSchema = new Schema<IDeliveryPartner>(
     totalDeliveries: { type: Number, default: 0, min: 0 },
     totalEarningsPaise: { type: Number, default: 0, min: 0 },
     cashInHandPaise: { type: Number, default: 0, min: 0 },
+    activeSessionId: { type: String, trim: true, default: undefined },
+    activeDeviceId: { type: String, trim: true, default: undefined },
+    activeDeviceLabel: { type: String, trim: true, default: undefined },
+    activeSessionPlatform: { type: String, enum: ['native', 'web'], default: undefined },
+    activeSessionAt: { type: Date, default: null },
     lastActiveAt: { type: Date, default: null },
   },
   {
@@ -127,6 +137,8 @@ const deliveryPartnerSchema = new Schema<IDeliveryPartner>(
       transform: (doc, ret: Record<string, unknown>) => {
         ret.id = ret._id ? String(ret._id) : ret.id;
         ret.isKycComplete = isPartnerKycComplete(doc as unknown as IDeliveryPartner);
+        ret.hasActiveSession = Boolean(ret.activeSessionId);
+        delete ret.activeSessionId;
         delete ret.passwordHash;
         delete ret.__v;
         return ret;

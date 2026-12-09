@@ -44,6 +44,7 @@ import {
   Map as MapViewIcon,
   OpenInNew as OpenIcon,
   AccountBalanceWallet as PayoutIcon,
+  PhonelinkErase as ResetDeviceIcon,
   TableChart as TableViewIcon,
   TwoWheeler as BikeIcon,
   VerifiedUser as KycIcon,
@@ -438,6 +439,27 @@ export default function DeliveryPartnersPage() {
     }
   };
 
+  const handleResetDeviceSession = async (p: DeliveryPartnerProfile) => {
+    if (
+      !window.confirm(
+        `Reset active phone session lock for "${p.name}" (${p.partnerId})? The current phone will be signed out immediately.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      const resp = await api.post(`/admin/delivery-partners/${p.id}/reset-session`);
+      setToast({
+        open: true,
+        message: resp.data?.message || 'Device session lock reset.',
+        severity: 'success',
+      });
+      loadPartners();
+    } catch {
+      setToast({ open: true, message: 'Failed to reset device lock.', severity: 'error' });
+    }
+  };
+
   const handleDeletePartner = async (id: string, partnerName: string) => {
     if (!window.confirm(`Delete delivery partner "${partnerName}"?`)) return;
     try {
@@ -735,9 +757,14 @@ export default function DeliveryPartnersPage() {
                               <Typography variant="subtitle2" fontWeight={800}>
                                 {p.name}
                               </Typography>
-                              <Typography variant="caption" color="text.secondary">
+                              <Typography variant="caption" color="text.secondary" display="block">
                                 {p.partnerId} • +91 {p.mobileNumber}
                               </Typography>
+                              {p.hasActiveSession && (
+                                <Typography variant="caption" sx={{ color: '#0284C7', fontWeight: 700, fontSize: '0.67rem' }}>
+                                  Locked to: {p.activeDeviceLabel || (p.activeSessionPlatform === 'native' ? 'Android App' : 'Web Browser')}
+                                </Typography>
+                              )}
                             </TableCell>
                             <TableCell>
                               <Typography variant="body2" fontWeight={700} sx={{ textTransform: 'uppercase' }}>
@@ -830,6 +857,13 @@ export default function DeliveryPartnersPage() {
                                     <EditIcon fontSize="small" />
                                   </IconButton>
                                 </Tooltip>
+                                {p.hasActiveSession && (
+                                  <Tooltip title="Reset Device Lock (allow rider to sign in on a new phone)">
+                                    <IconButton size="small" color="info" onClick={() => handleResetDeviceSession(p)}>
+                                      <ResetDeviceIcon fontSize="small" />
+                                    </IconButton>
+                                  </Tooltip>
+                                )}
                                 <Button
                                   size="small"
                                   variant="outlined"

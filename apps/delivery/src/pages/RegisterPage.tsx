@@ -20,6 +20,7 @@ import {
 import type { DeliveryVehicleType } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
+import { getDeliveryDevicePayload } from '../utils/deviceIdentity';
 
 const VEHICLE_OPTIONS: Array<{ value: DeliveryVehicleType; label: string }> = [
   { value: 'bike', label: 'Motorbike' },
@@ -91,6 +92,7 @@ export default function RegisterPage() {
         servicePincodes,
         lat: coords?.lat,
         lng: coords?.lng,
+        ...getDeliveryDevicePayload(),
       });
 
       if (resp.data?.success) {
