@@ -20,7 +20,7 @@ import {
 } from '@mui/icons-material';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
-import { getDeliveryDevicePayload } from '../utils/deviceIdentity';
+import { resolveDeliveryDevicePayload } from '../utils/deviceIdentity';
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -51,10 +51,11 @@ export default function LoginPage() {
 
     setIsLoading(true);
     try {
+      const devicePayload = await resolveDeliveryDevicePayload();
       const resp = await api.post('/delivery/login', {
         identifier: identifier.trim(),
         password,
-        ...getDeliveryDevicePayload(),
+        ...devicePayload,
       });
 
       if (resp.data?.success) {

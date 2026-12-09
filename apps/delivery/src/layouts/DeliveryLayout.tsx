@@ -107,6 +107,7 @@ export default function DeliveryLayout() {
   const [permissionsReport, setPermissionsReport] = useState<NativePermissionsReport | null>(null);
   const [permissionsChecked, setPermissionsChecked] = useState(!Capacitor.isNativePlatform());
   const promptedAssignmentIdsRef = useRef<Set<string>>(new Set());
+  const autoResumedTripIdRef = useRef<string | null>(null);
   const knownActiveAssignmentsRef = useRef<Map<string, { orderNumber: string; status: string }>>(new Map());
   const hasSeededActiveRef = useRef(false);
   const [cancelledOrderAlert, setCancelledOrderAlert] = useState<{
@@ -289,6 +290,29 @@ export default function DeliveryLayout() {
     promptedAssignmentIdsRef.current.add(nextPending.id);
     navigate(`/incoming-order/${nextPending.id}`);
   }, [activeAssignments, isAuthenticated, isAccountApproved, needsMandatoryPermissions, isIncomingOrderRoute, navigate]);
+
+  // Auto-resume active ongoing delivery screen when landing on root feed after app open/relaunch
+  useEffect(() => {
+    const ongoingTrip = activeAssignments.find((a) => a.status !== 'assigned');
+    if (!ongoingTrip) {
+      autoResumedTripIdRef.current = null;
+      return;
+    }
+    if (!isAuthenticated || !isAccountApproved || needsMandatoryPermissions) return;
+    if (location.pathname !== '/') return;
+
+    if (autoResumedTripIdRef.current !== ongoingTrip.id) {
+      autoResumedTripIdRef.current = ongoingTrip.id;
+      navigate(`/deliveries/${ongoingTrip.id}`, { replace: true });
+    }
+  }, [
+    activeAssignments,
+    isAuthenticated,
+    isAccountApproved,
+    needsMandatoryPermissions,
+    location.pathname,
+    navigate,
+  ]);
 
   // Detect mid-trip or pending order cancellations and trigger 12s repeated order_cancel_sound.wav
   useEffect(() => {

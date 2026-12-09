@@ -20,7 +20,7 @@ import {
 import type { DeliveryVehicleType } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
-import { getDeliveryDevicePayload } from '../utils/deviceIdentity';
+import { resolveDeliveryDevicePayload } from '../utils/deviceIdentity';
 
 const VEHICLE_OPTIONS: Array<{ value: DeliveryVehicleType; label: string }> = [
   { value: 'bike', label: 'Motorbike' },
@@ -78,6 +78,7 @@ export default function RegisterPage() {
     setIsSubmitting(true);
 
     try {
+      const devicePayload = await resolveDeliveryDevicePayload();
       const resp = await api.post('/delivery/register', {
         name: name.trim(),
         mobileNumber: mobileNumber.trim(),
@@ -92,7 +93,7 @@ export default function RegisterPage() {
         servicePincodes,
         lat: coords?.lat,
         lng: coords?.lng,
-        ...getDeliveryDevicePayload(),
+        ...devicePayload,
       });
 
       if (resp.data?.success) {

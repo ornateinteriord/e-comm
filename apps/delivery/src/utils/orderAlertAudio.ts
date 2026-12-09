@@ -47,6 +47,7 @@ interface OrderAlertNativePlugin {
   stopRinging(): Promise<void>;
   markAssignmentHandled(options: { assignmentId: string }): Promise<void>;
   consumePendingLaunchRoute(): Promise<{ route?: string | null }>;
+  getDeviceIdentity(): Promise<{ androidId?: string; deviceLabel?: string }>;
   addListener(
     eventName: 'incomingOrderLaunch',
     listenerFunc: (data: { route?: string }) => void,
@@ -538,4 +539,16 @@ export function resolveNextPendingAlert(
     }
   }
   return null;
+}
+
+export async function getNativeDeviceIdentity(): Promise<{
+  androidId?: string;
+  deviceLabel?: string;
+} | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  try {
+    return await OrderAlertNative.getDeviceIdentity();
+  } catch {
+    return null;
+  }
 }

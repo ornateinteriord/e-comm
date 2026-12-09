@@ -96,6 +96,7 @@ import {
   completeDeliveryWithPod,
   createWithdrawalRequest,
   getMyEarnings,
+  isOnlinePartnerStale,
   resendDeliveryOtp,
   updateDeliveryProgress,
 } from '../src/controllers/delivery.controller.js';
@@ -647,5 +648,44 @@ describe('Delivery Controller: Double-Claim Guard & Fast Undelivered Transition'
         data: expect.objectContaining({ status: 'paid', transactionRef: 'UTR9988776655' }),
       }),
     );
+  });
+
+  it('detects stale idle online riders while preserving active/recent riders', () => {
+    const now = Date.now();
+    const freshIso = new Date(now - 3 * 60 * 1000).toISOString();
+    const staleIso = new Date(now - 25 * 60 * 1000).toISOString();
+
+    expect(
+      isOnlinePartnerStale(
+        {
+          availabilityStatus: 'online',
+          lastActiveAt: new Date(now - 25 * 60 * 1000),
+          currentLocation: { lat: 12.97, lng: 77.59, updatedAt: staleIso },
+        },
+        now,
+      ),
+    ).toBe(true);
+
+    expect(
+      isOnlinePartnerStale(
+        {
+          availabilityStatus: 'online',
+          lastActiveAt: new Date(now - 2 * 60 * 1000),
+          currentLocation: { lat: 12.97, lng: 77.59, updatedAt: freshIso },
+        },
+        now,
+      ),
+    ).toBe(false);
+
+    expect(
+      isOnlinePartnerStale(
+        {
+          availabilityStatus: 'on_delivery',
+          lastActiveAt: new Date(now - 45 * 60 * 1000),
+          currentLocation: { lat: 12.97, lng: 77.59, updatedAt: staleIso },
+        },
+        now,
+      ),
+    ).toBe(false);
   });
 });

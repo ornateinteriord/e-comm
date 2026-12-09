@@ -398,4 +398,32 @@ public class OrderAlertPlugin extends Plugin {
         res.put("route", OrderRingController.consumePendingLaunchRoute());
         call.resolve(res);
     }
+
+    @PluginMethod
+    public void getDeviceIdentity(PluginCall call) {
+        Context ctx = getContext();
+        JSObject res = new JSObject();
+        String androidId = "";
+        if (ctx != null) {
+            String rawId = Settings.Secure.getString(
+                ctx.getContentResolver(),
+                Settings.Secure.ANDROID_ID
+            );
+            if (rawId != null) {
+                androidId = rawId.trim();
+            }
+        }
+        String manufacturer = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
+        String model = Build.MODEL != null ? Build.MODEL.trim() : "";
+        String deviceLabel = model;
+        if (!manufacturer.isEmpty() && !model.toLowerCase().startsWith(manufacturer.toLowerCase())) {
+            deviceLabel = manufacturer + " " + model;
+        }
+        if (deviceLabel.isEmpty()) {
+            deviceLabel = "Android App";
+        }
+        res.put("androidId", androidId);
+        res.put("deviceLabel", "Android (" + deviceLabel + ")");
+        call.resolve(res);
+    }
 }

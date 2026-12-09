@@ -1,6 +1,8 @@
 import { Capacitor } from '@capacitor/core';
+import { getNativeDeviceIdentity } from './orderAlertAudio';
 
 const DEVICE_ID_STORAGE_KEY = 'eshopy_delivery_device_id';
+const DEVICE_LABEL_STORAGE_KEY = 'eshopy_delivery_device_label';
 
 function generateDeviceUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -30,6 +32,12 @@ export function getDeliveryClientPlatform(): 'native' | 'web' {
 }
 
 export function getDeliveryDeviceLabel(): string {
+  if (typeof localStorage !== 'undefined') {
+    const cachedLabel = localStorage.getItem(DEVICE_LABEL_STORAGE_KEY);
+    if (cachedLabel && cachedLabel.trim()) {
+      return cachedLabel.trim();
+    }
+  }
   const platform = getDeliveryClientPlatform();
   if (platform === 'native') {
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
@@ -48,4 +56,58 @@ export function getDeliveryDevicePayload() {
     deviceLabel: getDeliveryDeviceLabel(),
     clientPlatform: getDeliveryClientPlatform(),
   };
+}
+
+let inFlightIdentityPromise: Promise<{
+  deviceId: string;
+  deviceLabel: string;
+  clientPlatform: 'native' | 'web';
+}> | null = null;
+
+/**
+ * Resolves a hardware-backed ANDROID_ID on native Capacitor Android (survives Clear App Data),
+ * falling back to the persisted localStorage UUID on web/non-Android environments.
+ */
+export async function resolveDeliveryDevicePayload(): Promise<{
+  deviceId: string;
+  deviceLabel: string;
+  clientPlatform: 'native' | 'web';
+}> {
+  if (!Capacitor.isNativePlatform()) {
+    return getDeliveryDevicePayload();
+  }
+  if (inFlightIdentityPromise) {
+    return inFlightIdentityPromise;
+  }
+
+  inFlightIdentityPromise = (async () => {
+    const nativeInfo = await getNativeDeviceIdentity();
+    const fallbackId = getOrCreateDeliveryDeviceId();
+    const hardwareId =
+      nativeInfo?.androidId && nativeInfo.androidId.trim()
+        ? `android-${nativeInfo.androidId.trim()}`
+        : fallbackId;
+    const label = nativeInfo?.deviceLabel?.trim() || getDeliveryDeviceLabel();
+
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(DEVICE_ID_STORAGE_KEY, hardwareId);
+      if (label) {
+        localStorage.setItem(DEVICE_LABEL_STORAGE_KEY, label);
+      }
+    }
+
+    return {
+      deviceId: hardwareId,
+      deviceLabel: label,
+      clientPlatform: getDeliveryClientPlatform(),
+    };
+  })().finally(() => {
+    inFlightIdentityPromise = null;
+  });
+
+  return inFlightIdentityPromise;
+}
+
+export async function warmupDeliveryDeviceIdentity(): Promise<void> {
+  await resolveDeliveryDevicePayload().catch(() => undefined);
 }

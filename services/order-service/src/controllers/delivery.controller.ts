@@ -643,6 +643,27 @@ export async function createAssignmentForOrder(params: {
 }
 
 const GPS_FRESH_MAX_AGE_MS = 60 * 60 * 1000;
+const STALE_ONLINE_MAX_AGE_MS = Number(process.env.DELIVERY_STALE_ONLINE_MS ?? 15 * 60 * 1000);
+
+function parseIsoOrDateMs(val?: Date | string | null): number {
+  if (!val) return NaN;
+  return val instanceof Date ? val.getTime() : Date.parse(String(val));
+}
+
+export function isOnlinePartnerStale(
+  partner: Pick<PartnerDoc, 'availabilityStatus' | 'lastActiveAt' | 'currentLocation'>,
+  nowMs = Date.now(),
+): boolean {
+  if (partner.availabilityStatus !== 'online') return false;
+  const lastActiveMs = parseIsoOrDateMs(partner.lastActiveAt);
+  const lastGpsMs = parseIsoOrDateMs(partner.currentLocation?.updatedAt);
+  const latestMs = Math.max(
+    Number.isFinite(lastActiveMs) ? lastActiveMs : -Infinity,
+    Number.isFinite(lastGpsMs) ? lastGpsMs : -Infinity,
+  );
+  if (!Number.isFinite(latestMs)) return true;
+  return nowMs - latestMs > STALE_ONLINE_MAX_AGE_MS;
+}
 
 function isPartnerGpsFresh(partner: PartnerDoc): boolean {
   if (typeof partner.currentLocation?.lat !== 'number' || typeof partner.currentLocation?.lng !== 'number') {
@@ -704,6 +725,25 @@ async function fetchActivePartnersAndBusyMap() {
   for (const a of activeAssignments) {
     if (a.partnerId) busyByPartnerId.set(a.partnerId, a.orderNumber);
     if (a.orderId) busyOrderIds.add(String(a.orderId));
+  }
+
+  // Sweep stale 'online' riders whose app died / lost GPS > 15m without an active trip
+  const nowMs = Date.now();
+  const stalePartnerIds: mongoose.Types.ObjectId[] = [];
+  for (const p of rawPartners) {
+    if (p.availabilityStatus === 'online' && !busyByPartnerId.has(p.partnerId) && isOnlinePartnerStale(p, nowMs)) {
+      p.availabilityStatus = 'offline';
+      stalePartnerIds.push(p._id);
+    }
+  }
+  if (stalePartnerIds.length > 0) {
+    await authDb
+      .collection('delivery_partners')
+      .updateMany(
+        { _id: { $in: stalePartnerIds }, availabilityStatus: 'online' },
+        { $set: { availabilityStatus: 'offline' } },
+      )
+      .catch(() => undefined);
   }
 
   return { rawPartners, busyByPartnerId, busyOrderIds, settings };

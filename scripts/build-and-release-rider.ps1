@@ -1,12 +1,12 @@
-﻿################################################################################
+################################################################################
 # E-Shopy Rider — Build, Sign, Commit & GitHub Release Script
 # Run from the repo root:  .\scripts\build-and-release-rider.ps1
 ################################################################################
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot\.."
 
-$VERSION      = "1.0.8"
-$VERSION_CODE = "108"
+$VERSION      = "1.0.9"
+$VERSION_CODE = "109"
 $TAG          = "$VERSION"
 $APK_NAME     = "EShopyRider-$VERSION.apk"
 $GH           = "C:\Program Files\GitHub CLI\gh.exe"
@@ -88,11 +88,10 @@ $releaseNotes = @"
 Configured for https://api-geteway.vercel.app
 
 ### What's New & Fixed in v$VERSION
-- **Custom E-Shopy Rider Launch Splash Screen** — replaced the default Capacitor blue cross splash drawables and Android 12+ SplashScreen icon with the E-Shopy Rider logo.
-- **Single-Device Session Lock (One Phone at a Time)** — prevents logging into the same rider account from a second phone while another session (especially Online / On Delivery) is active, with an Admin "Reset Device Lock" option for lost/switched phones.
-- **Online & Active-Trip Sign-Out Guard** — blocks signing out while Online or on an active delivery assignment until trips are completed and duty is switched Offline.
-- **Isolated Per-Rider Cache & Profile State** — clears React Query caches on login/register/logout and resets Profile/Bank inputs on rider switch.
-- **Security & Stability Hardening** — disabled Android cloud backup (`allowBackup="false"`) so stale auth tokens don't restore across devices, stopped background order monitor cleanly on revoked sessions, and closed self-registration admin-override loophole.
+- **Hardware-Backed Device Binding (`ANDROID_ID`)** — binds rider sessions to the phone's `ANDROID_ID` so the single-device lock survives clearing app data.
+- **Auto-Resume Active Delivery Screen** — reopening the app during an ongoing delivery navigates directly to the active trip screen.
+- **Stale Online Auto-Offline Sweep** — automatically marks idle Online riders offline after 15+ minutes of GPS/activity silence so offline/uninstalled phones aren't assigned orders.
+- **Custom E-Shopy Rider Launch Splash Screen & Sign-Out Guards** — full brand launch splash screen, Online/Active-Trip sign-out block, and isolated per-rider cache/profile sync.
 "@
 
 $notesFile = Join-Path $env:TEMP "rider-release-notes-$TAG.md"

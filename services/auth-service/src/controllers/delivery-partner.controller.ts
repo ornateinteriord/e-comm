@@ -1144,11 +1144,53 @@ export async function updateDeliveryLocation(req: Request, res: Response): Promi
 // ADMIN DELIVERY PARTNER CONTROLLERS
 // ==========================================
 
+const STALE_ONLINE_MAX_AGE_MS = Number(process.env.DELIVERY_STALE_ONLINE_MS ?? 15 * 60 * 1000);
+let lastStaleSweepAt = 0;
+
+/**
+ * Automatically switches idle 'online' riders offline when their GPS & activity pings
+ * have been silent for >15 minutes (e.g., phone died or app was uninstalled while Online).
+ */
+export async function sweepStaleOnlinePartners(nowMs = Date.now(), force = false): Promise<number> {
+  if (!force && nowMs - lastStaleSweepAt < 30_000) return 0;
+  lastStaleSweepAt = nowMs;
+  const cutoffDate = new Date(nowMs - STALE_ONLINE_MAX_AGE_MS);
+  const cutoffIso = cutoffDate.toISOString();
+  try {
+    const result = await DeliveryPartner.updateMany(
+      {
+        availabilityStatus: 'online',
+        $and: [
+          {
+            $or: [
+              { lastActiveAt: { $lt: cutoffDate } },
+              { lastActiveAt: null },
+              { lastActiveAt: { $exists: false } },
+            ],
+          },
+          {
+            $or: [
+              { 'currentLocation.updatedAt': { $lt: cutoffIso } },
+              { 'currentLocation.updatedAt': null },
+              { 'currentLocation.updatedAt': { $exists: false } },
+            ],
+          },
+        ],
+      },
+      { $set: { availabilityStatus: 'offline' } },
+    );
+    return Number((result as { modifiedCount?: number })?.modifiedCount || 0);
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * GET /api/v1/admin/delivery-partners
  */
 export async function adminListDeliveryPartners(req: Request, res: Response): Promise<void> {
   try {
+    await sweepStaleOnlinePartners();
     const search = String(req.query.search || '').trim();
     const status = String(req.query.status || '').trim();
     const availability = String(req.query.availability || '').trim();

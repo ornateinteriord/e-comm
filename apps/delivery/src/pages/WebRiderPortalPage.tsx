@@ -39,7 +39,7 @@ import {
 import type { DeliveryPartnerProfile, DeliveryVehicleType } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
-import { getDeliveryDevicePayload } from '../utils/deviceIdentity';
+import { resolveDeliveryDevicePayload } from '../utils/deviceIdentity';
 import WebApkDownloadHero from '../components/web/WebApkDownloadHero';
 
 const VEHICLE_OPTIONS: Array<{ value: DeliveryVehicleType; label: string }> = [
@@ -125,6 +125,7 @@ export default function WebRiderPortalPage({ initialMode = 'register' }: { initi
     setRegisterError(null);
     setIsRegistering(true);
     try {
+      const devicePayload = await resolveDeliveryDevicePayload();
       const resp = await api.post('/delivery/register', {
         name: name.trim(),
         mobileNumber: mobileNumber.trim(),
@@ -139,7 +140,7 @@ export default function WebRiderPortalPage({ initialMode = 'register' }: { initi
         servicePincodes,
         lat: coords?.lat,
         lng: coords?.lng,
-        ...getDeliveryDevicePayload(),
+        ...devicePayload,
       });
 
       if (resp.data?.success) {
@@ -167,10 +168,11 @@ export default function WebRiderPortalPage({ initialMode = 'register' }: { initi
     }
     setIsLoggingIn(true);
     try {
+      const devicePayload = await resolveDeliveryDevicePayload();
       const resp = await api.post('/delivery/login', {
         identifier: loginIdentifier.trim(),
         password: loginPassword,
-        ...getDeliveryDevicePayload(),
+        ...devicePayload,
       });
       if (resp.data?.success) {
         const { accessToken, refreshToken, partner: loggedPartner } = resp.data.data;
