@@ -559,6 +559,35 @@ describe('Delivery Controller: Double-Claim Guard & Fast Undelivered Transition'
     );
   });
 
+  it('keeps wallet availableBalancePaise unchanged while withdrawal is pending and deducts only when paid', async () => {
+    mockAssignmentAggregate.mockResolvedValue([{ _id: null, count: 2, totalEarned: 20000 }]);
+    mockWithdrawalAggregate.mockResolvedValue([
+      { _id: 'pending', total: 12000 },
+      { _id: 'paid', total: 5000 },
+    ]);
+
+    const req = {
+      user: { userId: activePartner._id, role: 'delivery_partner', deliveryPartnerId: 'DLV00001' },
+    } as unknown as Request;
+    const { res, json } = createMockRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await getMyEarnings(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: true,
+        data: expect.objectContaining({
+          totalEarningsPaise: 20000,
+          pendingWithdrawalPaise: 12000,
+          withdrawnPaise: 5000,
+          availableBalancePaise: 15000, // 20000 - 5000 (paid only; pending 12000 not deducted yet)
+        }),
+      }),
+    );
+  });
+
   it('cancelMyWithdrawalRequest & adminProcessWithdrawalRequest enforce state and UTR rules', async () => {
     const wdDoc = {
       _id: '507f1f77bcf86cd799439777',

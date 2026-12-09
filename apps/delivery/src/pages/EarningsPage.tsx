@@ -96,6 +96,8 @@ export default function EarningsPage() {
   }, [selectedMethod, data?.hasBankAccount, data?.hasUpi]);
 
   const availablePaise = data?.availableBalancePaise ?? 0;
+  const pendingPaise = data?.pendingWithdrawalPaise ?? 0;
+  const maxRequestablePaise = Math.max(0, availablePaise - pendingPaise);
   const minWithdrawalPaise = data?.minWithdrawalPaise ?? 100;
   const parsedAmountRupees = Number(amountInput);
   const parsedAmountPaise =
@@ -127,7 +129,9 @@ export default function EarningsPage() {
       setActivityTab('withdrawals');
       setWithdrawFeedback({
         type: 'success',
-        text: payload.message || 'Withdrawal request sent to Admin successfully.',
+        text:
+          payload.message ||
+          'Withdrawal request submitted! Status: Pending — it will be paid within 3 business days after Admin sends the money.',
       });
     },
     onError: (err: unknown) => {
@@ -188,10 +192,13 @@ export default function EarningsPage() {
       });
       return;
     }
-    if (parsedAmountPaise > availablePaise) {
+    if (parsedAmountPaise > maxRequestablePaise) {
       setWithdrawFeedback({
         type: 'error',
-        text: `Amount cannot exceed withdrawable balance (${formatRupees(availablePaise)}).`,
+        text:
+          pendingPaise > 0
+            ? `You already have ${formatRupees(pendingPaise)} pending payout. Maximum new request is ${formatRupees(maxRequestablePaise)}.`
+            : `Amount cannot exceed wallet balance (${formatRupees(availablePaise)}).`,
       });
       return;
     }
@@ -222,7 +229,7 @@ export default function EarningsPage() {
     );
   }
 
-  const quickPresetsPaise = [10000, 25000, 50000].filter((p) => p <= availablePaise && p >= minWithdrawalPaise);
+  const quickPresetsPaise = [10000, 25000, 50000].filter((p) => p <= maxRequestablePaise && p >= minWithdrawalPaise);
   const withdrawals = data.recentWithdrawals || [];
 
   return (
@@ -277,7 +284,7 @@ export default function EarningsPage() {
                 display: 'block',
               }}
             >
-              AVAILABLE TO WITHDRAW
+              WALLET BALANCE
             </Typography>
             <Typography
               variant="h4"
@@ -327,7 +334,7 @@ export default function EarningsPage() {
           </Box>
           <Box>
             <Typography variant="caption" sx={{ color: '#94A3B8', fontSize: '0.65rem', display: 'block' }}>
-              IN REVIEW
+              PENDING PAYOUT
             </Typography>
             <Typography variant="subtitle2" className="tnum" sx={{ color: '#FBBF24', fontWeight: 800, fontSize: '0.84rem' }}>
               {formatRupees(data.pendingWithdrawalPaise)}
@@ -369,6 +376,12 @@ export default function EarningsPage() {
             sx={{ height: 22, fontWeight: 800, fontSize: '0.67rem' }}
           />
         </Stack>
+
+        {pendingPaise > 0 && (
+          <Alert severity="info" sx={{ mb: 1.35, borderRadius: 2 }}>
+            <strong>Pending Payout: {formatRupees(pendingPaise)}</strong> — Your request is pending and will be paid within <strong>3 business days</strong>. Wallet balance updates once Admin transfers the amount and marks it as Paid.
+          </Alert>
+        )}
 
         {withdrawFeedback && (
           <Alert
@@ -451,14 +464,16 @@ export default function EarningsPage() {
           type="number"
           label="Enter Withdraw Amount"
           placeholder={
-            availablePaise >= minWithdrawalPaise
-              ? `Up to ₹${(availablePaise / 100).toFixed(2)}`
-              : 'No withdrawable balance yet'
+            maxRequestablePaise >= minWithdrawalPaise
+              ? `Up to ₹${(maxRequestablePaise / 100).toFixed(2)}`
+              : pendingPaise > 0
+                ? 'Existing request pending payout'
+                : 'No withdrawable balance yet'
           }
           value={amountInput}
-          disabled={!data.hasBankDetails || availablePaise < minWithdrawalPaise || withdrawMutation.isPending}
+          disabled={!data.hasBankDetails || maxRequestablePaise < minWithdrawalPaise || withdrawMutation.isPending}
           onChange={(e) => setAmountInput(e.target.value)}
-          inputProps={{ min: minWithdrawalPaise / 100, max: availablePaise / 100, step: '0.01' }}
+          inputProps={{ min: minWithdrawalPaise / 100, max: maxRequestablePaise / 100, step: '0.01' }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -470,7 +485,7 @@ export default function EarningsPage() {
           sx={{ mb: 1 }}
         />
 
-        {data.hasBankDetails && availablePaise >= minWithdrawalPaise && (
+        {data.hasBankDetails && maxRequestablePaise >= minWithdrawalPaise && (
           <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mb: 1.25 }}>
             {quickPresetsPaise.map((preset) => (
               <Chip
@@ -490,14 +505,14 @@ export default function EarningsPage() {
               color="primary"
               variant="outlined"
               className="tnum"
-              label={`Max ${formatRupees(availablePaise)}`}
-              onClick={() => setAmountInput((availablePaise / 100).toFixed(2))}
+              label={`Max ${formatRupees(maxRequestablePaise)}`}
+              onClick={() => setAmountInput((maxRequestablePaise / 100).toFixed(2))}
               sx={{ fontWeight: 800, fontSize: '0.74rem' }}
             />
           </Stack>
         )}
 
-        {data.hasBankDetails && availablePaise >= minWithdrawalPaise && (
+        {data.hasBankDetails && maxRequestablePaise >= minWithdrawalPaise && (
           <TextField
             fullWidth
             size="small"
@@ -516,9 +531,9 @@ export default function EarningsPage() {
           variant="contained"
           disabled={
             !data.hasBankDetails ||
-            availablePaise < minWithdrawalPaise ||
+            maxRequestablePaise < minWithdrawalPaise ||
             parsedAmountPaise < minWithdrawalPaise ||
-            parsedAmountPaise > availablePaise ||
+            parsedAmountPaise > maxRequestablePaise ||
             withdrawMutation.isPending
           }
           startIcon={withdrawMutation.isPending ? <CircularProgress size={16} color="inherit" /> : <SendIcon />}
@@ -528,10 +543,15 @@ export default function EarningsPage() {
             ? 'Sending Request...'
             : !data.hasBankDetails
               ? 'Update Bank Details to Withdraw'
-              : availablePaise < minWithdrawalPaise
-                ? 'Complete Deliveries to Withdraw'
+              : maxRequestablePaise < minWithdrawalPaise
+                ? pendingPaise > 0
+                  ? 'Payout Pending (Paid within 3 Days)'
+                  : 'Complete Deliveries to Withdraw'
                 : 'Send Withdraw Request'}
         </Button>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.9, textAlign: 'center', fontSize: '0.71rem' }}>
+          Payouts are reviewed by Admin and paid within 3 business days. Your wallet balance updates after Admin marks the payout as Paid.
+        </Typography>
       </Paper>
 
       {/* 2x2 Summary KPI Strip */}
@@ -704,6 +724,12 @@ export default function EarningsPage() {
                       {formatRupees(wd.amountPaise)}
                     </Typography>
                   </Stack>
+
+                  {(wd.status === 'pending' || wd.status === 'approved') && (
+                    <Typography variant="caption" sx={{ display: 'block', mt: 0.65, color: '#B45309', fontWeight: 700 }}>
+                      Pending — will be paid within 3 business days after Admin sends the money.
+                    </Typography>
+                  )}
 
                   {wd.transactionRef && (
                     <Typography variant="caption" className="tnum" sx={{ display: 'block', mt: 0.65, color: '#047857', fontWeight: 700 }}>

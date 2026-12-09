@@ -1858,7 +1858,8 @@ async function computePartnerEarningsSnapshot(partner: PartnerDoc) {
   }
   const pendingWithdrawalPaise = (wdTotals.get('pending') || 0) + (wdTotals.get('approved') || 0);
   const withdrawnPaise = wdTotals.get('paid') || 0;
-  const availableBalancePaise = Math.max(0, totalEarningsPaise - pendingWithdrawalPaise - withdrawnPaise);
+  // Wallet balance only reflects money actually paid out by Admin (pending requests remain in wallet until paid)
+  const availableBalancePaise = Math.max(0, totalEarningsPaise - withdrawnPaise);
   const bankChannels = resolvePartnerBankChannels(partner.bankDetails);
 
   return {
@@ -2016,12 +2017,19 @@ export async function createWithdrawalRequest(
     }
 
     const beforeSnapshot = await computePartnerEarningsSnapshot(partner);
-    if (rawAmountPaise > beforeSnapshot.availableBalancePaise) {
+    const remainingRequestablePaise = Math.max(
+      0,
+      beforeSnapshot.availableBalancePaise - beforeSnapshot.pendingWithdrawalPaise,
+    );
+    if (rawAmountPaise > remainingRequestablePaise) {
       res.status(422).json({
         success: false,
         error: {
           code: 'INSUFFICIENT_BALANCE',
-          message: `Requested amount exceeds withdrawable balance of ₹${(beforeSnapshot.availableBalancePaise / 100).toFixed(2)}.`,
+          message:
+            beforeSnapshot.pendingWithdrawalPaise > 0
+              ? `You already have ₹${(beforeSnapshot.pendingWithdrawalPaise / 100).toFixed(2)} in pending payout requests (paid within 3 business days). Remaining requestable amount: ₹${(remainingRequestablePaise / 100).toFixed(2)}.`
+              : `Requested amount exceeds wallet balance of ₹${(beforeSnapshot.availableBalancePaise / 100).toFixed(2)}.`,
         },
       });
       return;
@@ -2065,7 +2073,7 @@ export async function createWithdrawalRequest(
         withdrawal: serializeWithdrawal(withdrawal),
         summary: refreshedSnapshot,
       },
-      message: `Withdrawal request ${requestCode} for ₹${(rawAmountPaise / 100).toFixed(2)} submitted to Admin.`,
+      message: `Withdrawal request ${requestCode} for ₹${(rawAmountPaise / 100).toFixed(2)} submitted. Pending — will be paid within 3 business days after Admin transfer.`,
     });
   } catch (err) {
     next(err);
