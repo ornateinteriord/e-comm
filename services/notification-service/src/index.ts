@@ -140,7 +140,7 @@ app.get('/health', (_req: Request, res: Response) => {
 
 // Ensure MongoDB connection is active before processing data routes
 app.use(async (req: Request, _res: Response, next: NextFunction) => {
-  if (req.path === '/health' || req.path === '/' || req.path.includes('/webhook')) return next();
+  if (req.path === '/health' || req.path === '/' || (req.method === 'GET' && req.path.includes('/webhook'))) return next();
   try {
     if (mongoose.connection.readyState !== 1) {
       await connectDB(
