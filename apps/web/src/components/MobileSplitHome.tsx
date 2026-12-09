@@ -602,15 +602,17 @@ export default function MobileSplitStorefront({
                 {/* Visible small text label under icon */}
                 <Typography
                   sx={{
-                    fontSize: "0.66rem",
+                    fontSize: "0.62rem",
                     fontWeight: isActive ? 800 : 700,
                     color: isActive ? "#FF7900" : textPrimary,
                     textAlign: "center",
-                    lineHeight: 1.2,
-                    whiteSpace: "nowrap",
+                    lineHeight: 1.15,
+                    whiteSpace: "normal",
+                    wordBreak: "break-word",
+                    px: 0.25,
                     width: "100%",
                     flexShrink: 0,
-                    mt: 0.1,
+                    mt: 0.15,
                   }}
                 >
                   {item.name}
