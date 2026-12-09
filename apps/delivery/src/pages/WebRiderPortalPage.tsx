@@ -251,7 +251,7 @@ export default function WebRiderPortalPage({ initialMode = 'register' }: { initi
       ];
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: '#F8FAFC', pb: 6 }}>
+    <Box sx={{ minHeight: '100vh', bgcolor: '#F8FAFC', pb: 6, overflowX: 'hidden' }}>
       {/* Clean Web Header */}
       <Box sx={{ bgcolor: '#FFFFFF', borderBottom: '1px solid #E2E8F0', py: 1.5, mb: 3 }}>
         <Container maxWidth="md">
@@ -295,7 +295,7 @@ export default function WebRiderPortalPage({ initialMode = 'register' }: { initi
             {/* Logged-in Rider Verification & Account Status Card */}
             <Paper elevation={0} sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 3, border: '1px solid #E2E8F0' }}>
               <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1.5} sx={{ mb: 2.5 }}>
-                <Box>
+                <Box sx={{ minWidth: 0 }}>
                   <Typography variant="caption" sx={{ fontWeight: 800, color: '#64748B', letterSpacing: '0.05em' }}>
                     RIDER VERIFICATION STATUS
                   </Typography>

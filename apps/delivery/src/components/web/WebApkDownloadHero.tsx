@@ -41,6 +41,7 @@ export default function WebApkDownloadHero() {
           color: '#FFFFFF',
           border: '1px solid #334155',
           mb: 3,
+          overflow: 'hidden',
         }}
       >
         <Stack
@@ -49,7 +50,7 @@ export default function WebApkDownloadHero() {
           justifyContent="space-between"
           spacing={2.5}
         >
-          <Box sx={{ flex: 1 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.25 }} flexWrap="wrap">
               <Chip
                 icon={<AndroidIcon sx={{ color: '#10B981 !important', fontSize: 16 }} />}
@@ -77,7 +78,7 @@ export default function WebApkDownloadHero() {
               )}
             </Stack>
 
-            <Typography variant="h4" sx={{ fontWeight: 900, fontSize: { xs: '1.45rem', sm: '1.85rem' }, mb: 0.75 }}>
+            <Typography variant="h4" sx={{ fontWeight: 900, fontSize: { xs: '1.45rem', sm: '1.85rem' }, color: '#FFFFFF', mb: 0.75 }}>
               Download E-Shopy Rider APK
             </Typography>
             <Typography variant="body2" sx={{ color: '#CBD5E1', lineHeight: 1.55, maxWidth: 620 }}>
@@ -100,7 +101,13 @@ export default function WebApkDownloadHero() {
             </Stack>
           </Box>
 
-          <Box sx={{ flexShrink: 0 }}>
+          <Box
+            sx={{
+              flexShrink: 0,
+              width: { xs: '100%', md: 'auto' },
+              maxWidth: { xs: '100%', md: 280 },
+            }}
+          >
             <Button
               variant="contained"
               size="large"
@@ -112,6 +119,7 @@ export default function WebApkDownloadHero() {
                 color: '#FFFFFF',
                 fontWeight: 900,
                 fontSize: '1.05rem',
+                whiteSpace: 'nowrap',
                 px: 3.5,
                 py: 1.75,
                 borderRadius: 2.5,
@@ -121,11 +129,9 @@ export default function WebApkDownloadHero() {
             >
               Download Rider APK
             </Button>
-            {updater.releaseInfo?.releaseNotes && (
-              <Typography variant="caption" sx={{ display: 'block', textAlign: 'center', color: '#94A3B8', mt: 0.75 }}>
-                {updater.releaseInfo.releaseNotes}
-              </Typography>
-            )}
+            <Typography variant="caption" sx={{ display: 'block', textAlign: 'center', color: '#94A3B8', mt: 0.75 }}>
+              Android 8.0+ • Direct APK Install
+            </Typography>
           </Box>
         </Stack>
       </Paper>
