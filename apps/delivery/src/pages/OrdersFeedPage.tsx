@@ -75,11 +75,13 @@ export default function OrdersFeedPage() {
     partner?.availabilityStatus === 'online' || partner?.availabilityStatus === 'on_delivery';
   const canClaimOrAccept = isKycVerified && isDutyOnline && isGpsReady;
 
+  const currentPartnerId = partner?.partnerId || partner?.id || null;
+
   const {
     data: activeAssignments = [],
     refetch: refetchActive,
   } = useQuery<DeliveryAssignment[]>({
-    queryKey: ['delivery-active-assignments'],
+    queryKey: ['delivery-active-assignments', currentPartnerId],
     queryFn: async () => {
       const resp = await api.get('/delivery/assignments?scope=active');
       return resp.data?.data?.items || [];
@@ -89,7 +91,7 @@ export default function OrdersFeedPage() {
   });
 
   const { data: historyAssignments = [], isLoading: isLoadingHistory } = useQuery<DeliveryAssignment[]>({
-    queryKey: ['delivery-history-assignments'],
+    queryKey: ['delivery-history-assignments', currentPartnerId],
     queryFn: async () => {
       const resp = await api.get('/delivery/assignments?scope=history');
       return resp.data?.data?.items || [];

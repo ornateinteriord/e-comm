@@ -130,33 +130,36 @@ export default function DeliveryLayout() {
     setPermissionsChecked(true);
   }, [isNative]);
 
+  const currentPartnerId = partner?.partnerId || partner?.id || null;
+  const isAccountApproved = Boolean(partner && partner.status === 'active' && partner.isActive);
+
   // Keep partner profile (status, kycStatus, cashInHand) synced live from auth-service
   const { data: livePartner } = useQuery<DeliveryPartnerProfile | null>({
-    queryKey: ['delivery-me'],
+    queryKey: ['delivery-me', currentPartnerId],
     queryFn: async () => {
       const resp = await api.get('/delivery/me');
       return resp.data?.data || null;
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && Boolean(currentPartnerId),
     refetchInterval: 30_000,
   });
 
   useEffect(() => {
-    if (livePartner) {
+    if (livePartner && (!currentPartnerId || livePartner.partnerId === currentPartnerId)) {
       updatePartnerProfile(livePartner);
     }
-  }, [livePartner, updatePartnerProfile]);
+  }, [livePartner, currentPartnerId, updatePartnerProfile]);
 
   const {
     data: activeAssignments = [],
     isError: isAssignmentsError,
   } = useQuery<DeliveryAssignment[]>({
-    queryKey: ['delivery-active-assignments'],
+    queryKey: ['delivery-active-assignments', currentPartnerId],
     queryFn: async () => {
       const resp = await api.get('/delivery/assignments?scope=active');
       return resp.data?.data?.items || [];
     },
-    enabled: isAuthenticated && partner?.status === 'active',
+    enabled: isAuthenticated && isAccountApproved,
     refetchInterval: 5_000,
     placeholderData: (prev) => prev,
   });
@@ -165,7 +168,7 @@ export default function DeliveryLayout() {
   const geo = useGeolocationSync(primaryActiveAssignment?.id || null);
 
   const { data: supportSummary } = useQuery<{ unreadCount: number; activeCount: number }>({
-    queryKey: ['delivery-support-summary'],
+    queryKey: ['delivery-support-summary', currentPartnerId],
     queryFn: async () => {
       const resp = await api.get('/delivery/support');
       return {
@@ -173,7 +176,7 @@ export default function DeliveryLayout() {
         activeCount: Number(resp.data?.data?.activeCount || 0),
       };
     },
-    enabled: isAuthenticated && DELIVERY_FEATURE_FLAGS.support,
+    enabled: isAuthenticated && isAccountApproved && DELIVERY_FEATURE_FLAGS.support,
     refetchInterval: 45_000,
   });
 
@@ -199,7 +202,7 @@ export default function DeliveryLayout() {
     isNative && permissionsReport !== null && !isAllNativePermissionsGranted(permissionsReport);
 
   useEffect(() => {
-    if (!isAuthenticated || partner?.status !== 'active') return;
+    if (!isAuthenticated || !isAccountApproved) return;
     requestOrderAlertPermission().catch(() => undefined);
     refreshNativePermissions();
 
@@ -232,14 +235,14 @@ export default function DeliveryLayout() {
       unsubLaunch();
       handle.then((h) => h.remove()).catch(() => undefined);
     };
-  }, [isAuthenticated, partner?.status, isNative, queryClient, navigate, refreshNativePermissions]);
+  }, [isAuthenticated, isAccountApproved, isNative, queryClient, navigate, refreshNativePermissions]);
 
   useEffect(() => {
     if (!isNative) return;
     if (
       !isAuthenticated ||
       !token ||
-      partner?.status !== 'active' ||
+      !isAccountApproved ||
       !isOnDuty ||
       !permissionsChecked ||
       needsMandatoryPermissions
@@ -258,7 +261,7 @@ export default function DeliveryLayout() {
         fallbackApiBaseUrl,
         authToken: token,
         refreshToken: refreshToken || '',
-        partnerId: partner.partnerId,
+        partnerId: partner?.partnerId || '',
       }).catch(() => undefined);
     }
   }, [
@@ -266,7 +269,7 @@ export default function DeliveryLayout() {
     isAuthenticated,
     token,
     refreshToken,
-    partner?.status,
+    isAccountApproved,
     partner?.partnerId,
     isOnDuty,
     permissionsChecked,
@@ -274,7 +277,7 @@ export default function DeliveryLayout() {
   ]);
 
   useEffect(() => {
-    if (!isAuthenticated || partner?.status !== 'active' || needsMandatoryPermissions) return;
+    if (!isAuthenticated || !isAccountApproved || needsMandatoryPermissions) return;
     if (isIncomingOrderRoute) return;
 
     const nextPending = resolveNextPendingAlert(activeAssignments, promptedAssignmentIdsRef.current);
@@ -282,11 +285,11 @@ export default function DeliveryLayout() {
 
     promptedAssignmentIdsRef.current.add(nextPending.id);
     navigate(`/incoming-order/${nextPending.id}`);
-  }, [activeAssignments, isAuthenticated, partner?.status, needsMandatoryPermissions, isIncomingOrderRoute, navigate]);
+  }, [activeAssignments, isAuthenticated, isAccountApproved, needsMandatoryPermissions, isIncomingOrderRoute, navigate]);
 
   // Detect mid-trip or pending order cancellations and trigger 12s repeated order_cancel_sound.wav
   useEffect(() => {
-    if (!isAuthenticated || partner?.status !== 'active') return;
+    if (!isAuthenticated || !isAccountApproved) return;
 
     const currentIds = new Set(activeAssignments.map((a) => a.id));
     if (!hasSeededActiveRef.current) {
@@ -343,7 +346,7 @@ export default function DeliveryLayout() {
     return () => {
       cancelled = true;
     };
-  }, [activeAssignments, isAuthenticated, partner?.status, queryClient]);
+  }, [activeAssignments, isAuthenticated, isAccountApproved, queryClient]);
 
   const invalidatePartnerState = async () => {
     await Promise.all([
@@ -371,7 +374,7 @@ export default function DeliveryLayout() {
     };
   }, []);
 
-  if (partner && (partner.status !== 'active' || !partner.isActive)) {
+  if (!partner || partner.status !== 'active' || !partner.isActive) {
     return <DeliveryPendingActivationView />;
   }
 
@@ -587,7 +590,7 @@ export default function DeliveryLayout() {
         : '';
 
   if (isIncomingOrderRoute) {
-    return <Outlet context={{ geo, primaryActiveAssignment, isKycVerified, isFullyVerified }} />;
+    return <Outlet key={currentPartnerId || 'guest'} context={{ geo, primaryActiveAssignment, isKycVerified, isFullyVerified }} />;
   }
 
   if (isNative && !permissionsChecked) {
@@ -983,7 +986,7 @@ export default function DeliveryLayout() {
             />
           ) : (
             <PullToRefreshContainer onRefresh={handlePullRefresh}>
-              <Outlet context={{ geo, primaryActiveAssignment, isKycVerified, isFullyVerified }} />
+              <Outlet key={currentPartnerId || 'guest'} context={{ geo, primaryActiveAssignment, isKycVerified, isFullyVerified }} />
             </PullToRefreshContainer>
           )}
         </Box>

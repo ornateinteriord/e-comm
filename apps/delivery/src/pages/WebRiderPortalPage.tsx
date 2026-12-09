@@ -84,14 +84,14 @@ export default function WebRiderPortalPage({ initialMode = 'register' }: { initi
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const { data: livePartner, isFetching: isRefreshingPartner, refetch } = useQuery<DeliveryPartnerProfile | null>({
-    queryKey: ['delivery-web-me'],
+    queryKey: ['delivery-web-me', partner?.partnerId || partner?.id || null],
     queryFn: async () => {
       const resp = await api.get('/delivery/me');
       const latest = resp.data?.data || null;
       if (latest) updatePartnerProfile(latest);
       return latest;
     },
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && Boolean(partner?.partnerId || partner?.id),
     refetchInterval: 30_000,
   });
 

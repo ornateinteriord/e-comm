@@ -39,6 +39,7 @@ import type {
   DeliveryWithdrawalStatus,
 } from '@ornate/types';
 import api from '../api/client';
+import { useDeliveryAuthStore } from '../store/auth.store';
 
 const formatRupees = (paise: number) =>
   `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -63,6 +64,7 @@ const WITHDRAWAL_STATUS_CFG: Record<
 export default function EarningsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const partnerId = useDeliveryAuthStore((s) => s.partner?.partnerId || s.partner?.id || null);
 
   const [activityTab, setActivityTab] = useState<'trips' | 'withdrawals'>('trips');
   const [amountInput, setAmountInput] = useState('');
@@ -80,7 +82,7 @@ export default function EarningsPage() {
     isFetching,
     refetch,
   } = useQuery<DeliveryEarningsSummary>({
-    queryKey: ['delivery-earnings'],
+    queryKey: ['delivery-earnings', partnerId],
     queryFn: async () => {
       const resp = await api.get('/delivery/earnings');
       return resp.data.data;
@@ -120,7 +122,7 @@ export default function EarningsPage() {
     },
     onSuccess: (payload) => {
       if (payload.data?.summary) {
-        queryClient.setQueryData(['delivery-earnings'], payload.data.summary);
+        queryClient.setQueryData(['delivery-earnings', partnerId], payload.data.summary);
       } else {
         queryClient.invalidateQueries({ queryKey: ['delivery-earnings'] });
       }
@@ -157,7 +159,7 @@ export default function EarningsPage() {
     },
     onSuccess: (payload) => {
       if (payload.data?.summary) {
-        queryClient.setQueryData(['delivery-earnings'], payload.data.summary);
+        queryClient.setQueryData(['delivery-earnings', partnerId], payload.data.summary);
       } else {
         queryClient.invalidateQueries({ queryKey: ['delivery-earnings'] });
       }

@@ -25,12 +25,14 @@ import {
 } from '@mui/icons-material';
 import type { RiderSupportTicket } from '@ornate/types';
 import api from '../api/client';
+import { useDeliveryAuthStore } from '../store/auth.store';
 import { SUPPORT_CATEGORY_LABELS, SUPPORT_STATUS_CONFIG } from './SupportPage';
 
 export default function SupportTicketDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const partnerId = useDeliveryAuthStore((s) => s.partner?.partnerId || s.partner?.id || null);
 
   const [replyText, setReplyText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -38,7 +40,7 @@ export default function SupportTicketDetailPage() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const { data: ticket, isLoading, isError } = useQuery<RiderSupportTicket>({
-    queryKey: ['delivery-support-ticket', id],
+    queryKey: ['delivery-support-ticket', partnerId, id],
     queryFn: async () => {
       const resp = await api.get(`/delivery/support/${id}`);
       queryClient.invalidateQueries({ queryKey: ['delivery-support-tickets'] });

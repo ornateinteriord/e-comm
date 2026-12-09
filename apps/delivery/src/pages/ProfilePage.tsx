@@ -96,9 +96,32 @@ export default function ProfilePage() {
     !isIfscLocked ||
     !isUpiLocked;
 
-  // Keep locked fields synchronized with server updates without overwriting currently-empty unsaved typing
+  const lastPartnerIdRef = useRef<string | null>(partner?.partnerId || null);
+
+  // Sync server-authoritative fields and always reset stale form data when switching rider identity
   useEffect(() => {
-    if (!partner) return;
+    if (!partner) {
+      lastPartnerIdRef.current = null;
+      return;
+    }
+
+    const identityChanged = lastPartnerIdRef.current !== (partner.partnerId || null);
+    if (identityChanged) {
+      lastPartnerIdRef.current = partner.partnerId || null;
+      setName(partner.name || '');
+      setEmail(partner.email || '');
+      setVehicleType(partner.vehicleType || 'bike');
+      setVehicleNumber(partner.vehicleNumber || '');
+      setServicePincodes((partner.servicePincodes || []).join(', '));
+      setLicenseNumber(partner.kycDocuments?.drivingLicenseNumber || '');
+      setAccountHolderName(partner.bankDetails?.accountHolderName || '');
+      setAccountNumber(partner.bankDetails?.accountNumber || '');
+      setIfscCode(partner.bankDetails?.ifscCode || '');
+      setUpiId(partner.bankDetails?.upiId || '');
+      setMessage(null);
+      return;
+    }
+
     if (partner.name?.trim()) setName(partner.name);
     if (partner.email?.trim()) setEmail(partner.email);
     if (partner.vehicleType) setVehicleType(partner.vehicleType);
@@ -139,7 +162,7 @@ export default function ProfilePage() {
   }, [updater.isNative]);
 
   const { data: supportMeta } = useQuery<{ unreadCount: number; activeCount: number }>({
-    queryKey: ['delivery-support-summary'],
+    queryKey: ['delivery-support-summary', partner?.partnerId || partner?.id || null],
     queryFn: async () => {
       const resp = await api.get('/delivery/support');
       return {
@@ -380,7 +403,7 @@ export default function ProfilePage() {
       </Paper>
 
       <Paper elevation={0} sx={{ p: { xs: 1.75, sm: 2.5 }, border: '1px solid #E2E8F0', borderRadius: 2.5, mb: 1.75 }}>
-        <Box component="form" onSubmit={handleSave}>
+        <Box component="form" onSubmit={handleSave} autoComplete="off">
           <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
             <Box>
               <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
@@ -500,6 +523,7 @@ export default function ProfilePage() {
                 disabled={isBankHolderLocked}
                 helperText={!isBankHolderLocked ? 'Locks after save' : undefined}
                 onChange={(e) => setAccountHolderName(e.target.value)}
+                inputProps={{ autoComplete: 'off' }}
                 InputProps={lockEndAdornment(isBankHolderLocked)}
                 sx={lockedFieldSx(isBankHolderLocked)}
               />
@@ -512,6 +536,7 @@ export default function ProfilePage() {
                 disabled={isBankAccountLocked}
                 helperText={!isBankAccountLocked ? 'Locks after save' : undefined}
                 onChange={(e) => setAccountNumber(e.target.value)}
+                inputProps={{ autoComplete: 'off' }}
                 InputProps={lockEndAdornment(isBankAccountLocked)}
                 sx={lockedFieldSx(isBankAccountLocked)}
               />
@@ -524,6 +549,7 @@ export default function ProfilePage() {
                 disabled={isIfscLocked}
                 helperText={!isIfscLocked ? 'Locks after save' : undefined}
                 onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
+                inputProps={{ autoComplete: 'off' }}
                 InputProps={lockEndAdornment(isIfscLocked)}
                 sx={lockedFieldSx(isIfscLocked)}
               />
@@ -537,6 +563,7 @@ export default function ProfilePage() {
                 disabled={isUpiLocked}
                 helperText={!isUpiLocked ? 'Empty — locks permanently after save' : undefined}
                 onChange={(e) => setUpiId(e.target.value)}
+                inputProps={{ autoComplete: 'off' }}
                 InputProps={lockEndAdornment(isUpiLocked)}
                 sx={lockedFieldSx(isUpiLocked)}
               />

@@ -87,7 +87,7 @@ export default function ActiveDeliveryPage() {
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { updatePartnerProfile } = useDeliveryAuthStore();
+  const { partner, updatePartnerProfile } = useDeliveryAuthStore();
   const outletCtx = useOutletContext<{
     geo?: GeolocationSyncState;
     primaryActiveAssignment?: DeliveryAssignment;
@@ -111,9 +111,10 @@ export default function ActiveDeliveryPage() {
   }, []);
 
   const targetId = id || outletCtx?.primaryActiveAssignment?.id;
+  const currentPartnerId = partner?.partnerId || partner?.id || null;
 
   const { data: assignment, isLoading } = useQuery<DeliveryAssignment | null>({
-    queryKey: ['delivery-assignment-detail', targetId || 'latest'],
+    queryKey: ['delivery-assignment-detail', currentPartnerId, targetId || 'latest'],
     queryFn: async () => {
       if (targetId) {
         const resp = await api.get(`/delivery/assignments/${targetId}`);

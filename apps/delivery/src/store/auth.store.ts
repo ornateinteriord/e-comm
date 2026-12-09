@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { DeliveryPartnerProfile } from '@ornate/types';
+import { queryClient } from '../api/queryClient';
 
 export interface DeliveryAuthState {
   token: string | null;
@@ -41,17 +42,23 @@ export const useDeliveryAuthStore = create<DeliveryAuthState>((set) => {
     isAuthenticated: Boolean(initialToken && initialPartner),
 
     setAuth: (token: string, partner: DeliveryPartnerProfile, refreshToken?: string | null) => {
+      // Wipe any cached queries from a prior rider session before switching identity
+      void queryClient.cancelQueries();
+      queryClient.clear();
+
       localStorage.setItem(STORAGE_KEY_TOKEN, token);
       localStorage.setItem(STORAGE_KEY_PARTNER, JSON.stringify(partner));
       if (refreshToken) {
         localStorage.setItem(STORAGE_KEY_REFRESH_TOKEN, refreshToken);
+      } else {
+        localStorage.removeItem(STORAGE_KEY_REFRESH_TOKEN);
       }
-      set((state) => ({
+      set({
         token,
-        refreshToken: refreshToken !== undefined ? refreshToken : state.refreshToken,
+        refreshToken: refreshToken ?? null,
         partner,
         isAuthenticated: true,
-      }));
+      });
     },
 
     setTokens: (token: string, refreshToken?: string | null) => {
@@ -68,6 +75,16 @@ export const useDeliveryAuthStore = create<DeliveryAuthState>((set) => {
     updatePartnerProfile: (updates: Partial<DeliveryPartnerProfile>) => {
       set((state) => {
         if (!state.partner) return state;
+        if (
+          updates.partnerId &&
+          state.partner.partnerId &&
+          updates.partnerId !== state.partner.partnerId
+        ) {
+          return state;
+        }
+        if (updates.id && state.partner.id && updates.id !== state.partner.id) {
+          return state;
+        }
         const updated = { ...state.partner, ...updates };
         localStorage.setItem(STORAGE_KEY_PARTNER, JSON.stringify(updated));
         return { partner: updated };
@@ -75,6 +92,9 @@ export const useDeliveryAuthStore = create<DeliveryAuthState>((set) => {
     },
 
     clearAuth: () => {
+      void queryClient.cancelQueries();
+      queryClient.clear();
+
       localStorage.removeItem(STORAGE_KEY_TOKEN);
       localStorage.removeItem(STORAGE_KEY_REFRESH_TOKEN);
       localStorage.removeItem(STORAGE_KEY_PARTNER);

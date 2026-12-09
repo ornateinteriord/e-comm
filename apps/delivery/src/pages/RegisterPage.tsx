@@ -96,7 +96,7 @@ export default function RegisterPage() {
       if (resp.data?.success) {
         const { accessToken, refreshToken, partner } = resp.data.data;
         setAuth(accessToken, partner, refreshToken);
-        navigate('/');
+        navigate('/', { replace: true });
       }
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };

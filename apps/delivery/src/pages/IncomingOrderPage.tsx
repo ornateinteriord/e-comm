@@ -58,9 +58,10 @@ export default function IncomingOrderPage() {
   const [secondsLeft, setSecondsLeft] = useState(TOTAL_RING_SECONDS);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const currentPartnerId = partner?.partnerId || partner?.id || null;
   const cachedAssignment =
     queryClient
-      .getQueryData<DeliveryAssignment[]>(['delivery-active-assignments'])
+      .getQueryData<DeliveryAssignment[]>(['delivery-active-assignments', currentPartnerId])
       ?.find((item) => item.id === id || item.assignmentCode === id || item.orderNumber === id) ||
     undefined;
 
@@ -71,7 +72,7 @@ export default function IncomingOrderPage() {
     error,
     refetch,
   } = useQuery<DeliveryAssignment | null>({
-    queryKey: ['delivery-assignment-detail', id],
+    queryKey: ['delivery-assignment-detail', currentPartnerId, id],
     initialData: cachedAssignment,
     queryFn: async () => {
       if (!id) return null;

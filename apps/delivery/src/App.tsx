@@ -3,7 +3,8 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'rea
 import { Capacitor } from '@capacitor/core';
 import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './api/queryClient';
 import { deliveryTheme } from './styles/theme';
 import { useDeliveryAuthStore } from './store/auth.store';
 import { useDeliveryAppReleaseStore } from './store/appRelease.store';
@@ -21,15 +22,6 @@ import ProfilePage from './pages/ProfilePage';
 import SupportPage from './pages/SupportPage';
 import SupportTicketDetailPage from './pages/SupportTicketDetailPage';
 import WebRiderPortalPage from './pages/WebRiderPortalPage';
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      refetchOnWindowFocus: false,
-      retry: 1,
-    },
-  },
-});
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useDeliveryAuthStore();

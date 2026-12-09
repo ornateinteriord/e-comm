@@ -34,6 +34,7 @@ import type {
   RiderSupportTicket,
 } from '@ornate/types';
 import api from '../api/client';
+import { useDeliveryAuthStore } from '../store/auth.store';
 
 export const SUPPORT_CATEGORY_LABELS: Record<RiderSupportCategory, string> = {
   order_delivery: 'Order / Pickup / Delivery Issue',
@@ -61,6 +62,7 @@ export default function SupportPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const partnerId = useDeliveryAuthStore((s) => s.partner?.partnerId || s.partner?.id || null);
 
   const [tab, setTab] = useState<'all' | 'active' | 'completed'>('all');
   const [createOpen, setCreateOpen] = useState(false);
@@ -110,7 +112,7 @@ export default function SupportPage() {
     unreadCount: number;
     activeCount: number;
   }>({
-    queryKey: ['delivery-support-tickets', tab],
+    queryKey: ['delivery-support-tickets', partnerId, tab],
     queryFn: async () => {
       const qs = tab !== 'all' ? `?status=${tab}` : '';
       const resp = await api.get(`/delivery/support${qs}`);
