@@ -33,7 +33,7 @@ const SERVICES: ServiceItem[] = [
   },
   {
     id: "delivery",
-    name: "Delivery",
+    name: "E-Shopy Rider",
     IconComponent: DeliveryServiceIcon,
     path: "/delivery",
     tintColor: "rgba(16, 185, 129, 0.08)",

@@ -40,6 +40,10 @@ import {
   WarningAmber as WarningIcon,
   Cancel as CancelIcon,
   Close as CloseIcon,
+  TwoWheeler as BikeIcon,
+  Phone as PhoneIcon,
+  VerifiedUser as VerifiedOtpIcon,
+  MyLocation as DistanceIcon,
 } from '@mui/icons-material';
 import api from '../api/client';
 import { useSellerAuthStore } from '../store/auth.store';
@@ -67,30 +71,51 @@ export default function OrderDetailPage() {
   const [selectedReason, setSelectedReason] = useState('Out of stock / Inventory shortage');
   const [customReason, setCustomReason] = useState('');
 
-  const loadOrder = async () => {
-    setIsLoading(true);
-    setError(null);
+  // Pickup OTP Handover state
+  const [pickupOtpInput, setPickupOtpInput] = useState('');
+  const [isVerifyingPickupOtp, setIsVerifyingPickupOtp] = useState(false);
+  const [pickupOtpError, setPickupOtpError] = useState<string | null>(null);
+
+  const loadOrder = async (silent = false) => {
+    if (!silent) {
+      setIsLoading(true);
+      setError(null);
+    }
     try {
       const resp = await api.get(`/seller/orders/${orderNumber}`);
       if (resp.data?.success) {
         setOrder(resp.data.data);
-        const firstItem = resp.data.data?.items?.[0];
-        if (firstItem?.itemStatus) {
-          setStatus(firstItem.itemStatus);
+        if (!silent) {
+          const firstItem = resp.data.data?.items?.[0];
+          if (firstItem?.itemStatus) {
+            setStatus(firstItem.itemStatus);
+          }
+          if (firstItem?.courierName) setCourierName(firstItem.courierName);
+          if (firstItem?.trackingNumber) setTrackingNumber(firstItem.trackingNumber);
         }
-        if (firstItem?.courierName) setCourierName(firstItem.courierName);
-        if (firstItem?.trackingNumber) setTrackingNumber(firstItem.trackingNumber);
       }
     } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Failed to load order details.');
+      if (!silent) {
+        setError(err.response?.data?.error?.message || 'Failed to load order details.');
+      }
     } finally {
-      setIsLoading(false);
+      if (!silent) {
+        setIsLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     loadOrder();
   }, [orderNumber]);
+
+  useEffect(() => {
+    if (!order || ['delivered', 'cancelled', 'returned'].includes(order.fulfilmentStatus)) return;
+    const timer = window.setInterval(() => {
+      void loadOrder(true);
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [orderNumber, order?.fulfilmentStatus]);
 
   const handleUpdateStatus = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,6 +178,41 @@ export default function OrderDetailPage() {
     } finally {
       setIsRejecting(false);
     }
+  };
+
+  const handleVerifyPickupOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPickupOtpError(null);
+    const cleanOtp = pickupOtpInput.replace(/\D/g, '').trim();
+    if (cleanOtp.length !== 4) {
+      setPickupOtpError('Enter the 4-digit Pickup OTP told by the rider.');
+      return;
+    }
+
+    setIsVerifyingPickupOtp(true);
+    setUpdateMsg(null);
+    try {
+      const resp = await api.post(`/seller/orders/${orderNumber}/verify-pickup-otp`, {
+        otp: cleanOtp,
+      });
+      if (resp.data?.success) {
+        setPickupOtpInput('');
+        setUpdateMsg('Pickup OTP verified! Parcel handover confirmed and rider unlocked for customer delivery.');
+        await loadOrder(true);
+      }
+    } catch (err: any) {
+      setPickupOtpError(
+        err.response?.data?.error?.message || 'Invalid Pickup OTP. Ask the rider to check their app.',
+      );
+    } finally {
+      setIsVerifyingPickupOtp(false);
+    }
+  };
+
+  const formatRiderDistance = (meters?: number) => {
+    if (typeof meters !== 'number' || Number.isNaN(meters)) return 'GPS updating...';
+    if (meters < 1000) return `${Math.round(meters)} m away from pickup`;
+    return `${(meters / 1000).toFixed(1)} km away from pickup`;
   };
 
   if (isLoading) {
@@ -241,10 +301,10 @@ export default function OrderDetailPage() {
             </Box>
             <Box>
               <Typography variant="h6" sx={{ fontWeight: 800, color: '#92400E' }}>
-                Ready to Pickup Confirmation (Yes / No)
+                Accept Order &amp; Start Packing (Yes / No)
               </Typography>
               <Typography variant="body2" sx={{ color: '#B45309' }}>
-                Confirm whether items are packed and ready for courier pickup dispatch.
+                Accept this order to begin packing. A rider can be assigned immediately so they arrive while you pack.
               </Typography>
             </Box>
           </Box>
@@ -268,7 +328,7 @@ export default function OrderDetailPage() {
               disabled={isAccepting || isRejecting}
               sx={{ fontWeight: 800, px: 3, bgcolor: '#059669', '&:hover': { bgcolor: '#047857' } }}
             >
-              {isAccepting ? 'Confirming...' : 'Yes, Ready to Pickup'}
+              {isAccepting ? 'Accepting...' : 'Yes, Accept & Pack'}
             </Button>
           </Stack>
         </Paper>
@@ -287,9 +347,9 @@ export default function OrderDetailPage() {
             fontWeight: 600,
           }}
         >
-          <strong>Ready to Pickup: Yes</strong> — Confirmed on{' '}
+          <strong>Order Accepted:</strong> Confirmed on{' '}
           {order.sellerAcceptedAt ? new Date(order.sellerAcceptedAt).toLocaleString('en-IN') : 'confirmation'}.
-          Items are confirmed ready for courier dispatch.
+          Pack the items and verify the rider&apos;s 4-digit Pickup OTP at handover.
         </Alert>
       )}
 
@@ -451,8 +511,134 @@ export default function OrderDetailPage() {
           </Paper>
         </Grid>
 
-        {/* Right Column: Dispatch Action Card */}
+        {/* Right Column: Assigned Rider & Dispatch Action Card */}
         <Grid item xs={12} md={5}>
+          {order.deliveryDetails?.assignmentCode && order.deliveryDetails.status !== 'cancelled' && (
+            <Paper
+              elevation={0}
+              sx={{
+                p: 3,
+                mb: 3,
+                borderRadius: 3,
+                border: '1.5px solid #FED7AA',
+                bgcolor: '#FFFBF7',
+              }}
+            >
+              <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1} sx={{ mb: 1.5 }}>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <BikeIcon sx={{ color: '#FF7900' }} />
+                  <Typography variant="h6" sx={{ fontWeight: 800, color: '#172B30', fontSize: '1.05rem' }}>
+                    Assigned E-Shopy Rider
+                  </Typography>
+                </Stack>
+                <Chip
+                  size="small"
+                  label={(order.deliveryDetails.status || 'assigned').replace(/_/g, ' ').toUpperCase()}
+                  color={
+                    order.deliveryDetails.status === 'delivered' || order.deliveryDetails.pickupOtpVerified
+                      ? 'success'
+                      : 'warning'
+                  }
+                  sx={{ fontWeight: 800, fontSize: '0.68rem' }}
+                />
+              </Stack>
+
+              <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: '#FFFFFF', border: '1px solid #E2E8F0', mb: 2 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
+                  <Box>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 800, color: '#0F172A' }}>
+                      {order.deliveryDetails.partnerName}{' '}
+                      <Chip
+                        size="small"
+                        label={order.deliveryDetails.partnerId}
+                        sx={{ ml: 0.5, height: 20, fontWeight: 800, fontSize: '0.7rem', bgcolor: '#FFF7ED', color: '#C2410C' }}
+                      />
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+                      {(order.deliveryDetails.vehicleType || 'bike').toUpperCase()}
+                      {order.deliveryDetails.vehicleNumber ? ` • ${order.deliveryDetails.vehicleNumber}` : ''}
+                    </Typography>
+                  </Box>
+                  {order.deliveryDetails.partnerPhone && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      component="a"
+                      href={`tel:${order.deliveryDetails.partnerPhone}`}
+                      startIcon={<PhoneIcon />}
+                      sx={{ fontWeight: 700, borderColor: '#FDBA74', color: '#C2410C' }}
+                    >
+                      {order.deliveryDetails.partnerPhone}
+                    </Button>
+                  )}
+                </Stack>
+
+                {!order.deliveryDetails.pickupOtpVerified && (
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5, pt: 1.5, borderTop: '1px dashed #E2E8F0' }}>
+                    <DistanceIcon sx={{ fontSize: 18, color: '#2563EB' }} />
+                    <Typography variant="body2" sx={{ fontWeight: 700, color: '#1E40AF' }}>
+                      {formatRiderDistance(order.deliveryDetails.pickupDistanceMeters)}
+                    </Typography>
+                  </Stack>
+                )}
+              </Paper>
+
+              {order.deliveryDetails.pickupOtpVerified ? (
+                <Alert severity="success" icon={<VerifiedOtpIcon />} sx={{ borderRadius: 2, fontWeight: 700 }}>
+                  Pickup OTP Verified — Parcel handed over to rider
+                  {order.deliveryDetails.pickupOtpVerifiedAt
+                    ? ` on ${new Date(order.deliveryDetails.pickupOtpVerifiedAt).toLocaleTimeString('en-IN')}`
+                    : ''}.
+                </Alert>
+              ) : order.deliveryDetails.status === 'assigned' ? (
+                <Alert severity="info" sx={{ borderRadius: 2 }}>
+                  Rider <strong>{order.deliveryDetails.partnerName}</strong> has been assigned and is confirming the job. Once accepted, ask for their 4-digit Pickup OTP at handover.
+                </Alert>
+              ) : (
+                <Paper elevation={0} sx={{ p: 2, borderRadius: 2, bgcolor: '#FFFFFF', border: '1px solid #CBD5E1' }}>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                    <VerifiedOtpIcon sx={{ color: '#FF7900', fontSize: 20 }} />
+                    <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0F172A' }}>
+                      Verify Rider Pickup OTP Before Handover
+                    </Typography>
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+                    Ask the rider for the 4-digit Pickup Code shown on their app and verify it before handing over the package.
+                  </Typography>
+
+                  {pickupOtpError && (
+                    <Alert severity="error" sx={{ mb: 1.5, borderRadius: 1.5 }}>
+                      {pickupOtpError}
+                    </Alert>
+                  )}
+
+                  <Box component="form" onSubmit={handleVerifyPickupOtp}>
+                    <Stack direction="row" spacing={1.25} alignItems="center">
+                      <TextField
+                        size="small"
+                        label="4-Digit Pickup OTP"
+                        placeholder="e.g. 4829"
+                        value={pickupOtpInput}
+                        onChange={(e) => setPickupOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        inputProps={{ maxLength: 4, inputMode: 'numeric', style: { letterSpacing: '0.25em', fontWeight: 800, textAlign: 'center' } }}
+                        sx={{ width: 165 }}
+                      />
+                      <Button
+                        type="submit"
+                        variant="contained"
+                        color="success"
+                        disabled={isVerifyingPickupOtp || pickupOtpInput.length !== 4}
+                        sx={{ flex: 1, fontWeight: 800, py: 1 }}
+                      >
+                        {isVerifyingPickupOtp ? 'Verifying...' : 'Confirm Handover'}
+                      </Button>
+                    </Stack>
+                  </Box>
+                </Paper>
+              )}
+            </Paper>
+          )}
+
           <Paper
             elevation={0}
             sx={{
@@ -470,7 +656,7 @@ export default function OrderDetailPage() {
               </Typography>
             </Box>
             <Typography variant="body2" sx={{ color: '#64748B', mb: 2.5 }}>
-              Update dispatch and delivery details for the items from your seller inventory.
+              Update packing and fulfillment details for the items from your seller inventory.
             </Typography>
 
             <Box component="form" onSubmit={handleUpdateStatus}>
@@ -483,9 +669,29 @@ export default function OrderDetailPage() {
                   onChange={(e) => setStatus(e.target.value)}
                 >
                   <MenuItem value="confirmed">Confirmed</MenuItem>
-                  <MenuItem value="packed">Packed & Ready</MenuItem>
-                  <MenuItem value="dispatched">Dispatched / Shipped</MenuItem>
-                  <MenuItem value="delivered">Delivered to Customer</MenuItem>
+                  <MenuItem value="packed">Packed &amp; Ready</MenuItem>
+                  <MenuItem
+                    value="dispatched"
+                    disabled={
+                      Boolean(order.deliveryDetails?.assignmentCode && order.deliveryDetails.status !== 'cancelled') &&
+                      !order.deliveryDetails?.pickupOtpVerified
+                    }
+                  >
+                    Dispatched / Shipped
+                    {Boolean(order.deliveryDetails?.assignmentCode && order.deliveryDetails.status !== 'cancelled') &&
+                    !order.deliveryDetails?.pickupOtpVerified
+                      ? ' (Verify Pickup OTP above)'
+                      : ''}
+                  </MenuItem>
+                  <MenuItem
+                    value="delivered"
+                    disabled={Boolean(order.deliveryDetails?.assignmentCode && order.deliveryDetails.status !== 'cancelled')}
+                  >
+                    Delivered to Customer
+                    {Boolean(order.deliveryDetails?.assignmentCode && order.deliveryDetails.status !== 'cancelled')
+                      ? ' (Completed by Rider)'
+                      : ''}
+                  </MenuItem>
                   <MenuItem value="cancelled">Cancelled</MenuItem>
                 </TextField>
 

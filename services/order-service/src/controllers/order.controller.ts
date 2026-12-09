@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import axios from 'axios';
 import { Order, IOrder } from '../models/order.model.js';
+import { DeliveryAssignment, IDeliveryAssignment } from '../models/delivery-assignment.model.js';
 import { createLogger } from '@ornate/logger';
 import { distributeOrderCommissions } from '../utils/commission.js';
 import {
@@ -22,6 +23,16 @@ import {
   nextItemStatuses,
   nextOrderFulfilmentStatuses,
 } from '../domain/order-lifecycle.js';
+import {
+  ACTIVE_DELIVERY_STATUSES,
+  calculateHaversineMeters,
+  resolveCodDetails,
+} from '../domain/delivery-lifecycle.js';
+import {
+  cancelActiveAssignmentForOrder,
+  syncOrderDeliveryDetails,
+  tryAutoAssignOrder,
+} from './delivery.controller.js';
 import { shadowfaxService } from '../services/shadowfax.service.js';
 import { buildDateRangeCondition } from '../utils/date-filter.js';
 
@@ -442,6 +453,12 @@ export async function createCheckoutOrder(req: Request, res: Response, next: Nex
       triggerInvoiceGeneration(order);
     }
 
+    if (isFullyPaidByWallet || resolveCodDetails(order).isCod) {
+      tryAutoAssignOrder(order, { actorLabel: 'Auto-Assign (Checkout)' }).catch((err) => {
+        log.warn({ err, orderNumber: order.orderNumber }, 'Non-blocking auto-assign on checkout failed');
+      });
+    }
+
     res.status(201).json({
       success: true,
       data: order,
@@ -543,6 +560,11 @@ export async function cancelOrder(req: Request, res: Response, next: NextFunctio
       changedAt: new Date().toISOString(),
       note: req.body.reason || 'Cancelled by customer.',
     });
+    await cancelActiveAssignmentForOrder(
+      order,
+      req.body.reason || 'Order cancelled by customer.',
+      req.user?.email || 'Customer',
+    );
     await order.save();
 
     triggerOrderCancelledNotification(order, { reason: req.body.reason });
@@ -698,6 +720,14 @@ export async function adminUpdateOrderStatus(req: Request, res: Response, next: 
       note: note || `Status updated to ${fulfilmentStatus || order.fulfilmentStatus}`,
     });
 
+    if (fulfilmentStatus === 'cancelled') {
+      await cancelActiveAssignmentForOrder(
+        order,
+        note || 'Order cancelled by admin.',
+        req.user?.email || 'Admin',
+      );
+    }
+
     await order.save();
 
     if (order.paymentStatus === 'paid') {
@@ -819,6 +849,9 @@ export async function confirmOrderPayment(req: Request, res: Response, next: Nex
       });
       triggerOrderConfirmedNotification(order);
       triggerInvoiceGeneration(order);
+      tryAutoAssignOrder(order, { actorLabel: 'Auto-Assign (Payment Confirmed)' }).catch((err) => {
+        log.warn({ err, orderNumber: order.orderNumber }, 'Non-blocking auto-assign on payment confirmation failed');
+      });
     }
 
     res.json({ success: true, data: order });
@@ -867,6 +900,50 @@ function doesOrderItemMatchSeller(
  * GET /api/v1/seller/orders
  * Returns orders containing products in the seller's subcategory (or fallback category), with items filtered to seller scope.
  */
+function sanitizeOrderForSeller<T extends Record<string, any>>(
+  orderObj: T,
+  assignment?: {
+    status?: IDeliveryAssignment['status'];
+    pickupOtpVerified?: boolean;
+    pickupLocation?: IDeliveryAssignment['pickupLocation'];
+    lastKnownLocation?: IDeliveryAssignment['lastKnownLocation'];
+  } | null,
+): T {
+  const details = orderObj.deliveryDetails ? { ...orderObj.deliveryDetails } : null;
+  if (!details) return orderObj;
+
+  // Never expose customer deliveryOtp or rider pickupOtp to seller
+  delete details.deliveryOtp;
+  delete details.pickupOtp;
+
+  const pickupLoc = assignment?.pickupLocation || details.pickupLocation;
+  const riderLoc = assignment?.lastKnownLocation || details.lastKnownLocation;
+  const distMeters = calculateHaversineMeters(
+    riderLoc?.lat,
+    riderLoc?.lng,
+    pickupLoc?.lat,
+    pickupLoc?.lng,
+  );
+
+  if (typeof distMeters === 'number') {
+    details.pickupDistanceMeters = distMeters;
+    details.pickupDistanceKm = Number((distMeters / 1000).toFixed(2));
+  }
+  if (pickupLoc && !details.pickupLocation) {
+    details.pickupLocation = pickupLoc;
+  }
+  if (assignment) {
+    details.pickupOtpVerified = Boolean(assignment.pickupOtpVerified);
+    details.status = assignment.status || details.status;
+    details.lastKnownLocation = riderLoc;
+  }
+
+  return {
+    ...orderObj,
+    deliveryDetails: details,
+  };
+}
+
 export async function sellerListOrders(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const categoryId = req.user?.categoryId;
@@ -906,12 +983,28 @@ export async function sellerListOrders(req: Request, res: Response, next: NextFu
       Order.countDocuments(query),
     ]);
 
+    const orderIds = orders.map((o) => String(o._id));
+    const activeAssignments = orderIds.length
+      ? await DeliveryAssignment.find({
+          orderId: { $in: orderIds },
+          status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+        })
+          .select('orderId status pickupOtpVerified pickupLocation lastKnownLocation')
+          .lean()
+      : [];
+    const assignmentByOrderId = new Map(activeAssignments.map((a) => [String(a.orderId), a]));
+
     // Filter each order's items so the seller only receives their subcategory items
     const scope = { sellerId, categoryId, subcategoryId };
-    let filteredOrders = orders.map((o) => ({
-      ...o,
-      items: (o.items || []).filter((it: any) => doesOrderItemMatchSeller(it, scope)),
-    }));
+    let filteredOrders = orders.map((o) =>
+      sanitizeOrderForSeller(
+        {
+          ...o,
+          items: (o.items || []).filter((it: any) => doesOrderItemMatchSeller(it, scope)),
+        },
+        assignmentByOrderId.get(String(o._id)) || null,
+      ),
+    );
 
     if (status) {
       filteredOrders = filteredOrders.filter((o: any) =>
@@ -971,7 +1064,14 @@ export async function sellerGetOrderDetails(req: Request, res: Response, next: N
       return;
     }
 
-    res.json({ success: true, data: obj });
+    const activeAssignment = await DeliveryAssignment.findOne({
+      orderId: String(order._id),
+      status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+    })
+      .select('orderId status pickupOtpVerified pickupLocation lastKnownLocation')
+      .lean();
+
+    res.json({ success: true, data: sanitizeOrderForSeller(obj, activeAssignment) });
   } catch (err) {
     next(err);
   }
@@ -1007,6 +1107,36 @@ export async function sellerUpdateItemStatus(req: Request, res: Response, next: 
     if (!order) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found.' } });
       return;
+    }
+
+    const activeAssignment = await DeliveryAssignment.findOne({
+      orderId: String(order._id),
+      status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+    })
+      .select('status pickupOtpVerified')
+      .lean();
+
+    if (activeAssignment) {
+      if (status === 'dispatched' && !activeAssignment.pickupOtpVerified) {
+        res.status(409).json({
+          success: false,
+          error: {
+            code: 'PICKUP_OTP_REQUIRED',
+            message: 'Verify the rider\'s 4-digit Pickup OTP before marking this order as dispatched.',
+          },
+        });
+        return;
+      }
+      if (status === 'delivered') {
+        res.status(409).json({
+          success: false,
+          error: {
+            code: 'RIDER_DELIVERY_REQUIRED',
+            message: 'Order delivery is completed by the assigned E-Shopy Rider with customer OTP.',
+          },
+        });
+        return;
+      }
     }
 
     const scope = { sellerId, categoryId, subcategoryId };
@@ -1061,6 +1191,14 @@ export async function sellerUpdateItemStatus(req: Request, res: Response, next: 
       note: `Items updated to "${status}"${courierName ? ` via ${courierName}` : ''}${trackingNumber ? ` (Tracking: ${trackingNumber})` : ''}`,
     });
 
+    if (status === 'cancelled' && order.fulfilmentStatus === 'cancelled') {
+      await cancelActiveAssignmentForOrder(
+        order,
+        'Items cancelled by seller.',
+        req.user?.email || `Seller (${sellerId || 'Seller'})`,
+      );
+    }
+
     await order.save();
 
     if (status === 'dispatched') {
@@ -1071,8 +1209,169 @@ export async function sellerUpdateItemStatus(req: Request, res: Response, next: 
 
     res.json({
       success: true,
-      data: order,
+      data: sanitizeOrderForSeller(order.toObject()),
       message: `Status updated to "${status}" successfully.`,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * POST /api/v1/seller/orders/:id/verify-pickup-otp
+ * Seller verifies the 4-digit pickup OTP provided by the rider before handing over the parcel.
+ */
+export async function sellerVerifyPickupOtp(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const categoryId = req.user?.categoryId;
+    const subcategoryId = req.user?.subcategoryId;
+    const sellerId = req.user?.sellerId || req.user?.storeId;
+    const orderId = String(req.params.id || '');
+    const submittedOtp = String(req.body?.otp ?? '').replace(/\D/g, '').trim();
+
+    if (submittedOtp.length !== 4) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'INVALID_OTP_FORMAT', message: 'Enter the 4-digit Pickup OTP shown by the rider.' },
+      });
+      return;
+    }
+
+    const order = await Order.findOne({
+      $or: [
+        { orderNumber: orderId },
+        ...(mongoose.Types.ObjectId.isValid(orderId) ? [{ _id: new mongoose.Types.ObjectId(orderId) }] : []),
+      ],
+    });
+
+    if (!order) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found.' } });
+      return;
+    }
+
+    const scope = { sellerId, categoryId, subcategoryId };
+    const matchedItems = order.items.filter(
+      (it) => doesOrderItemMatchSeller(it, scope) || (!sellerId && !categoryId && !subcategoryId),
+    );
+    if (matchedItems.length === 0 && (sellerId || categoryId || subcategoryId)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'No items in this order match your seller profile.' },
+      });
+      return;
+    }
+
+    if (order.fulfilmentStatus === 'cancelled' || order.sellerAcceptanceStatus === 'rejected') {
+      res.status(409).json({
+        success: false,
+        error: { code: 'ORDER_CANCELLED', message: 'Cannot hand over a cancelled or rejected order.' },
+      });
+      return;
+    }
+
+    const assignment = await DeliveryAssignment.findOne({
+      orderId: String(order._id),
+      status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+    });
+
+    if (!assignment) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NO_ACTIVE_ASSIGNMENT', message: 'No active E-Shopy Rider is assigned to this order.' },
+      });
+      return;
+    }
+
+    if (assignment.status === 'assigned') {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'RIDER_NOT_ACCEPTED',
+          message: 'Rider has not accepted the delivery assignment yet. Wait for the rider to accept first.',
+        },
+      });
+      return;
+    }
+
+    if (assignment.pickupOtpVerified || ['picked_up', 'in_transit', 'arrived_customer', 'delivered'].includes(assignment.status)) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'ALREADY_PICKED_UP',
+          message: 'Pickup OTP has already been verified and parcel handed over to the rider.',
+        },
+      });
+      return;
+    }
+
+    const expectedOtp = String(assignment.pickupOtp || '').replace(/\D/g, '').trim();
+    if (!expectedOtp || submittedOtp !== expectedOtp) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'INVALID_PICKUP_OTP',
+          message: 'Incorrect 4-digit Pickup OTP. Please check the code on the rider\'s app.',
+        },
+      });
+      return;
+    }
+
+    const now = new Date();
+    const actor = req.user?.email || `Seller (${sellerId || 'Seller'})`;
+
+    assignment.pickupOtpVerified = true;
+    assignment.pickupOtpVerifiedAt = now;
+    assignment.pickupOtpVerifiedBy = actor;
+    assignment.arrivedPickupAt = assignment.arrivedPickupAt || now;
+    assignment.pickedUpAt = now;
+    assignment.status = 'picked_up';
+    assignment.trackingHistory.push({
+      status: 'picked_up',
+      note: `Pickup OTP verified by seller (${actor}); parcel handed over to ${assignment.partnerName} (${assignment.partnerId})`,
+      changedBy: actor,
+      timestamp: now.toISOString(),
+    });
+
+    for (const it of matchedItems) {
+      if (it.sellerAcceptanceStatus !== 'rejected') {
+        it.sellerAcceptanceStatus = 'accepted';
+        it.sellerAcceptedAt = it.sellerAcceptedAt || now.toISOString();
+      }
+      if (it.itemStatus !== 'cancelled' && it.itemStatus !== 'delivered') {
+        it.itemStatus = 'dispatched';
+        it.courierName = 'E-Shopy Express';
+        it.trackingNumber = assignment.assignmentCode;
+        it.dispatchedAt = it.dispatchedAt || now.toISOString();
+      }
+    }
+
+    if (order.sellerAcceptanceStatus !== 'accepted') {
+      order.sellerAcceptanceStatus = 'accepted';
+      order.sellerAcceptedAt = order.sellerAcceptedAt || now;
+    }
+    if (canTransitionOrder(order.fulfilmentStatus, 'shipped')) {
+      order.fulfilmentStatus = 'shipped';
+    }
+    syncOrderDeliveryDetails(order, assignment);
+    order.statusHistory.push({
+      status: order.fulfilmentStatus,
+      changedBy: actor,
+      changedAt: now.toISOString(),
+      note: `Seller verified Pickup OTP and handed over parcel to ${assignment.partnerName} (${assignment.partnerId}).`,
+    });
+
+    await Promise.all([assignment.save(), order.save()]);
+
+    triggerOrderDispatchedNotification(order, {
+      courierName: `E-Shopy Express (${assignment.partnerName})`,
+      trackingNumber: assignment.assignmentCode,
+      deliveryOtp: assignment.deliveryOtp,
+    });
+
+    res.json({
+      success: true,
+      data: sanitizeOrderForSeller(order.toObject(), assignment),
+      message: 'Pickup OTP verified! Parcel handed over to rider.',
     });
   } catch (err) {
     next(err);
@@ -1180,9 +1479,13 @@ export async function sellerAcceptOrder(req: Request, res: Response, next: NextF
 
     await order.save();
 
+    tryAutoAssignOrder(order, { actorLabel: 'Auto-Assign (Seller Accepted)' }).catch((err) => {
+      log.warn({ err, orderNumber: order.orderNumber }, 'Non-blocking auto-assign on seller accept failed');
+    });
+
     res.json({
       success: true,
-      data: order,
+      data: sanitizeOrderForSeller(order.toObject()),
       message: 'Order accepted successfully.',
     });
   } catch (err) {
@@ -1255,13 +1558,19 @@ export async function sellerRejectOrder(req: Request, res: Response, next: NextF
       note: `Order rejected by seller. Reason: ${reason}`,
     });
 
+    await cancelActiveAssignmentForOrder(
+      order,
+      `Order rejected by seller: ${reason}`,
+      req.user?.email || `Seller (${sellerId || 'Seller'})`,
+    );
+
     await order.save();
 
     triggerOrderCancelledNotification(order, { reason });
 
     res.json({
       success: true,
-      data: order,
+      data: sanitizeOrderForSeller(order.toObject()),
       message: 'Order rejected and marked as cancelled.',
     });
   } catch (err) {

@@ -14,6 +14,7 @@ import {
   sellerUpdateItemStatus,
   sellerAcceptOrder,
   sellerRejectOrder,
+  sellerVerifyPickupOtp,
   adminGetShadowfaxQuote,
   adminCreateShadowfaxShipment,
   adminTrackShadowfaxOrder,
@@ -58,6 +59,8 @@ router.post('/api/v1/seller/orders/:id/accept', requireAuth, requireRole('seller
 router.post('/seller/orders/:id/accept', requireAuth, requireRole('seller'), sellerAcceptOrder);
 router.post('/api/v1/seller/orders/:id/reject', requireAuth, requireRole('seller'), sellerRejectOrder);
 router.post('/seller/orders/:id/reject', requireAuth, requireRole('seller'), sellerRejectOrder);
+router.post('/api/v1/seller/orders/:id/verify-pickup-otp', requireAuth, requireRole('seller'), sellerVerifyPickupOtp);
+router.post('/seller/orders/:id/verify-pickup-otp', requireAuth, requireRole('seller'), sellerVerifyPickupOtp);
 
 // Store orders & fulfillment (legacy aliases)
 router.get('/api/v1/store/orders', requireAuth, requireRole('store'), storeListOrders);
@@ -70,6 +73,8 @@ router.post('/api/v1/store/orders/:id/accept', requireAuth, requireRole('store')
 router.post('/store/orders/:id/accept', requireAuth, requireRole('store'), sellerAcceptOrder);
 router.post('/api/v1/store/orders/:id/reject', requireAuth, requireRole('store'), sellerRejectOrder);
 router.post('/store/orders/:id/reject', requireAuth, requireRole('store'), sellerRejectOrder);
+router.post('/api/v1/store/orders/:id/verify-pickup-otp', requireAuth, requireRole('store'), sellerVerifyPickupOtp);
+router.post('/store/orders/:id/verify-pickup-otp', requireAuth, requireRole('store'), sellerVerifyPickupOtp);
 
 // Admin orders & dashboard (specific paths before :id param!)
 router.get('/admin/orders/commissions-overview', requireAuth, requireRole('support', 'order_manager', 'finance_manager', 'admin', 'super_admin'), adminListCommissionsOverview);

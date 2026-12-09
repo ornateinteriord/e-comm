@@ -811,6 +811,11 @@ export interface OrderDeliveryDetails {
   status?: DeliveryAssignmentStatus;
   deliveryOtp?: string;
   otpVerified?: boolean;
+  pickupOtpVerified?: boolean;
+  pickupOtpVerifiedAt?: string;
+  pickupLocation?: DeliveryStopLocation;
+  pickupDistanceMeters?: number;
+  pickupDistanceKm?: number;
   assignedAt?: string;
   acceptedAt?: string;
   pickedUpAt?: string;
@@ -833,6 +838,42 @@ export interface DeliveryStopLocation {
   pincode: string;
   lat?: number;
   lng?: number;
+}
+
+export interface DeliveryCandidatePartner {
+  id: string;
+  partnerId: string;
+  name: string;
+  mobileNumber: string;
+  vehicleType: DeliveryVehicleType;
+  vehicleNumber: string;
+  city: string;
+  state: string;
+  pincode: string;
+  status: DeliveryPartnerStatus;
+  isActive: boolean;
+  kycStatus?: DeliveryKycStatus;
+  availabilityStatus: DeliveryAvailabilityStatus;
+  rating: number;
+  totalDeliveries: number;
+  currentLocation?: DeliveryGeoPoint;
+  lastActiveAt?: string;
+  distanceMeters?: number;
+  distanceKm?: number;
+  distanceLabel: string;
+  hasLiveGps: boolean;
+  isGpsFresh: boolean;
+  hasActiveTrip: boolean;
+  activeAssignmentOrderNumber?: string;
+  hasDeclinedOrder: boolean;
+  isEligibleToAssign: boolean;
+}
+
+export interface DeliverySettingsConfig {
+  autoAssignEnabled: boolean;
+  maxAutoAssignRadiusKm: number;
+  updatedBy?: string;
+  updatedAt?: string;
 }
 
 export interface DeliveryAssignment {
@@ -862,6 +903,10 @@ export interface DeliveryAssignment {
   otpRequired: boolean;
   otpVerified: boolean;
   deliveryOtp?: string;
+  pickupOtp?: string;
+  pickupOtpVerified?: boolean;
+  pickupOtpVerifiedAt?: string;
+  pickupOtpVerifiedBy?: string;
   isCod: boolean;
   codAmountPaise: number;
   codCollectedPaise: number;

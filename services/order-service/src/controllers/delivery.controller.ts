@@ -7,12 +7,15 @@ import {
   sanitizeAssignmentForPartner,
 } from '../models/delivery-assignment.model.js';
 import { DeliveryWithdrawal, IDeliveryWithdrawal } from '../models/delivery-withdrawal.model.js';
+import { getDeliverySettings, updateDeliverySettings } from '../models/delivery-settings.model.js';
 import {
   ACTIVE_DELIVERY_STATUSES,
   DEFAULT_PICKUP_GEOFENCE_METERS,
   calculateHaversineKm,
+  calculateHaversineMeters,
   calculatePartnerPayoutPaise,
   canTransitionDelivery,
+  formatDistanceLabel,
   formatDropAreaLabel,
   generateDeliveryOtp,
   isDeliveryAssignmentStatus,
@@ -64,6 +67,7 @@ interface PartnerDoc {
   totalEarningsPaise?: number;
   cashInHandPaise?: number;
   currentLocation?: DeliveryGeoPoint;
+  lastActiveAt?: Date | string;
   bankDetails?: DeliveryBankDetails;
 }
 
@@ -376,7 +380,18 @@ async function ensureAssignmentStopCoords(
   }
 }
 
-function buildOrderDeliverySnapshot(assignment: IDeliveryAssignment): OrderDeliveryDetails {
+export function buildOrderDeliverySnapshot(assignment: IDeliveryAssignment): OrderDeliveryDetails {
+  const pickupDistanceMeters = calculateHaversineMeters(
+    assignment.lastKnownLocation?.lat,
+    assignment.lastKnownLocation?.lng,
+    assignment.pickupLocation?.lat,
+    assignment.pickupLocation?.lng,
+  );
+  const pickupDistanceKm =
+    typeof pickupDistanceMeters === 'number'
+      ? Number((pickupDistanceMeters / 1000).toFixed(2))
+      : undefined;
+
   return {
     assignmentId: String(assignment._id),
     assignmentCode: assignment.assignmentCode,
@@ -388,6 +403,11 @@ function buildOrderDeliverySnapshot(assignment: IDeliveryAssignment): OrderDeliv
     status: assignment.status,
     deliveryOtp: assignment.deliveryOtp,
     otpVerified: assignment.otpVerified,
+    pickupOtpVerified: Boolean(assignment.pickupOtpVerified),
+    pickupOtpVerifiedAt: assignment.pickupOtpVerifiedAt?.toISOString(),
+    pickupLocation: assignment.pickupLocation,
+    pickupDistanceMeters,
+    pickupDistanceKm,
     assignedAt: assignment.assignedAt?.toISOString(),
     acceptedAt: assignment.acceptedAt?.toISOString(),
     pickedUpAt: assignment.pickedUpAt?.toISOString(),
@@ -416,7 +436,7 @@ function buildOrderDeliverySnapshot(assignment: IDeliveryAssignment): OrderDeliv
   };
 }
 
-function syncOrderDeliveryDetails(order: IOrder, assignment: IDeliveryAssignment): void {
+export function syncOrderDeliveryDetails(order: IOrder, assignment: IDeliveryAssignment): void {
   order.deliveryDetails = buildOrderDeliverySnapshot(assignment);
   order.markModified('deliveryDetails');
 }
@@ -465,13 +485,14 @@ async function syncPartnerAvailabilityAfterTaskEnd(
   }
 }
 
-async function createAssignmentForOrder(params: {
+export async function createAssignmentForOrder(params: {
   order: IOrder;
   partner: PartnerDoc;
   mode: 'admin_assigned' | 'self_claimed';
   actorLabel: string;
+  checkPartnerBusy?: boolean;
 }): Promise<IDeliveryAssignment> {
-  const { order, partner, mode, actorLabel } = params;
+  const { order, partner, mode, actorLabel, checkPartnerBusy } = params;
   const orderIdStr = String(order._id);
 
   const [existingActive, existingPartnerActive, pickupLocation, dropLocation] = await Promise.all([
@@ -481,7 +502,7 @@ async function createAssignmentForOrder(params: {
     })
       .select('assignmentCode')
       .lean(),
-    mode === 'self_claimed'
+    mode === 'self_claimed' || checkPartnerBusy
       ? DeliveryAssignment.findOne({
           partnerId: partner.partnerId,
           status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
@@ -495,7 +516,7 @@ async function createAssignmentForOrder(params: {
 
   if (existingPartnerActive) {
     const err = new Error(
-      `Finish active delivery #${existingPartnerActive.orderNumber} before claiming another order.`,
+      `Partner ${partner.partnerId} already has an active delivery (#${existingPartnerActive.orderNumber}).`,
     ) as Error & { statusCode?: number; code?: string };
     err.statusCode = 409;
     err.code = 'ACTIVE_TRIP_IN_PROGRESS';
@@ -522,6 +543,11 @@ async function createAssignmentForOrder(params: {
   const now = new Date();
   const initialStatus: DeliveryAssignmentStatus = mode === 'self_claimed' ? 'accepted' : 'assigned';
   const assignmentCode = `DLV-ASG-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+  const deliveryOtp = generateDeliveryOtp();
+  let pickupOtp = generateDeliveryOtp();
+  if (pickupOtp === deliveryOtp) {
+    pickupOtp = String((Number(pickupOtp) + 1379) % 9000 + 1000);
+  }
 
   const trackingHistory = [
     {
@@ -558,8 +584,10 @@ async function createAssignmentForOrder(params: {
       quantity: it.quantity,
       image: it.image,
     })),
-    deliveryOtp: generateDeliveryOtp(),
+    deliveryOtp,
     otpVerified: false,
+    pickupOtp,
+    pickupOtpVerified: false,
     isCod,
     codAmountPaise,
     codCollectedPaise: 0,
@@ -598,6 +626,204 @@ async function createAssignmentForOrder(params: {
   return assignment;
 }
 
+const GPS_FRESH_MAX_AGE_MS = 60 * 60 * 1000;
+
+function isPartnerGpsFresh(partner: PartnerDoc): boolean {
+  if (typeof partner.currentLocation?.lat !== 'number' || typeof partner.currentLocation?.lng !== 'number') {
+    return false;
+  }
+  const ts = partner.currentLocation.updatedAt ? Date.parse(partner.currentLocation.updatedAt) : NaN;
+  if (Number.isNaN(ts)) return true; // Keep coords usable if timestamp omitted on legacy docs
+  return Date.now() - ts <= GPS_FRESH_MAX_AGE_MS;
+}
+
+export function isOrderEligibleForRiderDispatch(order: Pick<IOrder, 'fulfilmentStatus' | 'sellerAcceptanceStatus' | 'shadowfaxDetails' | 'paymentStatus' | 'paymentMethod' | 'pricing'>): boolean {
+  if (['cancelled', 'delivered', 'returned'].includes(order.fulfilmentStatus)) return false;
+  if (order.sellerAcceptanceStatus === 'rejected') return false;
+  if (order.shadowfaxDetails?.awbNumber) return false;
+  const { isCod } = resolveCodDetails(order);
+  return order.paymentStatus === 'paid' || isCod;
+}
+
+async function fetchActivePartnersAndBusyMap() {
+  const authDb = getAuthDb();
+  const [rawPartners, activeAssignments, settings] = await Promise.all([
+    authDb
+      .collection('delivery_partners')
+      .find(
+        { status: 'active', isActive: true },
+        {
+          projection: {
+            _id: 1,
+            partnerId: 1,
+            name: 1,
+            email: 1,
+            mobileNumber: 1,
+            vehicleType: 1,
+            vehicleNumber: 1,
+            city: 1,
+            state: 1,
+            pincode: 1,
+            servicePincodes: 1,
+            status: 1,
+            isActive: 1,
+            kycStatus: 1,
+            availabilityStatus: 1,
+            rating: 1,
+            totalDeliveries: 1,
+            currentLocation: 1,
+            lastActiveAt: 1,
+          },
+        },
+      )
+      .toArray() as Promise<(PartnerDoc & { state?: string })[]>,
+    DeliveryAssignment.find({ status: { $in: [...ACTIVE_DELIVERY_STATUSES] } })
+      .select('partnerId orderNumber orderId')
+      .lean(),
+    getDeliverySettings(),
+  ]);
+
+  const busyByPartnerId = new Map<string, string>();
+  const busyOrderIds = new Set<string>();
+  for (const a of activeAssignments) {
+    if (a.partnerId) busyByPartnerId.set(a.partnerId, a.orderNumber);
+    if (a.orderId) busyOrderIds.add(String(a.orderId));
+  }
+
+  return { rawPartners, busyByPartnerId, busyOrderIds, settings };
+}
+
+export async function tryAutoAssignOrder(
+  order: IOrder,
+  options: { actorLabel?: string; forceBypassSetting?: boolean; busyPartnerIds?: Set<string> } = {},
+): Promise<{ assigned: boolean; reason?: string; assignment?: IDeliveryAssignment }> {
+  const settings = await getDeliverySettings();
+  if (!options.forceBypassSetting && !settings.autoAssignEnabled) {
+    return { assigned: false, reason: 'AUTO_ASSIGN_DISABLED' };
+  }
+
+  if (!isOrderEligibleForRiderDispatch(order)) {
+    return { assigned: false, reason: 'ORDER_NOT_ELIGIBLE' };
+  }
+
+  const orderIdStr = String(order._id);
+  const [existingActive, pastDeclines] = await Promise.all([
+    DeliveryAssignment.findOne({
+      orderId: orderIdStr,
+      status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+    })
+      .select('assignmentCode')
+      .lean(),
+    DeliveryAssignment.find({
+      orderId: orderIdStr,
+      status: 'cancelled',
+      failureReason: { $not: /admin|seller|customer/i },
+    })
+      .select('partnerId')
+      .lean(),
+  ]);
+
+  if (existingActive) {
+    return { assigned: false, reason: 'ALREADY_ASSIGNED' };
+  }
+
+  const declinedSet = new Set(pastDeclines.map((d) => d.partnerId).filter(Boolean));
+  const pickupLocation = await resolvePickupLocationForOrder(order, { geocode: true, geocodeTimeoutMs: 700 });
+  const { rawPartners, busyByPartnerId } = await fetchActivePartnersAndBusyMap();
+
+  const maxMeters = (settings.maxAutoAssignRadiusKm || 25) * 1000;
+  const candidates: Array<{ partner: PartnerDoc; distanceMeters: number; isFresh: boolean }> = [];
+
+  for (const p of rawPartners) {
+    if (p.kycStatus !== 'verified') continue;
+    if (p.availabilityStatus !== 'online') continue;
+    if (busyByPartnerId.has(p.partnerId) || options.busyPartnerIds?.has(p.partnerId)) continue;
+    if (declinedSet.has(p.partnerId)) continue;
+
+    const distMeters = calculateHaversineMeters(
+      p.currentLocation?.lat,
+      p.currentLocation?.lng,
+      pickupLocation.lat,
+      pickupLocation.lng,
+    );
+    if (typeof distMeters !== 'number') continue;
+    if (typeof pickupLocation.lat === 'number' && distMeters > maxMeters) continue;
+
+    candidates.push({
+      partner: p,
+      distanceMeters: distMeters,
+      isFresh: isPartnerGpsFresh(p),
+    });
+  }
+
+  if (candidates.length === 0) {
+    return { assigned: false, reason: 'NO_ONLINE_RIDERS_AVAILABLE' };
+  }
+
+  candidates.sort((a, b) => {
+    if (a.isFresh !== b.isFresh) return a.isFresh ? -1 : 1;
+    if (a.distanceMeters !== b.distanceMeters) return a.distanceMeters - b.distanceMeters;
+    return Number(b.partner.rating ?? 5) - Number(a.partner.rating ?? 5);
+  });
+
+  for (const candidate of candidates) {
+    try {
+      const assignment = await createAssignmentForOrder({
+        order,
+        partner: candidate.partner,
+        mode: 'admin_assigned',
+        actorLabel: options.actorLabel || 'Auto-Assign Engine',
+        checkPartnerBusy: true,
+      });
+      options.busyPartnerIds?.add(candidate.partner.partnerId);
+      return { assigned: true, assignment };
+    } catch (err: unknown) {
+      const e = err as { code?: string | number };
+      if (e?.code === 'ALREADY_ASSIGNED' || e?.code === 11000) {
+        return { assigned: false, reason: 'ALREADY_ASSIGNED' };
+      }
+      if (e?.code === 'ACTIVE_TRIP_IN_PROGRESS') {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  return { assigned: false, reason: 'NO_ONLINE_RIDERS_AVAILABLE' };
+}
+
+export async function cancelActiveAssignmentForOrder(
+  order: IOrder,
+  reason: string,
+  changedBy: string,
+): Promise<boolean> {
+  const assignment = await DeliveryAssignment.findOne({
+    orderId: String(order._id),
+    status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+  });
+
+  if (!assignment) return false;
+
+  const now = new Date();
+  assignment.status = 'cancelled';
+  assignment.cancelledAt = now;
+  assignment.failureReason = reason;
+  assignment.trackingHistory.push({
+    status: 'cancelled',
+    note: reason,
+    changedBy,
+    timestamp: now.toISOString(),
+  });
+
+  order.deliveryDetails = undefined;
+  order.trackingNumber = undefined;
+  order.shippingProvider = undefined;
+
+  await assignment.save();
+  await syncPartnerAvailabilityAfterTaskEnd(assignment.partnerId, assignment.partnerMongoId);
+  return true;
+}
+
 // ==========================================
 // DELIVERY PARTNER ENDPOINTS
 // ==========================================
@@ -615,94 +841,8 @@ export async function getAvailableOrdersForDelivery(
     const partner = await requireActiveDeliveryPartner(req, res);
     if (!partner) return;
 
-    const activeAssignments = await DeliveryAssignment.find({
-      status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
-    })
-      .select('orderId')
-      .lean();
-
-    const busyOrderIds = activeAssignments
-      .map((a) => a.orderId)
-      .filter((id) => mongoose.Types.ObjectId.isValid(id))
-      .map((id) => new mongoose.Types.ObjectId(id));
-
-    const candidateOrders = await Order.find({
-      _id: { $nin: busyOrderIds },
-      sellerAcceptanceStatus: 'accepted',
-      fulfilmentStatus: { $in: ['confirmed', 'processing', 'packed'] },
-      'shadowfaxDetails.awbNumber': { $exists: false },
-    })
-      .select('orderNumber createdAt fulfilmentStatus paymentStatus paymentMethod pricing shippingAddress items customerName')
-      .sort({ createdAt: -1 })
-      .limit(40)
-      .lean();
-
-    const sellerIds = candidateOrders
-      .map((order) => extractSellerIdFromOrder(order as OrderStopSource))
-      .filter((id): id is string => Boolean(id));
-    const sellerMap = await fetchSellerDocsMap(sellerIds);
-
-    const items = await Promise.all(
-      candidateOrders.map(async (order) => {
-        const primarySellerId = extractSellerIdFromOrder(order as OrderStopSource);
-        const prefetchedSeller = primarySellerId ? sellerMap.get(primarySellerId) ?? null : null;
-        const pickupLocation = await resolvePickupLocationForOrder(order as OrderStopSource, {
-          prefetchedSeller,
-        });
-        const dropLocation = await buildDropLocationForOrder(order as OrderStopSource);
-        const distanceKm = calculateHaversineKm(
-          partner.currentLocation?.lat,
-          partner.currentLocation?.lng,
-          pickupLocation.lat,
-          pickupLocation.lng,
-        );
-        const { isCod, codAmountPaise } = resolveCodDetails(order);
-        const estimatedPayoutPaise = calculatePartnerPayoutPaise(order.pricing, distanceKm);
-
-        return {
-          id: String(order._id),
-          orderNumber: order.orderNumber,
-          createdAt:
-            order.createdAt instanceof Date
-              ? order.createdAt.toISOString()
-              : String(order.createdAt || ''),
-          fulfilmentStatus: order.fulfilmentStatus,
-          paymentStatus: order.paymentStatus,
-          paymentMethod: order.paymentMethod,
-          isCod,
-          codAmountPaise,
-          grandTotalPaise: order.pricing?.grandTotal || 0,
-          estimatedPayoutPaise,
-          estimatedDistanceKm: distanceKm,
-          itemCount: (order.items || []).reduce((acc, it) => acc + Number(it.quantity || 1), 0),
-          itemsSummary: (order.items || []).map((it) => ({
-            productId: it.productId,
-            name: it.name,
-            sku: it.sku,
-            quantity: it.quantity,
-            image: it.image,
-          })),
-          pickupLocation,
-          dropLocation: maskDropLocationUntilPickup(dropLocation),
-          isDropLocked: true,
-          dropAreaLabel: formatDropAreaLabel(dropLocation),
-        };
-      }),
-    );
-
-    // Prioritize matching pincodes or nearest pickup if partner has location/pincodes
-    const partnerPincodes = new Set(partner.servicePincodes || []);
-    items.sort((a, b) => {
-      const aMatch = partnerPincodes.has(a.dropLocation.pincode) || partnerPincodes.has(a.pickupLocation.pincode) ? 0 : 1;
-      const bMatch = partnerPincodes.has(b.dropLocation.pincode) || partnerPincodes.has(b.pickupLocation.pincode) ? 0 : 1;
-      if (aMatch !== bMatch) return aMatch - bMatch;
-      if (a.estimatedDistanceKm !== undefined && b.estimatedDistanceKm !== undefined) {
-        return a.estimatedDistanceKm - b.estimatedDistanceKm;
-      }
-      return 0;
-    });
-
-    res.json({ success: true, data: { items } });
+    // Unassigned orders are hidden from riders until dispatched by Admin or Auto-Assign
+    res.json({ success: true, data: { items: [] } });
   } catch (err) {
     next(err);
   }
@@ -710,7 +850,7 @@ export async function getAvailableOrdersForDelivery(
 
 /**
  * POST /api/v1/delivery/orders/:orderId/claim
- * Hybrid self-claim: partner claims an available order.
+ * Disabled: orders are dispatched exclusively by Admin or Auto-Assign.
  */
 export async function claimAvailableOrder(
   req: Request,
@@ -720,86 +860,15 @@ export async function claimAvailableOrder(
   try {
     const partner = await requireActiveDeliveryPartner(req, res);
     if (!partner) return;
-    if (!ensurePartnerReadyForDispatch(partner, res)) return;
 
-    const [activePartnerTrip, order] = await Promise.all([
-      DeliveryAssignment.findOne({
-        partnerId: partner.partnerId,
-        status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
-      })
-        .select('orderNumber assignmentCode status')
-        .lean(),
-      Order.findOne(getOrderQuery(req.params.orderId)),
-    ]);
-
-    if (activePartnerTrip) {
-      res.status(409).json({
-        success: false,
-        error: {
-          code: 'ACTIVE_TRIP_IN_PROGRESS',
-          message: `Complete your active delivery #${activePartnerTrip.orderNumber} before claiming another order.`,
-        },
-      });
-      return;
-    }
-
-    if (!order) {
-      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found.' } });
-      return;
-    }
-
-    if (order.sellerAcceptanceStatus !== 'accepted') {
-      res.status(400).json({
-        success: false,
-        error: { code: 'SELLER_NOT_READY', message: 'Order has not been accepted by seller yet.' },
-      });
-      return;
-    }
-
-    if (['cancelled', 'delivered', 'returned'].includes(order.fulfilmentStatus)) {
-      res.status(409).json({
-        success: false,
-        error: { code: 'ORDER_CLOSED', message: `Order is already ${order.fulfilmentStatus}.` },
-      });
-      return;
-    }
-
-    if (order.shadowfaxDetails?.awbNumber) {
-      res.status(409).json({
-        success: false,
-        error: { code: 'ALREADY_DISPATCHED', message: 'Order is already booked with Shadowfax.' },
-      });
-      return;
-    }
-
-    const assignment = await createAssignmentForOrder({
-      order,
-      partner,
-      mode: 'self_claimed',
-      actorLabel: `${partner.name} (${partner.partnerId})`,
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'SELF_CLAIM_DISABLED',
+        message: 'Self-claiming is disabled. Orders are dispatched by Admin or Auto-Assign.',
+      },
     });
-
-    res.status(201).json({
-      success: true,
-      data: sanitizeAssignmentForPartner(assignment),
-      message: `Order #${order.orderNumber} claimed successfully.`,
-    });
-  } catch (err: unknown) {
-    const statusErr = err as { statusCode?: number; code?: number | string; message?: string };
-    if (statusErr?.statusCode === 409 || statusErr?.code === 11000) {
-      const errCode = statusErr?.code === 'ACTIVE_TRIP_IN_PROGRESS' ? 'ACTIVE_TRIP_IN_PROGRESS' : 'ALREADY_ASSIGNED';
-      res.status(409).json({
-        success: false,
-        error: {
-          code: errCode,
-          message:
-            errCode === 'ACTIVE_TRIP_IN_PROGRESS'
-              ? statusErr.message || 'Complete your current active trip before claiming another order.'
-              : 'This order was just claimed by another partner.',
-        },
-      });
-      return;
-    }
+  } catch (err) {
     next(err);
   }
 }
@@ -1012,9 +1081,16 @@ export async function rejectAssignedDelivery(
         note: `Delivery partner ${partner.partnerId} declined assignment: ${reason}`,
       });
       await order.save();
+
+      // If Auto-Assign is enabled, immediately cascade to the next nearest online rider
+      tryAutoAssignOrder(order, {
+        actorLabel: 'Auto-Assign (Reassigned after Decline)',
+      }).catch((err) => {
+        log.warn({ err, orderNumber: order.orderNumber }, 'Failed to cascade auto-assign after rider decline');
+      });
     }
 
-    res.json({ success: true, message: 'Assignment declined and returned to pool.' });
+    res.json({ success: true, message: 'Assignment declined and returned to dispatch.' });
   } catch (err) {
     next(err);
   }
@@ -1065,6 +1141,31 @@ export async function updateDeliveryProgress(
           code: 'INVALID_TRANSITION',
           message: `Cannot move delivery from '${assignment.status}' to '${status}'.`,
           details: { allowed: nextDeliveryStatuses(assignment.status) },
+        },
+      });
+      return;
+    }
+
+    if (status === 'picked_up' || status === 'in_transit') {
+      if (!assignment.pickupOtpVerified) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'PICKUP_OTP_NOT_VERIFIED',
+            message: 'Share your 4-digit Pickup OTP with the seller and wait for handover confirmation first.',
+          },
+        });
+        return;
+      }
+    }
+
+    const order = await Order.findOne(getOrderQuery(assignment.orderId));
+    if (order && (order.fulfilmentStatus === 'cancelled' || order.sellerAcceptanceStatus === 'rejected')) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'ORDER_CANCELLED',
+          message: 'This order was cancelled or rejected by the seller.',
         },
       });
       return;
@@ -1151,10 +1252,7 @@ export async function updateDeliveryProgress(
       timestamp: now.toISOString(),
     });
 
-    const [, order] = await Promise.all([
-      assignment.save(),
-      Order.findOne(getOrderQuery(assignment.orderId)),
-    ]);
+    await assignment.save();
 
     const followUpSaves: Promise<unknown>[] = [];
     if (order) {
@@ -2276,7 +2374,7 @@ export async function adminAssignDeliveryPartner(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const { partnerId } = req.body || {};
+    const { partnerId, allowUnpaid, allowBusy } = req.body || {};
     if (!partnerId) {
       res.status(422).json({
         success: false,
@@ -2291,10 +2389,10 @@ export async function adminAssignDeliveryPartner(
       return;
     }
 
-    if (order.sellerAcceptanceStatus !== 'accepted') {
+    if (order.sellerAcceptanceStatus === 'rejected') {
       res.status(400).json({
         success: false,
-        error: { code: 'SELLER_NOT_ACCEPTED', message: 'Seller must accept the order before assigning a delivery partner.' },
+        error: { code: 'SELLER_REJECTED', message: 'Cannot assign a rider to a seller-rejected order.' },
       });
       return;
     }
@@ -2303,6 +2401,26 @@ export async function adminAssignDeliveryPartner(
       res.status(409).json({
         success: false,
         error: { code: 'ORDER_CLOSED', message: `Cannot assign partner to ${order.fulfilmentStatus} order.` },
+      });
+      return;
+    }
+
+    if (order.shadowfaxDetails?.awbNumber) {
+      res.status(409).json({
+        success: false,
+        error: { code: 'ALREADY_DISPATCHED', message: 'Order is already booked with Shadowfax.' },
+      });
+      return;
+    }
+
+    const { isCod } = resolveCodDetails(order);
+    if (order.paymentStatus !== 'paid' && !isCod && !allowUnpaid) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'PAYMENT_PENDING',
+          message: 'Order payment is still pending (non-COD). Confirm payment before assigning a rider.',
+        },
       });
       return;
     }
@@ -2349,6 +2467,7 @@ export async function adminAssignDeliveryPartner(
       partner,
       mode: 'admin_assigned',
       actorLabel: req.user?.email || 'Admin',
+      checkPartnerBusy: !allowBusy,
     });
 
     res.status(201).json({
@@ -2362,12 +2481,263 @@ export async function adminAssignDeliveryPartner(
   } catch (err: unknown) {
     const statusErr = err as { statusCode?: number; code?: number | string; message?: string };
     if (statusErr?.statusCode === 409 || statusErr?.code === 11000) {
+      const errCode = statusErr?.code === 'ACTIVE_TRIP_IN_PROGRESS' ? 'ACTIVE_TRIP_IN_PROGRESS' : 'ALREADY_ASSIGNED';
       res.status(409).json({
         success: false,
-        error: { code: 'ALREADY_ASSIGNED', message: statusErr.message || 'Order already has an active delivery partner.' },
+        error: {
+          code: errCode,
+          message: statusErr.message || 'Order already has an active delivery partner.',
+        },
       });
       return;
     }
+    next(err);
+  }
+}
+
+/**
+ * GET /api/v1/admin/orders/:id/delivery/candidates
+ * Lists active riders sorted by online status & least distance from pickup location.
+ */
+export async function adminGetDeliveryCandidates(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const order = await Order.findOne(getOrderQuery(req.params.id)).lean();
+    if (!order) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found.' } });
+      return;
+    }
+
+    const pickupLocation = await resolvePickupLocationForOrder(order as OrderStopSource, {
+      geocode: true,
+      geocodeTimeoutMs: 900,
+    });
+
+    const [{ rawPartners, busyByPartnerId }, pastDeclines] = await Promise.all([
+      fetchActivePartnersAndBusyMap(),
+      DeliveryAssignment.find({
+        orderId: String(order._id),
+        status: 'cancelled',
+        failureReason: { $not: /admin|seller|customer/i },
+      })
+        .select('partnerId')
+        .lean(),
+    ]);
+
+    const declinedSet = new Set(pastDeclines.map((d) => d.partnerId).filter(Boolean));
+
+    const candidates = rawPartners.map((p) => {
+      const hasLiveGps =
+        typeof p.currentLocation?.lat === 'number' && typeof p.currentLocation?.lng === 'number';
+      const distMeters = hasLiveGps
+        ? calculateHaversineMeters(
+            p.currentLocation?.lat,
+            p.currentLocation?.lng,
+            pickupLocation.lat,
+            pickupLocation.lng,
+          )
+        : undefined;
+      const distKm =
+        typeof distMeters === 'number' ? Number((distMeters / 1000).toFixed(2)) : undefined;
+      const activeOrderNumber = busyByPartnerId.get(p.partnerId);
+      const hasActiveTrip = Boolean(activeOrderNumber);
+      const isVerified = p.kycStatus === 'verified';
+      const isOnline = p.availabilityStatus === 'online';
+      const hasDeclinedOrder = declinedSet.has(p.partnerId);
+
+      return {
+        id: String(p._id),
+        partnerId: p.partnerId,
+        name: p.name,
+        mobileNumber: p.mobileNumber,
+        vehicleType: p.vehicleType || 'bike',
+        vehicleNumber: p.vehicleNumber || '',
+        city: p.city || '',
+        state: p.state || '',
+        pincode: p.pincode || '',
+        status: p.status,
+        isActive: Boolean(p.isActive),
+        kycStatus: p.kycStatus || 'unverified',
+        availabilityStatus: p.availabilityStatus || 'offline',
+        rating: Number(p.rating ?? 5.0),
+        totalDeliveries: Number(p.totalDeliveries ?? 0),
+        currentLocation: p.currentLocation,
+        lastActiveAt:
+          p.lastActiveAt instanceof Date
+            ? p.lastActiveAt.toISOString()
+            : p.lastActiveAt
+              ? String(p.lastActiveAt)
+              : undefined,
+        distanceMeters: distMeters,
+        distanceKm: distKm,
+        distanceLabel:
+          typeof distMeters === 'number' ? `${formatDistanceLabel(distMeters)} away` : 'GPS unavailable',
+        hasLiveGps,
+        isGpsFresh: isPartnerGpsFresh(p),
+        hasActiveTrip,
+        activeAssignmentOrderNumber: activeOrderNumber,
+        hasDeclinedOrder,
+        isEligibleToAssign: isVerified && Boolean(p.isActive) && p.status === 'active' && !hasActiveTrip,
+        _rankBucket:
+          isVerified && isOnline && !hasActiveTrip && typeof distMeters === 'number'
+            ? 0
+            : isVerified && isOnline && !hasActiveTrip
+              ? 1
+              : isVerified && !hasActiveTrip
+                ? 2
+                : isVerified
+                  ? 3
+                  : 4,
+      };
+    });
+
+    candidates.sort((a, b) => {
+      if (a._rankBucket !== b._rankBucket) return a._rankBucket - b._rankBucket;
+      if (typeof a.distanceMeters === 'number' && typeof b.distanceMeters === 'number') {
+        if (a.distanceMeters !== b.distanceMeters) return a.distanceMeters - b.distanceMeters;
+      } else if (typeof a.distanceMeters === 'number') {
+        return -1;
+      } else if (typeof b.distanceMeters === 'number') {
+        return 1;
+      }
+      return b.rating - a.rating;
+    });
+
+    res.json({
+      success: true,
+      data: {
+        orderId: String(order._id),
+        orderNumber: order.orderNumber,
+        pickupLocation,
+        partners: candidates.map(({ _rankBucket, ...rest }) => rest),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * POST /api/v1/admin/orders/delivery/auto-assign
+ * Auto-assigns all unassigned eligible orders to the nearest verified online rider.
+ */
+export async function adminAutoAssignOrders(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const activeAssignments = await DeliveryAssignment.find({
+      status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+    })
+      .select('orderId partnerId')
+      .lean();
+
+    const busyOrderIds = activeAssignments
+      .map((a) => a.orderId)
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+
+    const busyPartnerIds = new Set(activeAssignments.map((a) => a.partnerId).filter(Boolean));
+
+    const candidateOrders = await Order.find({
+      _id: { $nin: busyOrderIds },
+      fulfilmentStatus: { $nin: ['cancelled', 'delivered', 'returned'] },
+      sellerAcceptanceStatus: { $ne: 'rejected' },
+      'shadowfaxDetails.awbNumber': { $exists: false },
+    })
+      .sort({ createdAt: 1 })
+      .limit(100);
+
+    const assignedOrders: Array<{ orderNumber: string; partnerId: string; partnerName: string }> = [];
+    const skippedOrders: Array<{ orderNumber: string; reason: string }> = [];
+
+    for (const order of candidateOrders) {
+      if (!isOrderEligibleForRiderDispatch(order)) {
+        skippedOrders.push({ orderNumber: order.orderNumber, reason: 'PAYMENT_PENDING' });
+        continue;
+      }
+
+      const result = await tryAutoAssignOrder(order, {
+        actorLabel: req.user?.email ? `Auto-Assign (${req.user.email})` : 'Admin Batch Auto-Assign',
+        forceBypassSetting: true,
+        busyPartnerIds,
+      });
+
+      if (result.assigned && result.assignment) {
+        assignedOrders.push({
+          orderNumber: order.orderNumber,
+          partnerId: result.assignment.partnerId,
+          partnerName: result.assignment.partnerName,
+        });
+      } else {
+        skippedOrders.push({
+          orderNumber: order.orderNumber,
+          reason: result.reason || 'NO_ONLINE_RIDERS_AVAILABLE',
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        assignedCount: assignedOrders.length,
+        skippedCount: skippedOrders.length,
+        assignedOrders,
+        skippedOrders,
+      },
+      message:
+        assignedOrders.length > 0
+          ? `Auto-assigned ${assignedOrders.length} order(s) to nearest online riders.`
+          : 'No orders could be auto-assigned (check online riders with live GPS or order payment status).',
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * GET /api/v1/admin/delivery/settings
+ */
+export async function adminGetDeliverySettings(
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const settings = await getDeliverySettings();
+    res.json({ success: true, data: settings });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * PATCH /api/v1/admin/delivery/settings
+ */
+export async function adminUpdateDeliverySettings(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const { autoAssignEnabled, maxAutoAssignRadiusKm } = req.body || {};
+    const updated = await updateDeliverySettings({
+      autoAssignEnabled: typeof autoAssignEnabled === 'boolean' ? autoAssignEnabled : undefined,
+      maxAutoAssignRadiusKm:
+        typeof maxAutoAssignRadiusKm === 'number' ? maxAutoAssignRadiusKm : undefined,
+      updatedBy: req.user?.email || 'Admin',
+    });
+
+    res.json({
+      success: true,
+      data: updated,
+      message: `Auto Assign is now ${updated.autoAssignEnabled ? 'ON (Automatic)' : 'OFF (Manual)'}.`,
+    });
+  } catch (err) {
     next(err);
   }
 }

@@ -122,7 +122,8 @@ export default function OrdersPage() {
                   <TableCell sx={{ fontWeight: 700, color: '#475569' }}>Customer</TableCell>
                   <TableCell sx={{ fontWeight: 700, color: '#475569' }}>Delivery City</TableCell>
                   <TableCell sx={{ fontWeight: 700, color: '#475569' }}>Your Category Items</TableCell>
-                  <TableCell sx={{ fontWeight: 700, color: '#475569' }}>Ready to Pickup</TableCell>
+                  <TableCell sx={{ fontWeight: 700, color: '#475569' }}>Order Acceptance</TableCell>
+                  <TableCell sx={{ fontWeight: 700, color: '#475569' }}>Assigned Rider</TableCell>
                   <TableCell sx={{ fontWeight: 700, color: '#475569' }}>Fulfillment Status</TableCell>
                   <TableCell sx={{ fontWeight: 700, color: '#475569' }} align="right">Action</TableCell>
                 </TableRow>
@@ -173,7 +174,7 @@ export default function OrdersPage() {
                       </TableCell>
                       <TableCell>
                         <Chip
-                          label={acceptance === 'accepted' ? 'Yes' : 'No'}
+                          label={acceptance === 'accepted' ? 'Accepted' : acceptance === 'rejected' ? 'Rejected' : 'Pending'}
                           size="small"
                           sx={{
                             fontWeight: 800,
@@ -200,6 +201,35 @@ export default function OrdersPage() {
                             px: 0.5,
                           }}
                         />
+                      </TableCell>
+                      <TableCell>
+                        {order.deliveryDetails?.assignmentCode && order.deliveryDetails.status !== 'cancelled' ? (
+                          <Box>
+                            <Chip
+                              label={`${order.deliveryDetails.partnerName || order.deliveryDetails.partnerId}`}
+                              size="small"
+                              sx={{
+                                fontWeight: 800,
+                                fontSize: '0.7rem',
+                                bgcolor: '#FFF7ED',
+                                color: '#C2410C',
+                                border: '1px solid #FED7AA',
+                              }}
+                            />
+                            {typeof order.deliveryDetails.pickupDistanceMeters === 'number' &&
+                              !order.deliveryDetails.pickupOtpVerified && (
+                                <Typography variant="caption" sx={{ display: 'block', color: '#1D4ED8', fontWeight: 700, mt: 0.3 }}>
+                                  {order.deliveryDetails.pickupDistanceMeters < 1000
+                                    ? `${Math.round(order.deliveryDetails.pickupDistanceMeters)} m away`
+                                    : `${(order.deliveryDetails.pickupDistanceMeters / 1000).toFixed(1)} km away`}
+                                </Typography>
+                              )}
+                          </Box>
+                        ) : (
+                          <Typography variant="caption" color="text.secondary">
+                            Not assigned
+                          </Typography>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Chip

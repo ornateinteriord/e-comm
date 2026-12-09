@@ -54,6 +54,7 @@ import {
 } from '../utils/navigation';
 import {
   markNativeAssignmentHandled,
+  markSelfRejectedAssignment,
   playConfirmationChime,
   stopOrderBellAlert,
 } from '../utils/orderAlertAudio';
@@ -188,6 +189,7 @@ export default function ActiveDeliveryPage() {
 
   const rejectMutation = useMutation({
     mutationFn: async () => {
+      markSelfRejectedAssignment(assignment!.id);
       await markNativeAssignmentHandled(assignment!.id);
       await api.post(`/delivery/assignments/${assignment!.id}/reject`, {
         reason: 'Declined by delivery partner',
@@ -539,6 +541,34 @@ export default function ActiveDeliveryPage() {
               </Typography>
             </Stack>
 
+            {/* Pickup Handover OTP Card (Rider tells this code to Seller at pickup) */}
+            {assignment.status !== 'assigned' && !assignment.pickupOtpVerified && assignment.pickupOtp && (
+              <Paper
+                elevation={0}
+                sx={{
+                  mt: 1.5,
+                  p: 1.5,
+                  borderRadius: 2,
+                  bgcolor: '#EFF6FF',
+                  border: '1.5px solid #93C5FD',
+                  textAlign: 'center',
+                }}
+              >
+                <Typography variant="caption" sx={{ fontWeight: 800, color: '#1E40AF', letterSpacing: '0.06em', display: 'block' }}>
+                  PICKUP HANDOVER PASSCODE
+                </Typography>
+                <Typography
+                  className="tnum"
+                  sx={{ fontSize: '1.75rem', fontWeight: 900, letterSpacing: '0.35em', color: '#0F172A', my: 0.4 }}
+                >
+                  {assignment.pickupOtp}
+                </Typography>
+                <Typography variant="caption" sx={{ color: '#1E3A8A', display: 'block', lineHeight: 1.35 }}>
+                  Tell this 4-digit code to the seller at pickup. Seller must confirm it before handing over the parcel.
+                </Typography>
+              </Paper>
+            )}
+
             {/* Unified Product Verification Header + List */}
             <Box
               ref={confirmSectionRef}
@@ -884,43 +914,38 @@ export default function ActiveDeliveryPage() {
             )}
 
             {assignment.status === 'accepted' && (
-              <>
-                <SwipeToConfirmButton
-                  label="Slide When Arrived at Pickup"
-                  loadingLabel="Marking Arrived..."
-                  helperText="Slide once you reach the store counter."
-                  color="orange"
-                  disabled={Boolean(pickupBlockReason)}
-                  isLoading={progressMutation.isPending}
-                  onConfirm={() => progressMutation.mutate('arrived_pickup')}
-                />
-                <Button
-                  size="small"
-                  color="inherit"
-                  disabled={confirmPickupDisabled || progressMutation.isPending}
-                  onClick={() => progressMutation.mutate('picked_up')}
-                  sx={{ color: '#475569', fontSize: '0.76rem', minHeight: 28 }}
-                >
-                  Verified all items? Confirm Pickup Now
-                </Button>
-              </>
+              <SwipeToConfirmButton
+                label="Slide When Arrived at Pickup"
+                loadingLabel="Marking Arrived..."
+                helperText="Slide once you reach the store counter."
+                color="orange"
+                disabled={Boolean(pickupBlockReason)}
+                isLoading={progressMutation.isPending}
+                onConfirm={() => progressMutation.mutate('arrived_pickup')}
+              />
             )}
 
             {assignment.status === 'arrived_pickup' && (
-              <SwipeToConfirmButton
-                label="Slide to Confirm Pickup"
-                loadingLabel="Unlocking Delivery..."
-                helperText={
-                  allItemsChecked
-                    ? "Slide to confirm you've collected all items."
-                    : `Tick all ${totalItems} item(s) above first to unlock pickup.`
-                }
-                color="green"
-                disabled={confirmPickupDisabled}
-                isLoading={progressMutation.isPending}
-                onBlockedAttempt={triggerVerifyNudge}
-                onConfirm={() => progressMutation.mutate('picked_up')}
-              />
+              assignment.pickupOtpVerified ? (
+                <SwipeToConfirmButton
+                  label="Slide to Confirm Pickup"
+                  loadingLabel="Unlocking Delivery..."
+                  helperText={
+                    allItemsChecked
+                      ? "Slide to confirm you've collected all items."
+                      : `Tick all ${totalItems} item(s) above first to unlock pickup.`
+                  }
+                  color="green"
+                  disabled={confirmPickupDisabled}
+                  isLoading={progressMutation.isPending}
+                  onBlockedAttempt={triggerVerifyNudge}
+                  onConfirm={() => progressMutation.mutate('picked_up')}
+                />
+              ) : (
+                <Alert severity="info" sx={{ borderRadius: 2, fontWeight: 600 }}>
+                  Show &amp; tell Pickup Passcode <strong>{assignment.pickupOtp || '----'}</strong> to the seller. Once the seller confirms it on their portal, your delivery route will unlock automatically.
+                </Alert>
+              )
             )}
 
             {/* Delivery Ride & Customer GPS Geofence Warning */}
@@ -1049,6 +1074,12 @@ export default function ActiveDeliveryPage() {
             )}
           </Stack>
         </Paper>
+      )}
+
+      {assignment.status === 'cancelled' && (
+        <Alert severity="error" sx={{ borderRadius: 2.5 }}>
+          <strong>Order Cancelled:</strong> {assignment.failureReason || 'This order was cancelled.'}
+        </Alert>
       )}
 
       {assignment.status === 'delivered' && (

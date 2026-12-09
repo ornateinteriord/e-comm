@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
+import { Capacitor } from '@capacitor/core';
 import { ThemeProvider } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -19,6 +20,7 @@ import EarningsPage from './pages/EarningsPage';
 import ProfilePage from './pages/ProfilePage';
 import SupportPage from './pages/SupportPage';
 import SupportTicketDetailPage from './pages/SupportTicketDetailPage';
+import WebRiderPortalPage from './pages/WebRiderPortalPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -50,11 +52,31 @@ function GuestRoute({ children }: { children?: React.ReactNode }) {
 export default function App() {
   const fetchReleaseOnce = useDeliveryAppReleaseStore((s) => s.fetchReleaseOnce);
 
+  const isNativeApp =
+    Capacitor.isNativePlatform() || import.meta.env.VITE_FORCE_DELIVERY_APP === 'true';
+
   useEffect(() => {
     // Confirm the active JS/OTA bundle mounted cleanly (cancels native rollback watchdog).
     void notifyNativeOtaBundleReady();
     void fetchReleaseOnce();
   }, [fetchReleaseOnce]);
+
+  if (!isNativeApp) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider theme={deliveryTheme}>
+          <CssBaseline />
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<WebRiderPortalPage initialMode="login" />} />
+              <Route path="/register" element={<WebRiderPortalPage initialMode="register" />} />
+              <Route path="*" element={<WebRiderPortalPage initialMode="register" />} />
+            </Routes>
+          </BrowserRouter>
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+  }
 
   return (
     <QueryClientProvider client={queryClient}>

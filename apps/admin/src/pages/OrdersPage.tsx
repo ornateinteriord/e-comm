@@ -5,6 +5,7 @@ import {
   TableRow, TableContainer, Button, Chip, Dialog, DialogTitle, DialogContent,
   DialogActions, Select, MenuItem, FormControl, InputLabel, TextField,
   CircularProgress, IconButton, Stack, Tooltip, Alert, Divider, Grid,
+  Switch, FormControlLabel, InputAdornment,
 } from '@mui/material';
 import {
   Edit as EditIcon,
@@ -18,6 +19,12 @@ import {
   InfoOutlined as InfoIcon,
   OpenInNew as OpenInNewIcon,
   TwoWheeler as BikeIcon,
+  AutoAwesome as AutoAssignIcon,
+  Star as StarIcon,
+  Search as SearchIcon,
+  Place as PlaceIcon,
+  Phone as PhoneIcon,
+  Refresh as RefreshIcon,
 } from '@mui/icons-material';
 import api from '../api/client';
 import InvoiceViewerDialog from '../components/InvoiceViewerDialog';
@@ -31,7 +38,13 @@ import {
   useDebouncedValue,
   type DateFilterValue,
 } from '../utils/tableFilters';
-import type { DeliveryAssignment, DeliveryPartnerProfile, Order } from '@ornate/types';
+import type {
+  DeliveryAssignment,
+  DeliveryCandidatePartner,
+  DeliverySettingsConfig,
+  DeliveryStopLocation,
+  Order,
+} from '@ornate/types';
 
 const FULFILMENT_STATUSES = [
   'pending', 'confirmed', 'processing', 'packed', 'shipped', 'delivered', 'cancelled'
@@ -184,50 +197,141 @@ export default function OrdersPage() {
 
   // Internal Delivery Partner Assignment & Tracking State
   const [orderToAssignPartner, setOrderToAssignPartner] = useState<Order | null>(null);
-  const [availablePartners, setAvailablePartners] = useState<DeliveryPartnerProfile[]>([]);
-  const [selectedPartnerId, setSelectedPartnerId] = useState('');
-  const [isAssigningPartner, setIsAssigningPartner] = useState(false);
+  const [candidatePartners, setCandidatePartners] = useState<DeliveryCandidatePartner[]>([]);
+  const [candidatePickupLocation, setCandidatePickupLocation] = useState<DeliveryStopLocation | null>(null);
+  const [isLoadingCandidates, setIsLoadingCandidates] = useState(false);
+  const [candidateSearch, setCandidateSearch] = useState('');
+  const [showOnlineOnly, setShowOnlineOnly] = useState(false);
+  const [assigningPartnerId, setAssigningPartnerId] = useState<string | null>(null);
   const [assignPartnerError, setAssignPartnerError] = useState<string | null>(null);
   const [internalTrackOrder, setInternalTrackOrder] = useState<Order | null>(null);
   const [internalAssignment, setInternalAssignment] = useState<DeliveryAssignment | null>(null);
   const [isLoadingInternalTrack, setIsLoadingInternalTrack] = useState(false);
 
-  const openAssignPartnerDialog = async (order: Order) => {
-    setOrderToAssignPartner(order);
-    setAssignPartnerError(null);
-    setSelectedPartnerId('');
+  // Auto-Assign Settings & Batch Dispatch State
+  const [dispatchBanner, setDispatchBanner] = useState<{ severity: 'success' | 'info' | 'error'; text: string } | null>(null);
+  const [isAutoAssigningAll, setIsAutoAssigningAll] = useState(false);
+
+  const { data: deliverySettings, isLoading: isLoadingSettings } = useQuery<DeliverySettingsConfig>({
+    queryKey: ['admin-delivery-settings'],
+    queryFn: async () => {
+      const resp = await api.get('/admin/delivery/settings');
+      return resp.data?.data || { autoAssignEnabled: false, maxAutoAssignRadiusKm: 25 };
+    },
+  });
+
+  const toggleAutoAssignMutation = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      const resp = await api.patch('/admin/delivery/settings', { autoAssignEnabled: enabled });
+      return resp.data?.data as DeliverySettingsConfig;
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['admin-delivery-settings'], updated);
+      setDispatchBanner({
+        severity: 'success',
+        text: updated.autoAssignEnabled
+          ? 'Auto Assign is ON — new eligible orders will automatically assign to the nearest online rider.'
+          : 'Auto Assign is OFF — admin will manually assign riders to orders.',
+      });
+    },
+    onError: (err: any) => {
+      setDispatchBanner({
+        severity: 'error',
+        text: err.response?.data?.error?.message || 'Failed to update Auto Assign setting.',
+      });
+    },
+  });
+
+  const handleBatchAutoAssign = async () => {
+    setIsAutoAssigningAll(true);
+    setDispatchBanner(null);
     try {
-      const resp = await api.get('/admin/delivery-partners?status=active');
-      if (resp.data?.success) {
-        const list = (resp.data.data || []) as DeliveryPartnerProfile[];
-        setAvailablePartners(list);
-        const firstVerified = list.find((p) => p.kycStatus === 'verified');
-        if (firstVerified) setSelectedPartnerId(firstVerified.partnerId);
-      }
-    } catch {
-      setAssignPartnerError('Failed to load active delivery partners.');
+      const resp = await api.post('/admin/orders/delivery/auto-assign');
+      const data = resp.data?.data;
+      queryClient.invalidateQueries({ queryKey: ['admin-orders-list'] });
+      setDispatchBanner({
+        severity: data?.assignedCount > 0 ? 'success' : 'info',
+        text:
+          resp.data?.message ||
+          `Auto-assigned ${data?.assignedCount || 0} order(s).`,
+      });
+    } catch (err: any) {
+      setDispatchBanner({
+        severity: 'error',
+        text: err.response?.data?.error?.message || 'Auto-assign failed.',
+      });
+    } finally {
+      setIsAutoAssigningAll(false);
     }
   };
 
-  const handleConfirmAssignPartner = async () => {
-    if (!orderToAssignPartner || !selectedPartnerId) return;
-    setIsAssigningPartner(true);
+  const loadCandidatesForOrder = async (order: Order) => {
+    setIsLoadingCandidates(true);
+    setAssignPartnerError(null);
+    try {
+      const targetId = (order as any)._id || order.orderNumber || order.id;
+      const resp = await api.get(`/admin/orders/${targetId}/delivery/candidates`);
+      if (resp.data?.success) {
+        setCandidatePartners(resp.data.data?.partners || []);
+        setCandidatePickupLocation(resp.data.data?.pickupLocation || null);
+      }
+    } catch (err: any) {
+      setAssignPartnerError(
+        err.response?.data?.error?.message || 'Failed to load delivery candidates.',
+      );
+    } finally {
+      setIsLoadingCandidates(false);
+    }
+  };
+
+  const openAssignPartnerDialog = (order: Order) => {
+    setOrderToAssignPartner(order);
+    setCandidatePartners([]);
+    setCandidatePickupLocation(null);
+    setCandidateSearch('');
+    setShowOnlineOnly(false);
+    setAssigningPartnerId(null);
+    void loadCandidatesForOrder(order);
+  };
+
+  const handleAssignSpecificPartner = async (partnerId: string) => {
+    if (!orderToAssignPartner || !partnerId) return;
+    setAssigningPartnerId(partnerId);
     setAssignPartnerError(null);
     try {
       const targetId = (orderToAssignPartner as any)._id || orderToAssignPartner.orderNumber || orderToAssignPartner.id;
       const resp = await api.post(`/admin/orders/${targetId}/delivery/assign`, {
-        partnerId: selectedPartnerId,
+        partnerId,
       });
       if (resp.data?.success) {
         queryClient.invalidateQueries({ queryKey: ['admin-orders-list'] });
+        setDispatchBanner({
+          severity: 'success',
+          text: resp.data?.message || `Assigned rider ${partnerId} to #${orderToAssignPartner.orderNumber}.`,
+        });
         setOrderToAssignPartner(null);
       }
     } catch (err: any) {
       setAssignPartnerError(err.response?.data?.error?.message || 'Failed to assign delivery partner.');
     } finally {
-      setIsAssigningPartner(false);
+      setAssigningPartnerId(null);
     }
   };
+
+  const filteredCandidates = useMemo(() => {
+    const q = candidateSearch.trim().toLowerCase();
+    return candidatePartners.filter((p) => {
+      if (showOnlineOnly && p.availabilityStatus !== 'online') return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.partnerId.toLowerCase().includes(q) ||
+        p.mobileNumber.toLowerCase().includes(q) ||
+        (p.vehicleNumber || '').toLowerCase().includes(q) ||
+        (p.city || '').toLowerCase().includes(q)
+      );
+    });
+  }, [candidatePartners, candidateSearch, showOnlineOnly]);
 
   const openInternalTrackDialog = async (order: Order) => {
     setInternalTrackOrder(order);
@@ -410,6 +514,79 @@ export default function OrdersPage() {
         onExportCsv={handleExportCsv}
         exportDisabled={filteredOrders.length === 0}
       />
+
+      <Paper
+        elevation={0}
+        sx={{
+          mb: 2,
+          p: 2,
+          borderRadius: '8px',
+          border: '1px solid #e2e8f0',
+          bgcolor: '#ffffff',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+        }}
+      >
+        <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
+          <FormControlLabel
+            control={
+              <Switch
+                checked={Boolean(deliverySettings?.autoAssignEnabled)}
+                disabled={isLoadingSettings || toggleAutoAssignMutation.isPending}
+                onChange={(e) => toggleAutoAssignMutation.mutate(e.target.checked)}
+                color="warning"
+              />
+            }
+            label={
+              <Box>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
+                  Auto Assign? {deliverySettings?.autoAssignEnabled ? 'YES (Automatic)' : 'NO (Manual)'}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {deliverySettings?.autoAssignEnabled
+                    ? 'New orders automatically assign to the nearest online rider from pickup.'
+                    : 'Admin manually assigns riders from the dispatch table.'}
+                </Typography>
+              </Box>
+            }
+          />
+        </Stack>
+
+        <Button
+          variant="contained"
+          onClick={handleBatchAutoAssign}
+          disabled={isAutoAssigningAll}
+          startIcon={
+            isAutoAssigningAll ? (
+              <CircularProgress size={16} color="inherit" />
+            ) : (
+              <AutoAssignIcon />
+            )
+          }
+          sx={{
+            bgcolor: '#FF7900',
+            fontWeight: 800,
+            textTransform: 'none',
+            px: 2.25,
+            '&:hover': { bgcolor: '#e66d00' },
+          }}
+        >
+          {isAutoAssigningAll ? 'Auto Assigning...' : 'Auto Assign All Unassigned'}
+        </Button>
+      </Paper>
+
+      {dispatchBanner && (
+        <Alert
+          severity={dispatchBanner.severity}
+          onClose={() => setDispatchBanner(null)}
+          sx={{ mb: 2, borderRadius: 2 }}
+        >
+          {dispatchBanner.text}
+        </Alert>
+      )}
 
       <Paper elevation={0} sx={{ borderRadius: '8px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
         {isLoading ? (
@@ -602,23 +779,38 @@ export default function OrdersPage() {
 
                         const isAccepted = order.sellerAcceptanceStatus === 'accepted';
                         const isRejected = order.sellerAcceptanceStatus === 'rejected';
-                        const isCancelled = order.fulfilmentStatus === 'cancelled';
+                        const isClosed = ['cancelled', 'delivered', 'returned'].includes(order.fulfilmentStatus);
+                        const paymentMethodLower = String(order.paymentMethod || '').toLowerCase();
+                        const isCod = paymentMethodLower === 'cod' || paymentMethodLower.includes('cash');
+                        const isPaymentOk = order.paymentStatus === 'paid' || isCod;
 
-                        let disabledTooltip = '';
-                        if (isCancelled) disabledTooltip = 'Order is cancelled';
-                        else if (isRejected) disabledTooltip = `Seller rejected order: ${order.sellerRejectionReason || ''}`;
-                        else if (!isAccepted) disabledTooltip = 'Awaiting seller acceptance before dispatching';
+                        let riderDisabledTooltip = '';
+                        if (isClosed) riderDisabledTooltip = `Order is ${order.fulfilmentStatus}`;
+                        else if (isRejected) riderDisabledTooltip = `Seller rejected order: ${order.sellerRejectionReason || ''}`;
+                        else if (!isPaymentOk) riderDisabledTooltip = 'Order payment pending (non-COD)';
 
-                        const canDispatch = isAccepted && !isCancelled;
+                        const canAssignRider = !isClosed && !isRejected && isPaymentOk;
+
+                        let shadowfaxDisabledTooltip = '';
+                        if (isClosed) shadowfaxDisabledTooltip = `Order is ${order.fulfilmentStatus}`;
+                        else if (isRejected) shadowfaxDisabledTooltip = `Seller rejected order: ${order.sellerRejectionReason || ''}`;
+                        else if (!isAccepted) shadowfaxDisabledTooltip = 'Awaiting seller acceptance before Shadowfax dispatch';
+
+                        const canDispatchShadowfax = isAccepted && !isClosed && !isRejected;
 
                         return (
                           <Stack direction="row" spacing={0.75} alignItems="center">
-                            <Tooltip title={disabledTooltip || 'Assign internal E-Shopy delivery partner'}>
+                            <Tooltip
+                              title={
+                                riderDisabledTooltip ||
+                                'Assign nearest E-Shopy Rider (can assign while seller packs)'
+                              }
+                            >
                               <span>
                                 <Button
                                   size="small"
                                   variant="outlined"
-                                  disabled={!canDispatch}
+                                  disabled={!canAssignRider}
                                   onClick={() => openAssignPartnerDialog(order)}
                                   startIcon={<BikeIcon sx={{ fontSize: 15 }} />}
                                   sx={{
@@ -635,12 +827,12 @@ export default function OrdersPage() {
                                 </Button>
                               </span>
                             </Tooltip>
-                            <Tooltip title={disabledTooltip || 'Book delivery with Shadowfax Forward Logistics'}>
+                            <Tooltip title={shadowfaxDisabledTooltip || 'Book delivery with Shadowfax Forward Logistics'}>
                               <span>
                                 <Button
                                   size="small"
                                   variant="contained"
-                                  disabled={!canDispatch}
+                                  disabled={!canDispatchShadowfax}
                                   onClick={() => openDispatchDialog(order)}
                                   startIcon={<ShippingIcon sx={{ fontSize: 15 }} />}
                                   sx={{
@@ -649,7 +841,7 @@ export default function OrdersPage() {
                                     fontSize: '0.7rem',
                                     py: 0.35,
                                     px: 1,
-                                    bgcolor: canDispatch ? '#FF7900' : undefined,
+                                    bgcolor: canDispatchShadowfax ? '#FF7900' : undefined,
                                     '&:hover': { bgcolor: '#e66d00' },
                                   }}
                                 >
@@ -1076,56 +1268,256 @@ export default function OrdersPage() {
         </DialogActions>
       </Dialog>
 
-      {/* Assign Internal Delivery Partner Dialog */}
+      {/* Assign Internal Delivery Partner Dialog (Sorted by Nearest Distance & Online Status) */}
       <Dialog
         open={Boolean(orderToAssignPartner)}
-        onClose={() => !isAssigningPartner && setOrderToAssignPartner(null)}
-        maxWidth="xs"
+        onClose={() => !assigningPartnerId && setOrderToAssignPartner(null)}
+        maxWidth="md"
         fullWidth
       >
-        <DialogTitle sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 1 }}>
-          <BikeIcon sx={{ color: '#FF7900' }} />
-          Assign Rider to #{orderToAssignPartner?.orderNumber}
+        <DialogTitle sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          <Stack direction="row" alignItems="center" spacing={1}>
+            <BikeIcon sx={{ color: '#FF7900' }} />
+            <Box>
+              <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
+                Assign Rider to #{orderToAssignPartner?.orderNumber}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Riders sorted with nearest &amp; online partners at the top
+              </Typography>
+            </Box>
+          </Stack>
+          <Tooltip title="Refresh rider distances & live status">
+            <span>
+              <IconButton
+                size="small"
+                disabled={isLoadingCandidates || Boolean(assigningPartnerId)}
+                onClick={() => orderToAssignPartner && void loadCandidatesForOrder(orderToAssignPartner)}
+              >
+                <RefreshIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
         </DialogTitle>
         <DialogContent dividers>
-          <Stack spacing={2} sx={{ mt: 0.5 }}>
+          <Stack spacing={2}>
             {assignPartnerError && <Alert severity="error">{assignPartnerError}</Alert>}
-            {availablePartners.length === 0 ? (
+
+            {candidatePickupLocation && (
+              <Paper elevation={0} sx={{ p: 1.5, bgcolor: '#FFF7ED', border: '1px solid #FED7AA', borderRadius: 2 }}>
+                <Stack direction="row" spacing={1} alignItems="flex-start">
+                  <PlaceIcon sx={{ color: '#EA580C', fontSize: 18, mt: 0.2 }} />
+                  <Box>
+                    <Typography variant="caption" sx={{ fontWeight: 800, color: '#9A3412', display: 'block' }}>
+                      PICKUP ADDRESS
+                    </Typography>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0f172a' }}>
+                      {candidatePickupLocation.name}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {candidatePickupLocation.line1}, {candidatePickupLocation.city} - {candidatePickupLocation.pincode}
+                    </Typography>
+                  </Box>
+                </Stack>
+              </Paper>
+            )}
+
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} justifyContent="space-between">
+              <TextField
+                size="small"
+                placeholder="Search rider name, ID, phone, vehicle, city..."
+                value={candidateSearch}
+                onChange={(e) => setCandidateSearch(e.target.value)}
+                sx={{ flex: 1 }}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon fontSize="small" color="action" />
+                    </InputAdornment>
+                  ),
+                }}
+              />
+              <FormControlLabel
+                control={
+                  <Switch
+                    size="small"
+                    checked={showOnlineOnly}
+                    onChange={(e) => setShowOnlineOnly(e.target.checked)}
+                    color="success"
+                  />
+                }
+                label={<Typography variant="body2" fontWeight={700}>Online Only</Typography>}
+              />
+            </Stack>
+
+            {isLoadingCandidates ? (
+              <Box sx={{ py: 6, textAlign: 'center' }}>
+                <CircularProgress size={28} sx={{ color: '#FF7900' }} />
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                  Calculating live rider distances from pickup location...
+                </Typography>
+              </Box>
+            ) : filteredCandidates.length === 0 ? (
               <Alert severity="info">
-                No active delivery partners found. Approve or create a rider in Delivery Partners first.
+                {candidatePartners.length === 0
+                  ? 'No active delivery partners found. Approve or create a rider in Delivery Partners first.'
+                  : 'No riders match the current search or Online filter.'}
               </Alert>
             ) : (
-              <FormControl fullWidth size="small">
-                <InputLabel>Select Delivery Partner</InputLabel>
-                <Select
-                  value={selectedPartnerId}
-                  label="Select Delivery Partner"
-                  onChange={(e) => setSelectedPartnerId(e.target.value)}
-                >
-                  {availablePartners.map((p) => {
-                    const isVerified = p.kycStatus === 'verified';
-                    return (
-                      <MenuItem key={p.partnerId} value={p.partnerId} disabled={!isVerified}>
-                        {p.name} ({p.partnerId}) — {isVerified ? p.availabilityStatus.toUpperCase() : 'KYC PENDING'} • {p.city}
-                      </MenuItem>
-                    );
-                  })}
-                </Select>
-              </FormControl>
+              <TableContainer component={Paper} elevation={0} sx={{ border: '1px solid #e2e8f0', borderRadius: 2, maxHeight: 420 }}>
+                <Table size="small" stickyHeader>
+                  <TableHead sx={{ bgcolor: '#f8fafc' }}>
+                    <TableRow>
+                      <TableCell sx={{ fontWeight: 800 }}>Rider Details</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }}>Status</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }}>Rating &amp; Trips</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }}>Distance from Pickup</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }} align="right">Action</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {filteredCandidates.map((p) => {
+                      const isOnline = p.availabilityStatus === 'online';
+                      const isOnDelivery = p.availabilityStatus === 'on_delivery';
+                      const isVerified = p.kycStatus === 'verified';
+                      const isThisAssigning = assigningPartnerId === p.partnerId;
+
+                      return (
+                        <TableRow key={p.partnerId} hover>
+                          <TableCell>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#0f172a' }}>
+                              {p.name}{' '}
+                              <Chip
+                                label={p.partnerId}
+                                size="small"
+                                sx={{ ml: 0.5, height: 18, fontSize: '0.68rem', fontWeight: 800, bgcolor: '#FFF7ED', color: '#C2410C' }}
+                              />
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.25 }}>
+                              <PhoneIcon sx={{ fontSize: 12 }} /> {p.mobileNumber} • {(p.vehicleType || 'bike').toUpperCase()} {p.vehicleNumber ? `(${p.vehicleNumber})` : ''}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {p.city}{p.pincode ? ` - ${p.pincode}` : ''}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            <Stack spacing={0.5} alignItems="flex-start">
+                              <Chip
+                                size="small"
+                                label={
+                                  isOnline
+                                    ? 'ONLINE'
+                                    : isOnDelivery
+                                      ? `ON TRIP${p.activeAssignmentOrderNumber ? ` (#${p.activeAssignmentOrderNumber})` : ''}`
+                                      : 'OFFLINE'
+                                }
+                                sx={{
+                                  fontWeight: 800,
+                                  fontSize: '0.68rem',
+                                  height: 22,
+                                  bgcolor: isOnline ? '#DCFCE7' : isOnDelivery ? '#FEF3C7' : '#F1F5F9',
+                                  color: isOnline ? '#15803D' : isOnDelivery ? '#B45309' : '#475569',
+                                }}
+                              />
+                              {!isVerified && (
+                                <Chip
+                                  size="small"
+                                  label={`KYC: ${(p.kycStatus || 'unverified').toUpperCase()}`}
+                                  color="error"
+                                  variant="outlined"
+                                  sx={{ height: 18, fontSize: '0.64rem', fontWeight: 700 }}
+                                />
+                              )}
+                              {p.hasDeclinedOrder && (
+                                <Chip
+                                  size="small"
+                                  label="Declined earlier"
+                                  color="warning"
+                                  variant="outlined"
+                                  sx={{ height: 18, fontSize: '0.64rem', fontWeight: 700 }}
+                                />
+                              )}
+                            </Stack>
+                          </TableCell>
+                          <TableCell>
+                            <Stack direction="row" spacing={0.5} alignItems="center">
+                              <StarIcon sx={{ fontSize: 15, color: '#F59E0B' }} />
+                              <Typography variant="body2" sx={{ fontWeight: 800 }}>
+                                {Number(p.rating ?? 5).toFixed(1)}
+                              </Typography>
+                            </Stack>
+                            <Typography variant="caption" color="text.secondary">
+                              {p.totalDeliveries ?? 0} deliveries
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            <Chip
+                              size="small"
+                              label={p.distanceLabel}
+                              sx={{
+                                fontWeight: 800,
+                                fontSize: '0.74rem',
+                                bgcolor:
+                                  typeof p.distanceMeters === 'number'
+                                    ? p.distanceMeters <= 2000
+                                      ? '#ECFDF5'
+                                      : p.distanceMeters <= 7000
+                                        ? '#EFF6FF'
+                                        : '#FFF7ED'
+                                    : '#F1F5F9',
+                                color:
+                                  typeof p.distanceMeters === 'number'
+                                    ? p.distanceMeters <= 2000
+                                      ? '#047857'
+                                      : p.distanceMeters <= 7000
+                                        ? '#1D4ED8'
+                                        : '#C2410C'
+                                    : '#64748B',
+                              }}
+                            />
+                            {p.hasLiveGps && !p.isGpsFresh && (
+                              <Typography variant="caption" color="warning.main" sx={{ display: 'block', mt: 0.25, fontSize: '0.65rem' }}>
+                                Last GPS &gt; 1h ago
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell align="right">
+                            <Button
+                              size="small"
+                              variant="contained"
+                              disabled={!p.isEligibleToAssign || Boolean(assigningPartnerId)}
+                              onClick={() => handleAssignSpecificPartner(p.partnerId)}
+                              sx={{
+                                bgcolor: '#FF7900',
+                                fontWeight: 800,
+                                textTransform: 'none',
+                                minWidth: 88,
+                                '&:hover': { bgcolor: '#e66d00' },
+                              }}
+                            >
+                              {isThisAssigning ? (
+                                <CircularProgress size={16} color="inherit" />
+                              ) : p.hasActiveTrip ? (
+                                'Busy'
+                              ) : !isVerified ? (
+                                'No KYC'
+                              ) : (
+                                'Assign'
+                              )}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             )}
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button onClick={() => setOrderToAssignPartner(null)} disabled={isAssigningPartner}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            disabled={!selectedPartnerId || isAssigningPartner}
-            onClick={handleConfirmAssignPartner}
-            sx={{ bgcolor: '#FF7900', fontWeight: 800 }}
-          >
-            {isAssigningPartner ? 'Assigning...' : 'Assign Rider'}
+          <Button onClick={() => setOrderToAssignPartner(null)} disabled={Boolean(assigningPartnerId)}>
+            Close
           </Button>
         </DialogActions>
       </Dialog>
@@ -1167,6 +1559,12 @@ export default function OrdersPage() {
                 {internalAssignment.deliveryOtp && (
                   <Typography variant="body2" sx={{ mt: 1, fontWeight: 700, color: '#9A3412' }}>
                     Customer Delivery OTP: <strong>{internalAssignment.deliveryOtp}</strong>
+                  </Typography>
+                )}
+                {internalAssignment.pickupOtp && (
+                  <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 700, color: '#1E40AF' }}>
+                    Store Pickup Handover OTP: <strong>{internalAssignment.pickupOtp}</strong>{' '}
+                    ({internalAssignment.pickupOtpVerified ? 'Verified by Seller' : 'Pending Handover'})
                   </Typography>
                 )}
                 {internalAssignment.lastKnownLocation && (

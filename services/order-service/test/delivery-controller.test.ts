@@ -159,17 +159,7 @@ describe('Delivery Controller: Double-Claim Guard & Fast Undelivered Transition'
     mockWithdrawalSave.mockResolvedValue(undefined);
   });
 
-  it('rejects claimAvailableOrder with 409 ACTIVE_TRIP_IN_PROGRESS if partner already has an active delivery', async () => {
-    mockAssignmentFindOne.mockReturnValue(
-      makeQueryResult({ orderNumber: 'ORD-523548-7799', assignmentCode: 'DLV-ASG-1', status: 'picked_up' }),
-    );
-    mockOrderFindOne.mockResolvedValue({
-      _id: '507f1f77bcf86cd799439022',
-      orderNumber: 'ORD-875972-7042',
-      sellerAcceptanceStatus: 'accepted',
-      fulfilmentStatus: 'confirmed',
-    });
-
+  it('rejects claimAvailableOrder with 403 SELF_CLAIM_DISABLED since orders require admin or auto-assign', async () => {
     const req = {
       user: { userId: activePartner._id, role: 'delivery_partner', deliveryPartnerId: 'DLV00001' },
       params: { orderId: 'ORD-875972-7042' },
@@ -180,16 +170,54 @@ describe('Delivery Controller: Double-Claim Guard & Fast Undelivered Transition'
     await claimAvailableOrder(req, res, next);
 
     expect(next).not.toHaveBeenCalled();
-    expect(status).toHaveBeenCalledWith(409);
+    expect(status).toHaveBeenCalledWith(403);
     expect(json).toHaveBeenCalledWith(
       expect.objectContaining({
         success: false,
         error: expect.objectContaining({
-          code: 'ACTIVE_TRIP_IN_PROGRESS',
+          code: 'SELF_CLAIM_DISABLED',
         }),
       }),
     );
     expect(mockGeocodeStopLocation).not.toHaveBeenCalled();
+  });
+
+  it('blocks rider from marking picked_up until seller verifies the Pickup OTP', async () => {
+    const assignmentDoc = {
+      _id: '507f1f77bcf86cd799439031',
+      assignmentCode: 'DLV-ASG-OTP1',
+      orderId: '507f1f77bcf86cd799439032',
+      orderNumber: 'ORD-875972-OTP1',
+      partnerId: 'DLV00001',
+      status: 'arrived_pickup',
+      pickupOtp: '4829',
+      pickupOtpVerified: false,
+      pickupLocation: { name: 'Store', line1: 'Line 1', city: 'Bengaluru', pincode: '560040' },
+      dropLocation: { name: 'Customer', line1: 'Balpa', city: 'Balpa', pincode: '574232' },
+      trackingHistory: [] as unknown[],
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+    mockAssignmentFindOne.mockReturnValue(makeQueryResult(assignmentDoc));
+
+    const req = {
+      user: { userId: activePartner._id, role: 'delivery_partner', deliveryPartnerId: 'DLV00001' },
+      params: { id: '507f1f77bcf86cd799439031' },
+      body: { status: 'picked_up', lat: 12.9716, lng: 77.5946 },
+    } as unknown as Request;
+    const { res, status, json } = createMockRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await updateDeliveryProgress(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(status).toHaveBeenCalledWith(403);
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: false,
+        error: expect.objectContaining({ code: 'PICKUP_OTP_NOT_VERIFIED' }),
+      }),
+    );
+    expect(assignmentDoc.save).not.toHaveBeenCalled();
   });
 
   it('marks delivery failed without external geocoding and keeps availability on_delivery when another task remains', async () => {

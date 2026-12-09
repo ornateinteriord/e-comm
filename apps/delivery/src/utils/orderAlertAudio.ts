@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { DeliveryAssignment } from '@ornate/types';
 
 export const ORDER_BELL_DURATION_MS = 30_000;
+export const CANCEL_ALERT_DURATION_MS = 12_000;
 
 export type PermissionStatusValue = 'granted' | 'denied';
 
@@ -58,6 +59,23 @@ let activeWebAudioCtx: AudioContext | null = null;
 let activeHtmlAudio: HTMLAudioElement | null = null;
 let activeChimeInterval: number | null = null;
 let activeAutoStopTimer: number | null = null;
+let activeCancelHtmlAudio: HTMLAudioElement | null = null;
+let activeCancelAutoStopTimer: number | null = null;
+let activeCancelFallbackInterval: number | null = null;
+const selfRejectedAssignmentIds = new Set<string>();
+
+export function markSelfRejectedAssignment(assignmentId: string): void {
+  if (assignmentId) selfRejectedAssignmentIds.add(assignmentId);
+}
+
+export function consumeSelfRejectedAssignment(assignmentId: string): boolean {
+  if (!assignmentId) return false;
+  if (selfRejectedAssignmentIds.has(assignmentId)) {
+    selfRejectedAssignmentIds.delete(assignmentId);
+    return true;
+  }
+  return false;
+}
 
 function playBellDoubleChime(): void {
   try {
@@ -384,6 +402,100 @@ export function startOrderBellAlert(options: {
 
   activeAutoStopTimer = window.setTimeout(() => {
     stopOrderBellAlert();
+    options.onTimeout?.();
+  }, durationMs);
+}
+
+export function stopOrderCancelledAlert(): void {
+  if (activeCancelAutoStopTimer !== null) {
+    window.clearTimeout(activeCancelAutoStopTimer);
+    activeCancelAutoStopTimer = null;
+  }
+  if (activeCancelFallbackInterval !== null) {
+    window.clearInterval(activeCancelFallbackInterval);
+    activeCancelFallbackInterval = null;
+  }
+  if (activeCancelHtmlAudio) {
+    try {
+      activeCancelHtmlAudio.pause();
+      activeCancelHtmlAudio.currentTime = 0;
+    } catch {
+      // Ignore cleanup errors
+    }
+    activeCancelHtmlAudio = null;
+  }
+}
+
+function playCancelBeepFallback(): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = activeWebAudioCtx && activeWebAudioCtx.state !== 'closed' ? activeWebAudioCtx : new AudioCtx();
+    activeWebAudioCtx = ctx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => undefined);
+    }
+    const now = ctx.currentTime;
+    [520, 390].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.22);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.22);
+      gain.gain.exponentialRampToValueAtTime(0.22, now + idx * 0.22 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.22 + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.22);
+      osc.stop(now + idx * 0.22 + 0.22);
+    });
+  } catch {
+    // Web Audio unavailable
+  }
+}
+
+export function startOrderCancelledAlert(options: {
+  assignmentId: string;
+  orderNumber: string;
+  reason?: string;
+  durationMs?: number;
+  onTimeout?: () => void;
+}): void {
+  stopOrderBellAlert();
+  stopOrderCancelledAlert();
+
+  const durationMs = Math.min(15_000, Math.max(10_000, options.durationMs ?? CANCEL_ALERT_DURATION_MS));
+
+  try {
+    const audio = new Audio('/sounds/order_cancel_sound.wav');
+    audio.loop = true;
+    activeCancelHtmlAudio = audio;
+    audio.play().catch(() => {
+      playCancelBeepFallback();
+      activeCancelFallbackInterval = window.setInterval(playCancelBeepFallback, 1400);
+    });
+  } catch {
+    playCancelBeepFallback();
+    activeCancelFallbackInterval = window.setInterval(playCancelBeepFallback, 1400);
+  }
+
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate([350, 150, 350, 150, 350]);
+  }
+
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    try {
+      new Notification(`Order Cancelled (#${options.orderNumber})`, {
+        body: options.reason || 'This assigned delivery was cancelled. Do not proceed to pickup.',
+        icon: '/favicon.svg',
+      });
+    } catch {
+      // Ignore notification errors
+    }
+  }
+
+  activeCancelAutoStopTimer = window.setTimeout(() => {
+    stopOrderCancelledAlert();
     options.onTimeout?.();
   }, durationMs);
 }

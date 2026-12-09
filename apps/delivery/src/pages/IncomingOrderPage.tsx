@@ -35,6 +35,7 @@ import {
 import {
   ORDER_BELL_DURATION_MS,
   markNativeAssignmentHandled,
+  markSelfRejectedAssignment,
   playConfirmationChime,
   startOrderBellAlert,
   stopOrderBellAlert,
@@ -176,6 +177,7 @@ export default function IncomingOrderPage() {
   const rejectMutation = useMutation({
     mutationFn: async () => {
       if (!assignment) return;
+      markSelfRejectedAssignment(assignment.id);
       await markNativeAssignmentHandled(assignment.id);
       await api.post(`/delivery/assignments/${assignment.id}/reject`, {
         reason: 'Declined by delivery partner',

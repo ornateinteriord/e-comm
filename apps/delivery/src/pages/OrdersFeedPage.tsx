@@ -26,7 +26,7 @@ import {
   Refresh as RefreshIcon,
   Storefront as StoreIcon,
 } from '@mui/icons-material';
-import type { AvailableDeliveryOrder, DeliveryAssignment, DeliveryAssignmentStatus } from '@ornate/types';
+import type { DeliveryAssignment, DeliveryAssignmentStatus } from '@ornate/types';
 import api from '../api/client';
 import { useDeliveryAuthStore } from '../store/auth.store';
 import { DELIVERY_FEATURE_FLAGS } from '../config/featureFlags';
@@ -36,10 +36,13 @@ import DispatchRadarSearch from '../components/common/DispatchRadarSearch';
 import {
   formatDestinationZone,
   formatRupeesFromPaise,
-  formatStopAddress,
   isAssignmentDropUnlocked,
 } from '../utils/navigation';
-import { playConfirmationChime, stopOrderBellAlert } from '../utils/orderAlertAudio';
+import {
+  markSelfRejectedAssignment,
+  playConfirmationChime,
+  stopOrderBellAlert,
+} from '../utils/orderAlertAudio';
 
 const STATUS_DISPLAY: Record<DeliveryAssignmentStatus, string> = {
   assigned: 'New Assignment — Accept or Decline',
@@ -65,27 +68,12 @@ export default function OrdersFeedPage() {
 
   const [tab, setTab] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [claimingOrderId, setClaimingOrderId] = useState<string | null>(null);
 
   const isKycVerified = outletCtx?.isKycVerified ?? partner?.kycStatus === 'verified';
   const isGpsReady = outletCtx?.geo?.isGpsReady ?? false;
   const isDutyOnline =
     partner?.availabilityStatus === 'online' || partner?.availabilityStatus === 'on_delivery';
   const canClaimOrAccept = isKycVerified && isDutyOnline && isGpsReady;
-
-  const {
-    data: availableOrders = [],
-    isLoading: isLoadingAvailable,
-    refetch: refetchAvailable,
-  } = useQuery<AvailableDeliveryOrder[]>({
-    queryKey: ['delivery-available-orders'],
-    queryFn: async () => {
-      const resp = await api.get('/delivery/orders/available');
-      return resp.data?.data?.items || [];
-    },
-    refetchInterval: 15_000,
-    placeholderData: (prev) => prev,
-  });
 
   const {
     data: activeAssignments = [],
@@ -106,48 +94,15 @@ export default function OrdersFeedPage() {
       const resp = await api.get('/delivery/assignments?scope=history');
       return resp.data?.data?.items || [];
     },
-    enabled: tab === 2,
+    enabled: tab === 1,
     placeholderData: (prev) => prev,
   });
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['delivery-me'] });
-    queryClient.invalidateQueries({ queryKey: ['delivery-available-orders'] });
     queryClient.invalidateQueries({ queryKey: ['delivery-active-assignments'] });
     queryClient.invalidateQueries({ queryKey: ['delivery-history-assignments'] });
   };
-
-  const claimMutation = useMutation({
-    mutationFn: async (orderId: string) => {
-      setClaimingOrderId(orderId);
-      const resp = await api.post(`/delivery/orders/${orderId}/claim`);
-      return resp.data?.data as DeliveryAssignment;
-    },
-    onSuccess: (assignment) => {
-      setClaimingOrderId(null);
-      setActionError(null);
-      updatePartnerProfile({ availabilityStatus: 'on_delivery' });
-      playConfirmationChime();
-      invalidateAll();
-      navigate(`/deliveries/${assignment.id}`);
-    },
-    onError: (err: unknown) => {
-      setClaimingOrderId(null);
-      const axiosErr = err as {
-        code?: string;
-        response?: { data?: { error?: { message?: string } } };
-      };
-      const serverMsg = axiosErr.response?.data?.error?.message;
-      const msg =
-        serverMsg ||
-        (axiosErr.code === 'ECONNABORTED'
-          ? 'Network timed out while claiming order. Refreshing active tasks to verify...'
-          : 'Could not claim order.');
-      setActionError(msg);
-      invalidateAll();
-      refetchActive();
-    },
-  });
 
   const acceptMutation = useMutation({
     mutationFn: async (assignmentId: string) => {
@@ -171,6 +126,7 @@ export default function OrdersFeedPage() {
 
   const rejectMutation = useMutation({
     mutationFn: async (assignmentId: string) => {
+      markSelfRejectedAssignment(assignmentId);
       stopOrderBellAlert();
       await api.post(`/delivery/assignments/${assignmentId}/reject`, {
         reason: 'Declined by delivery partner',
@@ -184,7 +140,6 @@ export default function OrdersFeedPage() {
   });
 
   const refreshAll = () => {
-    refetchAvailable();
     refetchActive();
   };
 
@@ -218,7 +173,7 @@ export default function OrdersFeedPage() {
             )}
           </Stack>
           <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.77rem' }}>
-            Claim available deliveries or manage assigned pickups
+            Manage orders assigned to you by Admin or Auto-Assign
           </Typography>
         </Box>
         <IconButton
@@ -325,143 +280,13 @@ export default function OrdersFeedPage() {
           indicatorColor="primary"
           sx={{ minHeight: 42, '& .MuiTab-root': { minHeight: 42, py: 0.75, fontSize: '0.8rem', fontWeight: 700 } }}
         >
-          <Tab label={`Available (${availableOrders.length})`} className="tnum" />
           <Tab label={`My Tasks (${activeAssignments.length})`} className="tnum" />
           <Tab label="History" />
         </Tabs>
       </Paper>
 
-      {/* TAB 0: AVAILABLE POOL */}
+      {/* TAB 0: ACTIVE / ADMIN-ASSIGNED TASKS */}
       {tab === 0 && (
-        <Stack spacing={1.25}>
-          {isLoadingAvailable ? (
-            <Box sx={{ py: 8, textAlign: 'center' }}>
-              <CircularProgress />
-            </Box>
-          ) : availableOrders.length === 0 ? (
-            <Paper elevation={0} sx={{ p: 4, textAlign: 'center', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
-              <ShippingIcon sx={{ fontSize: 40, color: '#94A3B8', mb: 1 }} />
-              <Typography variant="subtitle1" sx={{ mb: 0.5 }}>
-                No unassigned orders ready right now
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Stay online — new seller-packed orders will appear here automatically.
-              </Typography>
-            </Paper>
-          ) : (
-            availableOrders.map((order) => (
-              <Paper
-                key={order.id}
-                elevation={0}
-                sx={{ p: 1.65, border: '1px solid #E2E8F0', borderRadius: 2.5 }}
-              >
-                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.15 }}>
-                  <Stack direction="row" spacing={0.85} alignItems="center">
-                    <Typography className="tnum" sx={{ fontWeight: 800, fontSize: '0.96rem', color: '#0F172A' }}>
-                      #{order.orderNumber}
-                    </Typography>
-                    <Chip
-                      size="small"
-                      label={order.isCod ? `COD ${formatRupeesFromPaise(order.codAmountPaise)}` : 'PREPAID'}
-                      className="tnum"
-                      sx={{
-                        height: 22,
-                        fontWeight: 800,
-                        fontSize: '0.67rem',
-                        bgcolor: order.isCod ? '#FEF3C7' : '#ECFDF5',
-                        color: order.isCod ? '#B45309' : '#047857',
-                      }}
-                    />
-                  </Stack>
-                  {DELIVERY_FEATURE_FLAGS.earnings && (
-                    <Chip
-                      size="small"
-                      label={`Earn ${formatRupeesFromPaise(order.estimatedPayoutPaise)}`}
-                      className="tnum"
-                      sx={{
-                        height: 24,
-                        fontWeight: 800,
-                        fontSize: '0.74rem',
-                        bgcolor: '#FFF7ED',
-                        color: '#C2410C',
-                        border: '1px solid #FED7AA',
-                      }}
-                    />
-                  )}
-                </Stack>
-
-                <Stack spacing={1} sx={{ mb: 1.35 }}>
-                  <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
-                    <StoreIcon sx={{ fontSize: 17, color: '#EA580C', mt: 0.2, flexShrink: 0 }} />
-                    <Box sx={{ minWidth: 0 }}>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, fontSize: '0.68rem', display: 'block' }}>
-                        PICKUP • {order.estimatedDistanceKm ? `${order.estimatedDistanceKm} km away` : 'Seller Hub'}
-                      </Typography>
-                      <Typography sx={{ fontWeight: 800, fontSize: '0.96rem', color: '#0F172A', lineHeight: 1.22, my: 0.15 }}>
-                        {order.pickupLocation.name}
-                      </Typography>
-                      <Typography sx={{ fontSize: '0.78rem', lineHeight: 1.35, color: '#475569' }}>
-                        {formatStopAddress(order.pickupLocation)}
-                      </Typography>
-                    </Box>
-                  </Box>
-
-                  <Box
-                    sx={{
-                      px: 1.15,
-                      py: 0.9,
-                      borderRadius: 2,
-                      bgcolor: '#F8FAFC',
-                      border: '1px solid #E2E8F0',
-                      display: 'flex',
-                      gap: 1,
-                      alignItems: 'flex-start',
-                    }}
-                  >
-                    <LockIcon sx={{ fontSize: 15, color: '#64748B', mt: 0.2, flexShrink: 0 }} />
-                    <Box>
-                      <Typography variant="caption" sx={{ fontWeight: 700, fontSize: '0.67rem', color: '#64748B', textTransform: 'uppercase', display: 'block' }}>
-                        Destination • {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}
-                      </Typography>
-                      <Typography sx={{ fontWeight: 800, fontSize: '0.84rem', color: '#0F172A', lineHeight: 1.25 }}>
-                        {formatDestinationZone(order.dropLocation, order.dropAreaLabel)}
-                      </Typography>
-                      <Typography variant="caption" sx={{ fontSize: '0.72rem', color: '#64748B' }}>
-                        Customer address unlocks after pickup confirmation
-                      </Typography>
-                    </Box>
-                  </Box>
-                </Stack>
-
-                <Button
-                  fullWidth
-                  variant="contained"
-                  disabled={!canClaimOrAccept || hasActiveTrip || claimMutation.isPending}
-                  onClick={() => claimMutation.mutate(order.id)}
-                  startIcon={
-                    claimingOrderId === order.id ? (
-                      <CircularProgress size={16} color="inherit" />
-                    ) : (
-                      <BikeIcon />
-                    )
-                  }
-                >
-                  {hasActiveTrip
-                    ? 'Complete Active Trip First'
-                    : !canClaimOrAccept
-                      ? 'Go Online & Enable GPS to Claim'
-                      : claimingOrderId === order.id
-                        ? 'Claiming Order...'
-                        : 'Claim & Start Delivery'}
-                </Button>
-              </Paper>
-            ))
-          )}
-        </Stack>
-      )}
-
-      {/* TAB 1: ACTIVE / ADMIN-ASSIGNED TASKS */}
-      {tab === 1 && (
         <Stack spacing={1.25}>
           {activeAssignments.length === 0 ? (
             <Paper elevation={0} sx={{ border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
@@ -590,8 +415,8 @@ export default function OrdersFeedPage() {
         </Stack>
       )}
 
-      {/* TAB 2: HISTORY */}
-      {tab === 2 && (
+      {/* TAB 1: HISTORY */}
+      {tab === 1 && (
         <Stack spacing={1.25}>
           {isLoadingHistory ? (
             <Box sx={{ py: 8, textAlign: 'center' }}>

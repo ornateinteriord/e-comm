@@ -7,9 +7,9 @@
  */
 export const DELIVERY_FEATURE_FLAGS = {
   /** Earnings & COD Ledger page, navigation tab, and payout chips */
-  earnings: false,
+  earnings: true,
   /** Rider Help & Support pages, navigation links, profile card, and dispatch help shortcut */
-  support: false,
+  support: true,
   /** Proof of Delivery (POD) capture fields: Parcel Photo Proof & SignaturePad */
-  pod: false,
+  pod: true,
 } as const;

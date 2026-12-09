@@ -17,6 +17,10 @@ import {
   adminListWithdrawalRequests,
   adminProcessWithdrawalRequest,
   adminAssignDeliveryPartner,
+  adminGetDeliveryCandidates,
+  adminAutoAssignOrders,
+  adminGetDeliverySettings,
+  adminUpdateDeliverySettings,
   adminTrackOrderDelivery,
   adminCancelOrderDelivery,
   adminListDeliveryAssignments,
@@ -52,9 +56,13 @@ router.get('/orders/:id/delivery', requireAuth, getCustomerOrderDelivery);
 // Admin dispatch & live delivery monitoring
 const adminOrderRoles = requireRole('order_manager', 'admin', 'super_admin');
 const adminWithdrawalRoles = requireRole('finance_manager', 'order_manager', 'admin', 'super_admin');
+router.post('/admin/orders/delivery/auto-assign', requireAuth, adminOrderRoles, adminAutoAssignOrders);
+router.get('/admin/orders/:id/delivery/candidates', requireAuth, adminOrderRoles, adminGetDeliveryCandidates);
 router.post('/admin/orders/:id/delivery/assign', requireAuth, adminOrderRoles, adminAssignDeliveryPartner);
 router.get('/admin/orders/:id/delivery/track', requireAuth, adminOrderRoles, adminTrackOrderDelivery);
 router.post('/admin/orders/:id/delivery/cancel', requireAuth, adminOrderRoles, adminCancelOrderDelivery);
+router.get('/admin/delivery/settings', requireAuth, adminOrderRoles, adminGetDeliverySettings);
+router.patch('/admin/delivery/settings', requireAuth, adminOrderRoles, adminUpdateDeliverySettings);
 router.get('/admin/delivery/assignments', requireAuth, adminOrderRoles, adminListDeliveryAssignments);
 router.get('/admin/delivery/withdrawals', requireAuth, adminWithdrawalRoles, adminListWithdrawalRequests);
 router.patch('/admin/delivery/withdrawals/:id', requireAuth, adminWithdrawalRoles, adminProcessWithdrawalRequest);

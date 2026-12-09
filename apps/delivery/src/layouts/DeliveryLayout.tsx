@@ -62,13 +62,16 @@ import AppUpdateDialog from '../components/updates/AppUpdateDialog';
 import {
   checkAllNativePermissions,
   consumePendingNativeLaunchRoute,
+  consumeSelfRejectedAssignment,
   isAllNativePermissionsGranted,
   openDeviceLocationSettings,
   requestOrderAlertPermission,
   resolveNextPendingAlert,
   startNativeOrderMonitor,
+  startOrderCancelledAlert,
   stopNativeOrderMonitor,
   stopOrderBellAlert,
+  stopOrderCancelledAlert,
   subscribeNativeLaunchRoute,
   type NativePermissionsReport,
 } from '../utils/orderAlertAudio';
@@ -101,6 +104,13 @@ export default function DeliveryLayout() {
   const [permissionsReport, setPermissionsReport] = useState<NativePermissionsReport | null>(null);
   const [permissionsChecked, setPermissionsChecked] = useState(!Capacitor.isNativePlatform());
   const promptedAssignmentIdsRef = useRef<Set<string>>(new Set());
+  const knownActiveAssignmentsRef = useRef<Map<string, { orderNumber: string; status: string }>>(new Map());
+  const hasSeededActiveRef = useRef(false);
+  const [cancelledOrderAlert, setCancelledOrderAlert] = useState<{
+    id: string;
+    orderNumber: string;
+    reason?: string;
+  } | null>(null);
 
   const isIncomingOrderRoute = location.pathname.startsWith('/incoming-order/');
   const isNative = Capacitor.isNativePlatform();
@@ -274,6 +284,67 @@ export default function DeliveryLayout() {
     navigate(`/incoming-order/${nextPending.id}`);
   }, [activeAssignments, isAuthenticated, partner?.status, needsMandatoryPermissions, isIncomingOrderRoute, navigate]);
 
+  // Detect mid-trip or pending order cancellations and trigger 12s repeated order_cancel_sound.wav
+  useEffect(() => {
+    if (!isAuthenticated || partner?.status !== 'active') return;
+
+    const currentIds = new Set(activeAssignments.map((a) => a.id));
+    if (!hasSeededActiveRef.current) {
+      hasSeededActiveRef.current = true;
+      const seed = new Map<string, { orderNumber: string; status: string }>();
+      for (const a of activeAssignments) {
+        seed.set(a.id, { orderNumber: a.orderNumber, status: a.status });
+      }
+      knownActiveAssignmentsRef.current = seed;
+      return;
+    }
+
+    const vanished: Array<{ id: string; orderNumber: string }> = [];
+    for (const [id, meta] of knownActiveAssignmentsRef.current.entries()) {
+      if (!currentIds.has(id) && !consumeSelfRejectedAssignment(id)) {
+        vanished.push({ id, orderNumber: meta.orderNumber });
+      }
+    }
+
+    const nextMap = new Map<string, { orderNumber: string; status: string }>();
+    for (const a of activeAssignments) {
+      nextMap.set(a.id, { orderNumber: a.orderNumber, status: a.status });
+    }
+    knownActiveAssignmentsRef.current = nextMap;
+
+    if (vanished.length === 0) return;
+
+    let cancelled = false;
+    api
+      .get('/delivery/assignments?scope=history')
+      .then((resp) => {
+        if (cancelled) return;
+        const historyItems = (resp.data?.data?.items || []) as DeliveryAssignment[];
+        const cancelledMatch = historyItems.find(
+          (item) => item.status === 'cancelled' && vanished.some((v) => v.id === item.id),
+        );
+        if (cancelledMatch) {
+          setCancelledOrderAlert({
+            id: cancelledMatch.id,
+            orderNumber: cancelledMatch.orderNumber,
+            reason: cancelledMatch.failureReason,
+          });
+          startOrderCancelledAlert({
+            assignmentId: cancelledMatch.id,
+            orderNumber: cancelledMatch.orderNumber,
+            reason: cancelledMatch.failureReason,
+          });
+          queryClient.invalidateQueries({ queryKey: ['delivery-me'] });
+          queryClient.invalidateQueries({ queryKey: ['delivery-history-assignments'] });
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAssignments, isAuthenticated, partner?.status, queryClient]);
+
   const invalidatePartnerState = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['delivery-me'] }),
@@ -364,6 +435,7 @@ export default function DeliveryLayout() {
 
   const handleLogout = () => {
     stopOrderBellAlert();
+    stopOrderCancelledAlert();
     stopNativeOrderMonitor().catch(() => undefined);
     clearAuth();
     navigate('/login');
@@ -986,6 +1058,46 @@ export default function DeliveryLayout() {
         onManualDownload={() => void updater.openManualDownload()}
         onClose={updater.closeUpdateDialog}
       />
+
+      {/* Order Cancelled Alert Dialog (plays order_cancel_sound.wav for 12s) */}
+      <Dialog
+        open={Boolean(cancelledOrderAlert)}
+        onClose={() => {
+          stopOrderCancelledAlert();
+          setCancelledOrderAlert(null);
+        }}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 900, color: '#B91C1C', bgcolor: '#FEF2F2' }}>
+          Order #{cancelledOrderAlert?.orderNumber} Cancelled
+        </DialogTitle>
+        <DialogContent dividers>
+          <Alert severity="error" sx={{ mb: 1.5, borderRadius: 2 }}>
+            This delivery assignment has been cancelled. Do not proceed to pickup or customer drop.
+          </Alert>
+          {cancelledOrderAlert?.reason && (
+            <Typography variant="body2" color="text.secondary">
+              <strong>Reason:</strong> {cancelledOrderAlert.reason}
+            </Typography>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button
+            fullWidth
+            variant="contained"
+            color="error"
+            onClick={() => {
+              stopOrderCancelledAlert();
+              setCancelledOrderAlert(null);
+              navigate('/');
+            }}
+            sx={{ fontWeight: 800 }}
+          >
+            Acknowledge &amp; Stop Alert
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* APK Download Link Not Configured Info Dialog */}
       <Dialog open={apkInfoDialogOpen} onClose={() => setApkInfoDialogOpen(false)} maxWidth="xs" fullWidth>

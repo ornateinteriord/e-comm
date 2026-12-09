@@ -37,6 +37,10 @@ export interface IDeliveryAssignment extends Document {
   }>;
   deliveryOtp: string;
   otpVerified: boolean;
+  pickupOtp: string;
+  pickupOtpVerified: boolean;
+  pickupOtpVerifiedAt?: Date;
+  pickupOtpVerifiedBy?: string;
   isCod: boolean;
   codAmountPaise: number;
   codCollectedPaise: number;
@@ -127,6 +131,10 @@ const deliveryAssignmentSchema = new Schema<IDeliveryAssignment>(
     ],
     deliveryOtp: { type: String, required: true },
     otpVerified: { type: Boolean, default: false },
+    pickupOtp: { type: String, required: true, default: '0000' },
+    pickupOtpVerified: { type: Boolean, default: false },
+    pickupOtpVerifiedAt: { type: Date },
+    pickupOtpVerifiedBy: { type: String },
     isCod: { type: Boolean, default: false },
     codAmountPaise: { type: Number, default: 0 },
     codCollectedPaise: { type: Number, default: 0 },
@@ -223,6 +231,17 @@ export function sanitizeAssignmentForPartner(assignment: AssignmentLike) {
   const obj = raw;
   obj.otpRequired = Boolean(obj.deliveryOtp);
   delete obj.deliveryOtp;
+
+  // Rider should only see the pickup handover OTP while awaiting pickup verification
+  const canViewPickupOtp =
+    !obj.pickupOtpVerified &&
+    (assignment.status === 'assigned' ||
+      assignment.status === 'accepted' ||
+      assignment.status === 'arrived_pickup');
+  obj.pickupOtpVerified = Boolean(obj.pickupOtpVerified);
+  if (!canViewPickupOtp) {
+    delete obj.pickupOtp;
+  }
 
   const unlocked = isDropLocationUnlocked(assignment.status, assignment.pickedUpAt as Date | undefined);
   obj.isDropLocked = !unlocked;
