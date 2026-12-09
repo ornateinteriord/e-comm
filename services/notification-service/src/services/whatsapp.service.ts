@@ -455,7 +455,7 @@ export class WhatsAppService {
 
     return this.sendTemplateWithFallback({
       to: data.to,
-      templateName: 'eshopy_order_confirmed',
+      templateName: 'eshopy_product_order_confirmed',
       headerComponents,
       bodyParams: [safeName, orderNum, String(data.itemCount ?? 1), totalRupees],
       buttonComponents: this.buildOrderUrlButtonComponent(orderNum),
@@ -501,7 +501,7 @@ export class WhatsAppService {
 
     return this.sendTemplateWithFallback({
       to: data.to,
-      templateName: 'eshopy_order_dispatched',
+      templateName: 'eshopy_product_order_dispatched',
       bodyParams: [
         safeName,
         data.orderNumber,
@@ -540,7 +540,7 @@ export class WhatsAppService {
 
     return this.sendTemplateWithFallback({
       to: data.to,
-      templateName: 'eshopy_order_delivered',
+      templateName: 'eshopy_delivery_success',
       bodyParams: [safeName, data.orderNumber],
       buttonComponents: this.buildOrderUrlButtonComponent(data.orderNumber),
       fallbackText: message,
@@ -580,7 +580,7 @@ export class WhatsAppService {
 
     return this.sendTemplateWithFallback({
       to: data.to,
-      templateName: 'eshopy_order_cancelled',
+      templateName: 'eshopy_product_order_cancelled',
       bodyParams: [
         safeName,
         data.orderNumber,
