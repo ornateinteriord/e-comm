@@ -91,24 +91,22 @@ export async function notifyNativeOtaBundleReady(): Promise<void> {
   }
 }
 
-function resolveBackendDownloadUrl(release?: DeliveryAppReleaseInfo | null): string {
-  if (release?.apkUrl) {
-    return release.apkUrl;
-  }
-  if (release?.playStoreUrl) {
-    return release.playStoreUrl;
-  }
-  return '';
+export const DEFAULT_R2_APK_URL =
+  'https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev/E-Shopy-Rider.apk';
+
+function isLegacyGitHubApkUrl(url?: string): boolean {
+  return Boolean(url && /github\.com\/[^/]+\/[^/]+\/releases\/download\//i.test(url));
 }
 
-function deriveGitHubReleasePageUrl(apkUrl: string): string {
-  const match = apkUrl.match(
-    /^(https:\/\/github\.com\/[^/]+\/[^/]+)\/releases\/download\/([^/]+)\//i,
-  );
-  if (match) {
-    return `${match[1]}/releases/tag/${match[2]}`;
+function resolveBackendDownloadUrl(release?: DeliveryAppReleaseInfo | null): string {
+  const apkUrl = release?.apkUrl?.trim();
+  if (apkUrl && !isLegacyGitHubApkUrl(apkUrl)) {
+    return apkUrl;
   }
-  return apkUrl;
+  if (release?.playStoreUrl?.trim()) {
+    return release.playStoreUrl.trim();
+  }
+  return DEFAULT_R2_APK_URL;
 }
 
 export interface UseAppReleaseUpdaterOptions {
@@ -158,12 +156,10 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
   }, [isNative]);
 
   const resolvedDownloadUrl = resolveBackendDownloadUrl(releaseInfo);
-  const githubManualUrl = resolvedDownloadUrl
-    ? deriveGitHubReleasePageUrl(resolvedDownloadUrl)
-    : '';
+  const manualDownloadUrl = resolvedDownloadUrl || DEFAULT_R2_APK_URL;
   const hasNativeUpdate = Boolean(
     isNative &&
-      releaseInfo?.isConfigured &&
+      releaseInfo &&
       releaseInfo.versionCode > installedBuild &&
       resolvedDownloadUrl,
   );
@@ -226,7 +222,7 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
       }
       return Boolean(res.started);
     } catch {
-      setInstallerNotice('Could not launch Android package installer. Try Manual Download via GitHub.');
+      setInstallerNotice('Could not launch Android package installer. Try Direct Browser Download.');
       return false;
     }
   }, [isNative, setInstallerNotice, syncNativeStatuses]);
@@ -363,7 +359,7 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
   }, [isNative, stagedBuildNum]);
 
   const openManualDownload = useCallback(async () => {
-    const url = githubManualUrl || resolvedDownloadUrl;
+    const url = manualDownloadUrl || resolvedDownloadUrl || DEFAULT_R2_APK_URL;
     if (!url) return false;
     if (isNative) {
       await Browser.open({ url });
@@ -371,10 +367,13 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
     }
     window.open(url, '_blank', 'noopener,noreferrer');
     return true;
-  }, [githubManualUrl, resolvedDownloadUrl, isNative]);
+  }, [manualDownloadUrl, resolvedDownloadUrl, isNative]);
 
   const startInAppDownload = useCallback(async () => {
-    if (!resolvedDownloadUrl || !releaseInfo) return false;
+    const targetUrl = resolvedDownloadUrl || DEFAULT_R2_APK_URL;
+    if (!releaseInfo) {
+      return openManualDownload();
+    }
     if (!isNative) {
       return openManualDownload();
     }
@@ -387,7 +386,7 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
     autoInstallArmed = true;
     try {
       const next = await AppUpdateNative.startDownload({
-        apkUrl: releaseInfo.apkUrl || resolvedDownloadUrl,
+        apkUrl: targetUrl,
         versionCode: releaseInfo.versionCode,
         versionName: releaseInfo.versionName,
       });
@@ -451,7 +450,7 @@ export function useAppReleaseUpdater(options: UseAppReleaseUpdaterOptions = {}) 
     releaseInfo,
     isLoading,
     resolvedDownloadUrl,
-    githubManualUrl,
+    githubManualUrl: manualDownloadUrl,
     hasNativeUpdate,
     isForceUpdate,
     downloadState: effectiveDownloadState,

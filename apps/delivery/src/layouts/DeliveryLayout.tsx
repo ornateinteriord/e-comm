@@ -456,7 +456,7 @@ export default function DeliveryLayout() {
   };
 
   const handleDownloadApkClick = async () => {
-    if (updater.releaseInfo?.isConfigured) {
+    if (updater.resolvedDownloadUrl) {
       await updater.openDownload();
     } else {
       setApkInfoDialogOpen(true);

@@ -45,6 +45,8 @@ const DELIVERY_PORTAL_URL = (
   import.meta.env.VITE_DELIVERY_PORTAL_URL || 'https://delivery.eshopy.biz'
 ).replace(/\/+$/, '');
 
+const DEFAULT_R2_APK_URL = 'https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev/E-Shopy-Rider.apk';
+
 // Dedicated axios client so rider onboarding requests never alter storefront customer auth
 const deliveryApi = axios.create({
   baseURL: API_BASE,
@@ -66,13 +68,14 @@ const VEHICLE_OPTIONS: Array<{ value: DeliveryVehicleType; label: string }> = [
 type KycDocKey = 'drivingLicenseUrl' | 'vehicleRcUrl' | 'idProofUrl' | 'profilePhotoUrl';
 
 function resolveApkDownloadHref(release?: DeliveryAppReleaseInfo | null): string {
-  if (release?.apkUrl) {
-    return release.apkUrl;
+  const apkUrl = release?.apkUrl?.trim();
+  if (apkUrl && !/github\.com\/[^/]+\/[^/]+\/releases\/download\//i.test(apkUrl)) {
+    return apkUrl;
   }
-  if (release?.playStoreUrl) {
-    return release.playStoreUrl;
+  if (release?.playStoreUrl?.trim()) {
+    return release.playStoreUrl.trim();
   }
-  return '';
+  return DEFAULT_R2_APK_URL;
 }
 
 function getErrorMessage(err: unknown, fallback: string): string {
@@ -126,13 +129,7 @@ export default function DeliveryPartnerPage() {
 
   const handleDownloadApk = () => {
     setApkNotice(null);
-    if (!releaseInfo?.isConfigured || !downloadHref) {
-      setApkNotice(
-        'The Rider APK link has not been published yet. You can still open delivery.eshopy.biz or check back shortly.',
-      );
-      return;
-    }
-    window.open(downloadHref, '_blank', 'noopener,noreferrer');
+    window.open(downloadHref || DEFAULT_R2_APK_URL, '_blank', 'noopener,noreferrer');
   };
 
   const handleCaptureGps = () => {
@@ -912,9 +909,7 @@ export default function DeliveryPartnerPage() {
                   >
                     {isLoadingRelease
                       ? 'Checking...'
-                      : releaseInfo?.isConfigured
-                        ? 'Ready for download'
-                        : 'Pending release URL'}
+                      : 'Ready for download (Cloudflare R2)'}
                   </Typography>
                 </Stack>
               </Box>

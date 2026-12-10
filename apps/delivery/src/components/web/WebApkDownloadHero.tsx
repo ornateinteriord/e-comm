@@ -23,7 +23,7 @@ export default function WebApkDownloadHero() {
   const [infoOpen, setInfoOpen] = useState(false);
 
   const handleDownload = async () => {
-    if (updater.releaseInfo?.isConfigured) {
+    if (updater.resolvedDownloadUrl) {
       await updater.openDownload();
     } else {
       setInfoOpen(true);

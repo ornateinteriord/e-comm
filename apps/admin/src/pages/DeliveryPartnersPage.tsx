@@ -1254,8 +1254,8 @@ export default function DeliveryPartnersPage() {
               <TextField
                 fullWidth
                 size="small"
-                label="Direct APK Download URL (GitHub Release / Cloudflare R2)"
-                placeholder="https://github.com/.../releases/download/v1.0.0/eshopy-rider.apk"
+                label="Direct APK Download URL (Cloudflare R2)"
+                placeholder="https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev/E-Shopy-Rider.apk"
                 value={releaseForm.apkUrl}
                 onChange={(e) => setReleaseForm((f) => ({ ...f, apkUrl: e.target.value }))}
               />

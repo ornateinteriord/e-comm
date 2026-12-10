@@ -221,7 +221,7 @@ export default function AppUpdateDialog({
         {/* Download Error */}
         {isError && (
           <Alert severity="error" sx={{ mb: 1.5, borderRadius: 2 }}>
-            {downloadState.error || 'In-app download failed. You can retry or download manually via GitHub.'}
+            {downloadState.error || 'In-app download failed. You can retry or download directly in your browser.'}
           </Alert>
         )}
       </DialogContent>
@@ -279,7 +279,7 @@ export default function AppUpdateDialog({
             onClick={onManualDownload}
             sx={{ fontSize: '0.78rem', textTransform: 'none', color: '#475569' }}
           >
-            Manual Download via GitHub
+            Manual Browser Download
           </Button>
           {!isForceUpdate && !isDownloading && (
             <Button

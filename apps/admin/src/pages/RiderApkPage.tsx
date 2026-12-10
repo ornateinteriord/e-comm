@@ -589,8 +589,8 @@ export default function RiderApkPage() {
                 required
                 type="url"
                 size="small"
-                label="Rider APK Download Link"
-                placeholder="https://github.com/ornateinteriord/e-comm/releases/download/1.0.4/EShopyRider-1.0.4.apk"
+                label="Rider APK Download Link (Cloudflare R2)"
+                placeholder="https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev/E-Shopy-Rider.apk"
                 value={apkUrl}
                 onChange={(e) => setApkUrl(e.target.value)}
                 disabled={isUpdating}

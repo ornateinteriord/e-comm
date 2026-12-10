@@ -46,8 +46,22 @@ export interface IAppReleaseHistory extends Document {
   updatedAt: Date;
 }
 
-export const DEFAULT_DELIVERY_APK_URL =
-  'https://github.com/ornateinteriord/e-comm/releases/download/1.0.5/EShopyRider-1.0.5.apk';
+export const DEFAULT_DELIVERY_APK_URL = (
+  process.env.DELIVERY_APK_URL ||
+  'https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev/E-Shopy-Rider.apk'
+).trim();
+
+function isLegacyGitHubApkUrl(url?: string): boolean {
+  return Boolean(url && /github\.com\/[^/]+\/[^/]+\/releases\/download\//i.test(url));
+}
+
+export function resolvePreferredApkUrl(rawUrl?: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || isLegacyGitHubApkUrl(trimmed)) {
+    return DEFAULT_DELIVERY_APK_URL;
+  }
+  return trimmed;
+}
 
 export const DEFAULT_DELIVERY_RELEASE_NOTES = [
   '### What’s New & Fixed',
@@ -171,7 +185,7 @@ async function fetchGitHubReleasesHistory(): Promise<ParsedGitHubReleaseEntry[] 
             githubTag: rel.tag_name,
             versionName: parsed.versionName,
             versionCode: parsed.versionCode,
-            apkUrl: apkAsset.browser_download_url,
+            apkUrl: DEFAULT_DELIVERY_APK_URL,
             webVersion: '',
             webBuild: 0,
             webBundleUrl: '',
@@ -374,10 +388,13 @@ export async function syncGitHubReleasesToHistory(force = false): Promise<LeanAp
   }
 
   const updates: Record<string, unknown> = {};
+  if (doc && isLegacyGitHubApkUrl(doc.apkUrl)) {
+    updates.apkUrl = DEFAULT_DELIVERY_APK_URL;
+  }
   if (bestNewApk) {
     updates.versionName = bestNewApk.versionName;
     updates.versionCode = bestNewApk.versionCode;
-    updates.apkUrl = bestNewApk.apkUrl;
+    updates.apkUrl = resolvePreferredApkUrl(doc?.apkUrl);
     updates.highestSyncedApkCode = bestNewApk.versionCode;
     updates.activeReleaseKey = bestNewApk.releaseKey;
     if (bestNewApk.releaseNotes) {
@@ -425,10 +442,10 @@ export async function syncGitHubReleasesToHistory(force = false): Promise<LeanAp
 }
 
 export function serializeReleaseInfo(doc: LeanAppRelease | null): DeliveryAppReleaseInfo {
-  const versionName = doc?.versionName || '1.0.4';
-  const versionCode = Number(doc?.versionCode ?? 104);
+  const versionName = doc?.versionName || '1.0.9';
+  const versionCode = Number(doc?.versionCode ?? 109);
   const minSupportedVersionCode = Number(doc?.minSupportedVersionCode ?? 100);
-  const apkUrl = (doc?.apkUrl || DEFAULT_DELIVERY_APK_URL).trim();
+  const apkUrl = resolvePreferredApkUrl(doc?.apkUrl);
   const playStoreUrl = (doc?.playStoreUrl || '').trim();
   const releaseNotes = doc?.releaseNotes || DEFAULT_DELIVERY_RELEASE_NOTES;
   const forceUpdate = Boolean(doc?.forceUpdate);
@@ -499,7 +516,7 @@ export async function getDeliveryAppReleaseHistory(
       versionName: row.versionName,
       versionCode: Number(row.versionCode),
       minSupportedVersionCode: Number(row.minSupportedVersionCode ?? 100),
-      apkUrl: row.apkUrl || '',
+      apkUrl: row.kind === 'ota' ? (row.apkUrl || '') : resolvePreferredApkUrl(row.apkUrl),
       playStoreUrl: row.playStoreUrl || undefined,
       webVersion: row.webVersion || undefined,
       webBuild: row.webBuild ? Number(row.webBuild) : undefined,
@@ -577,7 +594,7 @@ export async function rollbackDeliveryAppRelease(params: {
       versionName: target.versionName,
       versionCode: target.versionCode,
       minSupportedVersionCode: target.minSupportedVersionCode ?? 100,
-      apkUrl: currentDoc?.apkUrl || DEFAULT_DELIVERY_APK_URL,
+      apkUrl: resolvePreferredApkUrl(currentDoc?.apkUrl),
       webVersion: labelVersion,
       webBuild: nextWebBuild,
       webBundleUrl: target.webBundleUrl,
@@ -595,7 +612,7 @@ export async function rollbackDeliveryAppRelease(params: {
     setFields.versionName = target.versionName;
     setFields.versionCode = target.versionCode;
     setFields.minSupportedVersionCode = target.minSupportedVersionCode ?? 100;
-    setFields.apkUrl = target.apkUrl || currentDoc?.apkUrl || DEFAULT_DELIVERY_APK_URL;
+    setFields.apkUrl = resolvePreferredApkUrl(target.apkUrl || currentDoc?.apkUrl);
     setFields.playStoreUrl = target.playStoreUrl || '';
     setFields.releaseNotes = target.releaseNotes || '';
     setFields.forceUpdate = Boolean(target.forceUpdate);

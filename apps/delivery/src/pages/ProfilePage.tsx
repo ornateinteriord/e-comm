@@ -849,7 +849,7 @@ export default function ProfilePage() {
             <Button
               size="small"
               variant="contained"
-              disabled={!updater.releaseInfo?.isConfigured}
+              disabled={!updater.resolvedDownloadUrl}
               startIcon={<DownloadIcon />}
               onClick={() => updater.openDownload()}
             >
