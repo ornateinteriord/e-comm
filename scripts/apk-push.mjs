@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * Build E-Shopy Rider web bundle, sync Capacitor Android, assemble & sign the
- * release APK, and upload it to Cloudflare R2 (`android-releases/app-latest.apk`).
+ * release APK, and upload it to Cloudflare R2 (`android-releases/E-Shopy-Rider.apk`).
  *
  * Usage:
  *   npm run apk-push
  *   npm run apk-push -- --dry-run
  *   npm run apk-push -- --skip-build
  *   npm run apk-push -- --local
- *   npm run apk-push -- --target android-releases/app-latest.apk
+ *   npm run apk-push -- --target android-releases/E-Shopy-Rider.apk
  */
 
 import { spawnSync } from 'node:child_process';
@@ -23,7 +23,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const DELIVERY_DIR = path.join(REPO_ROOT, 'apps', 'delivery');
 const ANDROID_DIR = path.join(DELIVERY_DIR, 'android');
 const RELEASE_DIR = path.join(ANDROID_DIR, 'app', 'build', 'outputs', 'apk', 'release');
-const DEFAULT_R2_TARGET = 'android-releases/app-latest.apk';
+const DEFAULT_R2_TARGET = 'android-releases/E-Shopy-Rider.apk';
 const APK_MIME_TYPE = 'application/vnd.android.package-archive';
 
 /**
