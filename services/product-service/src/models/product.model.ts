@@ -84,6 +84,16 @@ export interface IProduct extends Document {
   updatedAt: Date;
 }
 
+const dealSchema = new Schema(
+  {
+    isActive: { type: Boolean, default: false },
+    startDate: { type: Date },
+    endDate: { type: Date },
+    maxQtyPerOrder: { type: Number, default: null },
+  },
+  { _id: false },
+);
+
 const productPricingSchema = new Schema<IProductPricing>(
   {
     mrp: { type: Number, required: true, min: 0, validate: Number.isInteger },
@@ -96,12 +106,7 @@ const productPricingSchema = new Schema<IProductPricing>(
     dealPrice: { type: Number, min: 0, default: null },
     inwardPrice: { type: Number, required: true, min: 0, validate: Number.isInteger },
     gstIncludedInInput: { type: Boolean, default: false },
-    deal: {
-      isActive: { type: Boolean, default: false },
-      startDate: { type: Date },
-      endDate: { type: Date },
-      maxQtyPerOrder: { type: Number, default: null },
-    },
+    deal: { type: dealSchema, default: null },
   },
   { _id: false },
 );

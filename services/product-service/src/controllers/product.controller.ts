@@ -901,7 +901,7 @@ export async function sellerUpdateProduct(req: Request, res: Response, next: Nex
     }
 
     if (pricing) {
-      const pricePayload = {
+      const pricePayload: Record<string, any> = {
         mrp: Number(pricing.mrp ?? product.pricing.mrp),
         baseSellingPrice: pricing.baseSellingPrice !== undefined ? pricing.baseSellingPrice : product.pricing.baseSellingPrice,
         gstRate: pricing.gstRate !== undefined ? Number(pricing.gstRate) : (product.pricing.gstRate ?? 18),
@@ -912,10 +912,12 @@ export async function sellerUpdateProduct(req: Request, res: Response, next: Nex
         dealGstAmount: pricing.dealGstAmount !== undefined ? pricing.dealGstAmount : product.pricing.dealGstAmount,
         dealPrice: pricing.dealPrice !== undefined ? pricing.dealPrice : product.pricing.dealPrice,
         gstIncludedInInput: pricing.gstIncludedInInput !== undefined ? Boolean(pricing.gstIncludedInInput) : Boolean((product.pricing as any).gstIncludedInInput),
-        deal: pricing.deal !== undefined ? pricing.deal : product.pricing.deal,
       };
-      product.pricing = pricePayload as any;
-      product.priceHistory.push({ changedBy: req.user!.userId, changedAt: new Date(), snapshot: pricePayload });
+      if (pricing.deal !== undefined) {
+        pricePayload.deal = pricing.deal;
+      }
+      product.priceHistory.push({ changedBy: req.user!.userId, changedAt: new Date(), snapshot: (product.pricing as any) });
+      Object.assign(product.pricing, pricePayload);
     }
 
     if (Array.isArray(images)) {

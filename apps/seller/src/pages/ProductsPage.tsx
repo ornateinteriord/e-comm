@@ -112,36 +112,16 @@ function SellerPricingSection(props: {
 
   return (
     <Paper elevation={0} sx={{ p: 2.25, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px solid #E2E8F0' }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 2 }}>
         <Typography variant="subtitle2" sx={{ fontWeight: 900, color: '#0F172A', fontSize: '0.82rem', letterSpacing: '0.02em' }}>
           PRICING &amp; GST ANALYSIS
         </Typography>
-        <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
-          <FormControlLabel
-            sx={{ m: 0 }}
-            control={
-              <Switch
-                size="small"
-                checked={includeGstOnTop}
-                onChange={(e) => onToggleGst(e.target.checked)}
-                color="warning"
-              />
-            }
-            label={
-              <Typography variant="caption" fontWeight={800} color={includeGstOnTop ? '#C2410C' : '#15803D'}>
-                {includeGstOnTop
-                  ? `Add ${GST_RATE_PERCENT}% GST on top`
-                  : 'GST Already Included in Selling Price'}
-              </Typography>
-            }
-          />
-          <Chip
-            size="small"
-            label={`Gross Margin: ₹${calc.marginProfit.toLocaleString('en-IN', { maximumFractionDigits: 2 })} (+${calc.marginPct}%)`}
-            color={Number(calc.marginPct) >= 20 ? 'success' : 'warning'}
-            sx={{ fontWeight: 800, height: 24 }}
-          />
-        </Stack>
+        <Chip
+          size="small"
+          label={`Gross Margin: ₹${calc.marginProfit.toLocaleString('en-IN', { maximumFractionDigits: 2 })} (${Number(calc.marginPct) >= 0 ? '+' : ''}${calc.marginPct}%)`}
+          color={Number(calc.marginPct) < 0 ? 'error' : Number(calc.marginPct) >= 20 ? 'success' : 'warning'}
+          sx={{ fontWeight: 800, height: 24 }}
+        />
       </Box>
 
       <Grid container spacing={2}>
@@ -168,7 +148,8 @@ function SellerPricingSection(props: {
             value={sellingPrice}
             onChange={(e) => onSellingPriceChange(sanitizeDecimalInput(e.target.value))}
             inputProps={{ inputMode: 'decimal' }}
-            helperText={includeGstOnTop ? `Base Price (before ${GST_RATE_PERCENT}% GST)` : `Final Price (incl. ${GST_RATE_PERCENT}% GST)`}
+            helperText={includeGstOnTop ? `Before ${GST_RATE_PERCENT}% GST` : `Incl. ${GST_RATE_PERCENT}% GST`}
+            FormHelperTextProps={{ sx: { whiteSpace: 'nowrap' } }}
           />
         </Grid>
         <Grid item xs={12} sm={4}>
@@ -185,6 +166,27 @@ function SellerPricingSection(props: {
           />
         </Grid>
       </Grid>
+
+      <Box sx={{ mt: 2 }}>
+        <FormControlLabel
+          sx={{ m: 0 }}
+          control={
+            <Switch
+              size="small"
+              checked={includeGstOnTop}
+              onChange={(e) => onToggleGst(e.target.checked)}
+              color="warning"
+            />
+          }
+          label={
+            <Typography variant="caption" fontWeight={800} color={includeGstOnTop ? '#C2410C' : '#15803D'} sx={{ ml: 0.5 }}>
+              {includeGstOnTop
+                ? `Add ${GST_RATE_PERCENT}% GST on top`
+                : 'GST Already Included in Selling Price'}
+            </Typography>
+          }
+        />
+      </Box>
 
       {calc.sellingNum > 0 && (
         <Box

@@ -1204,36 +1204,16 @@ export default function ProductsPage() {
             {/* 4-Tier Pricing Configuration */}
             <Grid item xs={12}>
               <Paper elevation={0} sx={{ p: 2.5, bgcolor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 2 }}>
                   <Typography variant="subtitle2" fontWeight={900} color="#0f172a">
                     4-TIER PRICING & MARGIN ANALYSIS
                   </Typography>
-                  <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
-                    <FormControlLabel
-                      sx={{ m: 0 }}
-                      control={
-                        <Switch
-                          size="small"
-                          checked={form.includeGstOnTop}
-                          onChange={(e) => setForm({ ...form, includeGstOnTop: e.target.checked })}
-                          color="warning"
-                        />
-                      }
-                      label={
-                        <Typography variant="caption" fontWeight={800} color={form.includeGstOnTop ? '#c2410c' : '#15803d'}>
-                          {form.includeGstOnTop
-                            ? `Add ${gstRatePercent}% GST on top`
-                            : `GST Already Included in Selling Price`}
-                        </Typography>
-                      }
-                    />
-                    <Chip
-                      label={`Gross Margin: ₹${computedProfit.toLocaleString('en-IN', { maximumFractionDigits: 2 })} (+${computedMargin}%)`}
-                      size="small"
-                      color={Number(computedMargin) >= 20 ? 'success' : 'warning'}
-                      sx={{ fontWeight: 800 }}
-                    />
-                  </Stack>
+                  <Chip
+                    label={`Gross Margin: ₹${computedProfit.toLocaleString('en-IN', { maximumFractionDigits: 2 })} (${Number(computedMargin) >= 0 ? '+' : ''}${computedMargin}%)`}
+                    size="small"
+                    color={Number(computedMargin) < 0 ? 'error' : Number(computedMargin) >= 20 ? 'success' : 'warning'}
+                    sx={{ fontWeight: 800 }}
+                  />
                 </Box>
 
                 <Grid container spacing={2}>
@@ -1260,7 +1240,8 @@ export default function ProductsPage() {
                       value={form.sellingPrice}
                       onChange={(e) => setForm({ ...form, sellingPrice: sanitizeDecimalInput(e.target.value) })}
                       inputProps={{ inputMode: 'decimal' }}
-                      helperText={form.includeGstOnTop ? `Base Price (before ${gstRatePercent}% GST)` : `Final Price (incl. ${gstRatePercent}% GST)`}
+                      helperText={form.includeGstOnTop ? `Before ${gstRatePercent}% GST` : `Incl. ${gstRatePercent}% GST`}
+                      FormHelperTextProps={{ sx: { whiteSpace: 'nowrap' } }}
                     />
                   </Grid>
                   <Grid item xs={6} sm={3}>
@@ -1273,7 +1254,8 @@ export default function ProductsPage() {
                       value={form.dealPrice}
                       onChange={(e) => setForm({ ...form, dealPrice: sanitizeDecimalInput(e.target.value) })}
                       inputProps={{ inputMode: 'decimal' }}
-                      helperText={form.includeGstOnTop ? 'Flash Deal (before 18% GST)' : 'Flash Deal (incl. 18% GST)'}
+                      helperText={form.includeGstOnTop ? `Deal (before ${gstRatePercent}% GST)` : `Deal (incl. ${gstRatePercent}% GST)`}
+                      FormHelperTextProps={{ sx: { whiteSpace: 'nowrap' } }}
                     />
                   </Grid>
                   <Grid item xs={6} sm={3}>
@@ -1290,6 +1272,27 @@ export default function ProductsPage() {
                     />
                   </Grid>
                 </Grid>
+
+                <Box sx={{ mt: 2 }}>
+                  <FormControlLabel
+                    sx={{ m: 0 }}
+                    control={
+                      <Switch
+                        size="small"
+                        checked={form.includeGstOnTop}
+                        onChange={(e) => setForm({ ...form, includeGstOnTop: e.target.checked })}
+                        color="warning"
+                      />
+                    }
+                    label={
+                      <Typography variant="caption" fontWeight={800} color={form.includeGstOnTop ? '#c2410c' : '#15803d'} sx={{ ml: 0.5 }}>
+                        {form.includeGstOnTop
+                          ? `Add ${gstRatePercent}% GST on top`
+                          : `GST Already Included in Selling Price`}
+                      </Typography>
+                    }
+                  />
+                </Box>
 
                 {sellingNum > 0 && (
                   <Box
