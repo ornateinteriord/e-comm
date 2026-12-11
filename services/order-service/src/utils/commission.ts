@@ -735,6 +735,8 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
     return null;
   }
 
+  let insertedIntoCommissionTbl = false;
+  try {
   // 4 & 5. Calculate Margin and Identify Customer in parallel
   const [marginResult, customer] = await Promise.all([
     calculateOrderMargin(lockedOrder, productDb),
@@ -1033,6 +1035,7 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
 
   if (records.length > 0) {
     await ecashDb.collection('commission_tbl').insertMany(records);
+    insertedIntoCommissionTbl = true;
 
     // Pre-fetch all customer & vendor beneficiaries in 2 batch queries instead of N+1 roundtrips
     const custBenIds: string[] = [];
@@ -1237,7 +1240,6 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
   ).catch((err) => {
     log.warn({ err, orderId: lockedOrder._id }, 'Could not update order with commission summary');
   });
-
   // ---- DETAILED HUMAN-READABLE LOGGING ----
   console.log('\n' + '='.repeat(96));
   console.log(`[COMMISSION DISTRIBUTION SUCCESS] Order Number: ${orderNumber}`);
@@ -1288,4 +1290,10 @@ async function executeCommissionDistribution(orderOrDoc: any): Promise<Commissio
     breakdown,
     skipped: skippedBreakdown,
   };
+  } catch (err) {
+    if (!insertedIntoCommissionTbl) {
+      await Order.updateOne({ _id: lockedOrder._id }, { $set: { commissionProcessed: false } }).catch(() => {});
+    }
+    throw err;
+  }
 }

@@ -1592,6 +1592,12 @@ export async function completeDeliveryWithPod(
           cashInHandPaise: finalCodCollected,
         }),
       ]);
+
+      if (!wasPaid && order.paymentStatus === 'paid') {
+        await distributeOrderCommissions(order).catch((err) => {
+          log.error({ err, orderId: order._id, orderNumber: order.orderNumber }, 'Failed to distribute commission on COD delivery payment');
+        });
+      }
     } else {
       await syncPartnerAvailabilityAfterTaskEnd(partner.partnerId, String(partner._id), {
         totalDeliveries: 1,
@@ -3327,6 +3333,10 @@ export async function adminCreateAndAssignTestOrder(
           note: 'Store approved, packed, and marked ready for rider pickup.',
         },
       ],
+    });
+
+    await distributeOrderCommissions(order).catch((err) => {
+      log.error({ err, orderId: order._id, orderNumber: order.orderNumber }, 'Failed to distribute commission on admin test order');
     });
 
     const assignment = await createAssignmentForOrder({

@@ -501,7 +501,7 @@ export async function createCheckoutOrder(req: Request, res: Response, next: Nex
     }
 
     if (isFullyPaidByWallet) {
-      distributeOrderCommissions(order).catch((err) => {
+      await distributeOrderCommissions(order).catch((err) => {
         log.error({ err, orderId: order._id, orderNumber: order.orderNumber }, 'Failed to distribute commission on 100% wallet payment');
       });
       triggerOrderConfirmedNotification(order);
@@ -786,7 +786,7 @@ export async function adminUpdateOrderStatus(req: Request, res: Response, next: 
     await order.save();
 
     if (order.paymentStatus === 'paid') {
-      distributeOrderCommissions(order).catch((err) => {
+      await distributeOrderCommissions(order).catch((err) => {
         log.error({ err, orderId: order._id, orderNumber: order.orderNumber }, 'Failed to distribute commission on admin update');
       });
       triggerInvoiceGeneration(order);
@@ -899,7 +899,7 @@ export async function confirmOrderPayment(req: Request, res: Response, next: Nex
     await order.save();
 
     if (order.paymentStatus === 'paid') {
-      distributeOrderCommissions(order).catch((err) => {
+      await distributeOrderCommissions(order).catch((err) => {
         log.error({ err, orderId: order._id, orderNumber: order.orderNumber }, 'Failed to distribute commission on payment confirmation');
       });
       triggerOrderConfirmedNotification(order);

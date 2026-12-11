@@ -15,6 +15,7 @@ const mockPartnerFindOne = vi.fn();
 const mockPartnerUpdateOne = vi.fn();
 const mockGeocodeStopLocation = vi.fn();
 const mockTriggerDeliveryOtp = vi.fn();
+const mockDistributeOrderCommissions = vi.fn().mockResolvedValue(null);
 
 vi.mock('mongoose', async (importOriginal) => {
   const actual = await importOriginal<typeof import('mongoose')>();
@@ -87,6 +88,10 @@ vi.mock('../src/utils/notification.client.js', () => ({
   triggerOrderDeliveredNotification: vi.fn(),
   triggerOrderDispatchedNotification: vi.fn(),
   triggerDeliveryOtpNotification: (...args: unknown[]) => mockTriggerDeliveryOtp(...args),
+}));
+
+vi.mock('../src/utils/commission.js', () => ({
+  distributeOrderCommissions: (...args: unknown[]) => mockDistributeOrderCommissions(...args),
 }));
 
 import {
@@ -454,7 +459,64 @@ describe('Delivery Controller: Double-Claim Guard & Fast Undelivered Transition'
     expect(okNext).not.toHaveBeenCalled();
     expect(baseAssignment.status).toBe('delivered');
     expect(baseAssignment.otpVerified).toBe(true);
+    expect(mockDistributeOrderCommissions).not.toHaveBeenCalled();
     expect(okRes.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+  });
+
+  it('completeDeliveryWithPod automatically triggers commission distribution when COD payment is collected', async () => {
+    const codAssignment = {
+      _id: '507f1f77bcf86cd799439098',
+      assignmentCode: 'DLV-ASG-8888',
+      orderId: '507f1f77bcf86cd799439101',
+      orderNumber: 'ORD-888888-1111',
+      partnerId: 'DLV00001',
+      status: 'in_transit',
+      deliveryOtp: '4242',
+      otpVerified: false,
+      isCod: true,
+      codAmountPaise: 829900,
+      payoutPaise: 5000,
+      tipPaise: 0,
+      pickupLocation: { name: 'Store', line1: 'Line 1', city: 'Bengaluru', pincode: '560040', lat: 12.9716, lng: 77.5946 },
+      dropLocation: { name: 'Customer', line1: '100 Feet Rd', city: 'Bengaluru', pincode: '560038', lat: 12.9716, lng: 77.5946 },
+      trackingHistory: [] as unknown[],
+      save: vi.fn().mockResolvedValue(undefined),
+      toJSON: function () {
+        return { ...this, id: String(this._id) };
+      },
+    };
+    const codOrderDoc = {
+      _id: '507f1f77bcf86cd799439101',
+      orderNumber: 'ORD-888888-1111',
+      fulfilmentStatus: 'out_for_delivery',
+      paymentStatus: 'pending',
+      pricing: { walletAmountPaid: 0 },
+      items: [{ itemStatus: 'out_for_delivery' }],
+      deliveryDetails: {},
+      statusHistory: [] as unknown[],
+      markModified: vi.fn(),
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+
+    mockAssignmentFindOne.mockReturnValue(makeQueryResult(codAssignment));
+    mockOrderFindOne.mockResolvedValue(codOrderDoc);
+    mockAssignmentExists.mockResolvedValue(null);
+
+    const req = {
+      user: { userId: activePartner._id, role: 'delivery_partner', deliveryPartnerId: 'DLV00001' },
+      params: { id: '507f1f77bcf86cd799439098' },
+      body: { otp: '4242', recipientName: 'Customer', codCollected: true, codCollectedPaise: 829900, lat: 12.9716, lng: 77.5946 },
+    } as unknown as Request;
+    const res = createMockRes();
+    const next = vi.fn() as unknown as NextFunction;
+
+    await completeDeliveryWithPod(req, res.res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(codOrderDoc.paymentStatus).toBe('paid');
+    expect(mockDistributeOrderCommissions).toHaveBeenCalledTimes(1);
+    expect(mockDistributeOrderCommissions).toHaveBeenCalledWith(codOrderDoc);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
   });
 
   it('getMyEarnings computes today/lifetime payouts accurately and signals missing bank details', async () => {
