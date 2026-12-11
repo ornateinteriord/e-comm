@@ -1,12 +1,12 @@
-################################################################################
+﻿################################################################################
 # E-Shopy Rider — Build, Sign, Commit & GitHub Release Script
 # Run from the repo root:  .\scripts\build-and-release-rider.ps1
 ################################################################################
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot\.."
 
-$VERSION      = "1.0.9"
-$VERSION_CODE = "109"
+$VERSION      = "1.0.10"
+$VERSION_CODE = "110"
 $TAG          = "$VERSION"
 $APK_NAME     = "EShopyRider-$VERSION.apk"
 $GH           = "C:\Program Files\GitHub CLI\gh.exe"
@@ -88,10 +88,9 @@ $releaseNotes = @"
 Configured for https://api-geteway.vercel.app
 
 ### What's New & Fixed in v$VERSION
-- **Hardware-Backed Device Binding (`ANDROID_ID`)** — binds rider sessions to the phone's `ANDROID_ID` so the single-device lock survives clearing app data.
-- **Auto-Resume Active Delivery Screen** — reopening the app during an ongoing delivery navigates directly to the active trip screen.
-- **Stale Online Auto-Offline Sweep** — automatically marks idle Online riders offline after 15+ minutes of GPS/activity silence so offline/uninstalled phones aren't assigned orders.
-- **Custom E-Shopy Rider Launch Splash Screen & Sign-Out Guards** — full brand launch splash screen, Online/Active-Trip sign-out block, and isolated per-rider cache/profile sync.
+- **Guided One-by-One Permission Onboarding** — presents each required permission individually with detailed explanations of why it is collected before triggering OS prompts.
+- **Enabled vs. Pending Permission Summary** — if any permission is denied or skipped, clearly displays which permissions are Enabled and which remain Pending with 1-tap recovery actions and Restricted Settings guidance.
+- **Granular Native Permission Requests** — updated Android `OrderAlertPlugin` to request Location and Camera/Files permissions cleanly per step instead of bundling all system dialogs at once.
 "@
 
 $notesFile = Join-Path $env:TEMP "rider-release-notes-$TAG.md"
