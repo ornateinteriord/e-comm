@@ -62,14 +62,18 @@ export async function allocateStockForProduct(params: {
     });
   }
 
-  // 2. Otherwise find an active seller matching subcategoryId with space available
+  // 2. Otherwise find an active seller matching subcategoryId, subcategoryIds, or assignAllSubcategories on categoryId with space available
   if (!targetSeller && subcategoryId) {
     const candidateSellers = await authDb
       .collection('stores')
       .find({
-        subcategoryId,
         isActive: true,
         status: { $ne: 'suspended' },
+        $or: [
+          { subcategoryId },
+          { subcategoryIds: subcategoryId },
+          ...(categoryId ? [{ categoryId, assignAllSubcategories: true }] : []),
+        ],
       })
       .toArray();
 
@@ -172,37 +176,63 @@ export async function autoAssignUnassignedStockToSeller(seller: {
   storeId?: string;
   name: string;
   subcategoryId?: string | null;
+  subcategoryIds?: string[];
+  assignAllSubcategories?: boolean;
   categoryId?: string | null;
   maxStockLimit?: number;
   currentStockTotal?: number;
 }): Promise<{ allocatedProducts: number; allocatedUnits: number }> {
   const authDb = getAuthDb();
   const effectiveId = seller.sellerId || seller.storeId || '';
-  const subcategoryId = seller.subcategoryId ? String(seller.subcategoryId).trim() : null;
+  const subcategoryIds = Array.isArray(seller.subcategoryIds) && seller.subcategoryIds.length > 0
+    ? seller.subcategoryIds.map((id) => String(id).trim()).filter(Boolean)
+    : seller.subcategoryId
+      ? [String(seller.subcategoryId).trim()]
+      : [];
+  const categoryId = seller.categoryId ? String(seller.categoryId).trim() : null;
+  const assignAll = Boolean(seller.assignAllSubcategories);
   const maxLimit = Number(seller.maxStockLimit ?? 2500);
   const currentTotal = Number(seller.currentStockTotal ?? 0);
   let remainingCapacity = Math.max(0, maxLimit - currentTotal);
 
-  if (!effectiveId || !subcategoryId || remainingCapacity <= 0) {
+  if (!effectiveId || (!assignAll && subcategoryIds.length === 0 && !categoryId) || remainingCapacity <= 0) {
     return { allocatedProducts: 0, allocatedUnits: 0 };
   }
 
-  // Find unassigned or partially assigned products in this subcategory, FIFO
-  const pendingProducts = await Product.find({
-    $or: [
-      { subcategoryId, unassignedStock: { $gt: 0 } },
-      { subcategoryId, assignmentStatus: { $in: ['unassigned', 'partially_assigned'] } },
-      ...(mongoose.Types.ObjectId.isValid(subcategoryId)
-        ? [
-            { subcategory: new mongoose.Types.ObjectId(subcategoryId), unassignedStock: { $gt: 0 } },
-            { subcategory: new mongoose.Types.ObjectId(subcategoryId), assignmentStatus: { $in: ['unassigned', 'partially_assigned'] } },
-          ]
-        : []),
-    ],
-  })
-    .select('unassignedStock assignedStock stock sellerId storeId')
-    .sort({ createdAt: 1 })
-    .lean();
+  // Find unassigned or partially assigned products in seller's assigned subcategories/category, FIFO
+  const subcatObjIds = subcategoryIds
+    .filter((id) => mongoose.Types.ObjectId.isValid(id))
+    .map((id) => new mongoose.Types.ObjectId(id));
+
+  const scopeClauses: any[] = [];
+  if (subcategoryIds.length > 0) {
+    scopeClauses.push(
+      { subcategoryId: { $in: subcategoryIds }, unassignedStock: { $gt: 0 } },
+      { subcategoryId: { $in: subcategoryIds }, assignmentStatus: { $in: ['unassigned', 'partially_assigned'] } },
+    );
+  }
+  if (subcatObjIds.length > 0) {
+    scopeClauses.push(
+      { subcategory: { $in: subcatObjIds }, unassignedStock: { $gt: 0 } },
+      { subcategory: { $in: subcatObjIds }, assignmentStatus: { $in: ['unassigned', 'partially_assigned'] } },
+    );
+  }
+  if (assignAll && categoryId) {
+    const catMatch = mongoose.Types.ObjectId.isValid(categoryId)
+      ? new mongoose.Types.ObjectId(categoryId)
+      : categoryId;
+    scopeClauses.push(
+      { category: catMatch, unassignedStock: { $gt: 0 } },
+      { category: catMatch, assignmentStatus: { $in: ['unassigned', 'partially_assigned'] } },
+    );
+  }
+
+  const pendingProducts = scopeClauses.length > 0
+    ? await Product.find({ $or: scopeClauses })
+        .select('unassignedStock assignedStock stock sellerId storeId')
+        .sort({ createdAt: 1 })
+        .lean()
+    : [];
 
   let allocatedProducts = 0;
   let allocatedUnits = 0;

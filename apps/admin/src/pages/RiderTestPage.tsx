@@ -33,6 +33,7 @@ import {
 import type { DeliveryAssignment } from '@ornate/types';
 import api from '../api/client';
 import FilterOptions from '../components/FilterOptions';
+import { TablePaginationBar, usePagination } from '../components/PaginatedTable';
 import {
   DEFAULT_DATE_FILTER,
   matchesDateFilter,
@@ -188,6 +189,8 @@ export default function RiderTestPage() {
       return sortBy === 'oldest' ? tA - tB : tB - tA;
     });
   }, [allAssignments, statusFilter, dateFilter, search, sortBy]);
+
+  const assignmentsPagination = usePagination(filteredAssignments, 10);
 
   return (
     <Box>
@@ -428,7 +431,7 @@ export default function RiderTestPage() {
                         </TableCell>
                       </TableRow>
                     ) : (
-                      filteredAssignments.map((asg) => {
+                      assignmentsPagination.paginatedRows.map((asg) => {
                         const isTerminal = ['delivered', 'failed', 'cancelled'].includes(asg.status);
                         return (
                           <TableRow key={asg.id} hover>
@@ -467,6 +470,15 @@ export default function RiderTestPage() {
                   </TableBody>
                 </Table>
               </TableContainer>
+              {filteredAssignments.length > 0 && (
+                <TablePaginationBar
+                  count={assignmentsPagination.totalCount}
+                  page={assignmentsPagination.page}
+                  rowsPerPage={assignmentsPagination.rowsPerPage}
+                  onPageChange={assignmentsPagination.setPage}
+                  onRowsPerPageChange={assignmentsPagination.setRowsPerPage}
+                />
+              )}
             </Paper>
           </Grid>
         </Grid>

@@ -20,6 +20,7 @@ const pricingSchema = z.object({
   dealGstAmount: z.number().int().nonnegative().nullable().optional(),
   dealPrice: z.number().int().nonnegative().nullable().optional(),
   inwardPrice: z.number().int().nonnegative(),
+  gstIncludedInInput: z.boolean().optional(),
   deal: dealSchema,
 });
 

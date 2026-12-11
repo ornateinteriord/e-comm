@@ -49,6 +49,7 @@ import type {
 } from '@ornate/types';
 import api from '../api/client';
 import FilterOptions from '../components/FilterOptions';
+import { TablePaginationBar, usePagination } from '../components/PaginatedTable';
 import {
   buildDateQueryParams,
   DEFAULT_DATE_FILTER,
@@ -254,6 +255,8 @@ export default function RiderSupportPage() {
     });
   }, [items, statusFilter, categoryFilter, priorityFilter, unreadOnly, dateFilter, search, sortBy]);
 
+  const ticketsPagination = usePagination(filteredItems, 10);
+
   return (
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 1.5 }}>
@@ -400,6 +403,7 @@ export default function RiderSupportPage() {
             </Typography>
           </Box>
         ) : (
+          <>
           <TableContainer>
             <Table size="small">
               <TableHead sx={{ bgcolor: '#f8fafc' }}>
@@ -416,7 +420,7 @@ export default function RiderSupportPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filteredItems.map((ticket) => {
+                {ticketsPagination.paginatedRows.map((ticket) => {
                   const st = STATUS_META[ticket.status] || STATUS_META.open;
                   return (
                     <TableRow
@@ -500,6 +504,14 @@ export default function RiderSupportPage() {
               </TableBody>
             </Table>
           </TableContainer>
+          <TablePaginationBar
+            count={ticketsPagination.totalCount}
+            page={ticketsPagination.page}
+            rowsPerPage={ticketsPagination.rowsPerPage}
+            onPageChange={ticketsPagination.setPage}
+            onRowsPerPageChange={ticketsPagination.setRowsPerPage}
+          />
+          </>
         )}
       </Paper>
 

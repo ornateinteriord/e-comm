@@ -21,6 +21,8 @@ export interface NativePermissionsReport {
 interface OrderAlertNativePlugin {
   checkAllPermissions(): Promise<NativePermissionsReport>;
   requestCorePermissions(): Promise<NativePermissionsReport>;
+  requestLocationPermission(): Promise<NativePermissionsReport>;
+  requestMediaPermissions(): Promise<NativePermissionsReport>;
   requestNotificationPermission(): Promise<{ notifications: PermissionStatusValue }>;
   requestBackgroundLocation(): Promise<NativePermissionsReport>;
   requestBatteryOptimization(): Promise<void>;
@@ -154,6 +156,43 @@ export async function checkAllNativePermissions(): Promise<NativePermissionsRepo
 export async function requestCoreNativePermissions(): Promise<NativePermissionsReport | null> {
   if (!Capacitor.isNativePlatform()) return null;
   return await OrderAlertNative.requestCorePermissions();
+}
+
+function isUnimplementedNativeMethod(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: string }).code;
+  const message = err instanceof Error ? err.message : String((err as { message?: string }).message || '');
+  return code === 'UNIMPLEMENTED' || /unimplemented|not implemented/i.test(message);
+}
+
+export async function requestNativeLocationPermission(): Promise<NativePermissionsReport | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  try {
+    return await OrderAlertNative.requestLocationPermission();
+  } catch (err) {
+    if (isUnimplementedNativeMethod(err)) {
+      return await OrderAlertNative.requestCorePermissions();
+    }
+    throw err;
+  }
+}
+
+export async function requestNativeMediaPermissions(): Promise<NativePermissionsReport | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  try {
+    return await OrderAlertNative.requestMediaPermissions();
+  } catch (err) {
+    if (isUnimplementedNativeMethod(err)) {
+      return await OrderAlertNative.requestCorePermissions();
+    }
+    throw err;
+  }
+}
+
+export async function requestNativeNotificationPermission(): Promise<NativePermissionsReport | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  await OrderAlertNative.requestNotificationPermission().catch(() => undefined);
+  return await checkAllNativePermissions();
 }
 
 export async function requestNativeBackgroundLocation(): Promise<NativePermissionsReport | null> {

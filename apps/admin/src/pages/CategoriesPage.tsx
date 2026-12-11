@@ -22,6 +22,7 @@ import {
 import api from '../api/client';
 import type { Category } from '@ornate/types';
 import FilterOptions from '../components/FilterOptions';
+import { TablePaginationBar, usePagination } from '../components/PaginatedTable';
 import {
   DEFAULT_DATE_FILTER,
   matchesDateFilter,
@@ -175,6 +176,9 @@ export default function CategoriesPage() {
       return (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name);
     });
   }, [allSubcategories, parentMap, parentFilter, dateFilter, searchQuery, sortBy]);
+
+  const rootsPagination = usePagination(filteredRoots, 10);
+  const subsPagination = usePagination(filteredAllSubcategories, 10);
 
   const isRootExpanded = (rootId: string) => expandedRoots[rootId] !== false;
 
@@ -755,7 +759,7 @@ export default function CategoriesPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredRoots.map((root) => {
+                rootsPagination.paginatedRows.map((root) => {
                   const rootId = String(root.id || (root as any)._id);
                   const subs = subcategoriesByParent.get(rootId) || [];
                   return (
@@ -826,6 +830,15 @@ export default function CategoriesPage() {
               )}
             </TableBody>
           </Table>
+          {filteredRoots.length > 0 && (
+            <TablePaginationBar
+              count={rootsPagination.totalCount}
+              page={rootsPagination.page}
+              rowsPerPage={rootsPagination.rowsPerPage}
+              onPageChange={rootsPagination.setPage}
+              onRowsPerPageChange={rootsPagination.setRowsPerPage}
+            />
+          )}
         </Paper>
       ) : (
         <Paper elevation={0} sx={{ borderRadius: 3, border: '1px solid #E2E8F0', overflow: 'hidden', bgcolor: '#FFFFFF' }}>
@@ -847,7 +860,7 @@ export default function CategoriesPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredAllSubcategories.map((sub) => {
+                subsPagination.paginatedRows.map((sub) => {
                   const subId = String(sub.id || (sub as any)._id);
                   const pId = String(sub.parent || sub.parentId || '');
                   const parentName = parentMap.get(pId) || (sub.ancestors?.[0]?.name) || 'Unknown Parent';
@@ -912,6 +925,15 @@ export default function CategoriesPage() {
               )}
             </TableBody>
           </Table>
+          {filteredAllSubcategories.length > 0 && (
+            <TablePaginationBar
+              count={subsPagination.totalCount}
+              page={subsPagination.page}
+              rowsPerPage={subsPagination.rowsPerPage}
+              onPageChange={subsPagination.setPage}
+              onRowsPerPageChange={subsPagination.setRowsPerPage}
+            />
+          )}
         </Paper>
       )}
 

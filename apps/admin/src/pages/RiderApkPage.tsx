@@ -37,6 +37,7 @@ import {
 import type { DeliveryAppReleaseHistoryItem, DeliveryAppReleaseInfo } from '@ornate/types';
 import api from '../api/client';
 import FilterOptions from '../components/FilterOptions';
+import { TablePaginationBar, usePagination } from '../components/PaginatedTable';
 import {
   DEFAULT_DATE_FILTER,
   matchesDateFilter,
@@ -258,6 +259,8 @@ export default function RiderApkPage() {
     });
   }, [history, historyKindFilter, activeOnlyFilter, historyDateFilter, historySearch, historySort]);
 
+  const historyPagination = usePagination(filteredHistory, 10);
+
   return (
     <Box>
       <Box sx={{ mb: 3 }}>
@@ -387,6 +390,7 @@ export default function RiderApkPage() {
             </Typography>
           </Box>
         ) : (
+          <>
           <TableContainer>
             <Table size="small">
               <TableHead>
@@ -401,7 +405,7 @@ export default function RiderApkPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filteredHistory.map((row) => {
+                {historyPagination.paginatedRows.map((row) => {
                   const isOta = row.kind === 'ota' || (row.kind === 'rollback' && Boolean(row.webBundleUrl));
                   const downloadLink = row.webBundleUrl || row.apkUrl;
                   return (
@@ -516,6 +520,14 @@ export default function RiderApkPage() {
               </TableBody>
             </Table>
           </TableContainer>
+          <TablePaginationBar
+            count={historyPagination.totalCount}
+            page={historyPagination.page}
+            rowsPerPage={historyPagination.rowsPerPage}
+            onPageChange={historyPagination.setPage}
+            onRowsPerPageChange={historyPagination.setRowsPerPage}
+          />
+          </>
         )}
       </Paper>
 

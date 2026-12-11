@@ -38,6 +38,7 @@ import {
 import type { DeliveryWithdrawalRequest, DeliveryWithdrawalStatus } from '@ornate/types';
 import api from '../../api/client';
 import FilterOptions from '../FilterOptions';
+import { TablePaginationBar, usePagination } from '../PaginatedTable';
 import {
   buildDateQueryParams,
   DEFAULT_DATE_FILTER,
@@ -188,6 +189,8 @@ export default function RiderWithdrawalsPanel({ initialPartnerId = '' }: { initi
     });
   }, [items, statusTab, methodFilter, dateFilter, search, sortBy]);
 
+  const withdrawalsPagination = usePagination(filteredItems, 10);
+
   return (
     <Box>
       <Grid container spacing={2} sx={{ mb: 2.5 }}>
@@ -324,6 +327,7 @@ export default function RiderWithdrawalsPanel({ initialPartnerId = '' }: { initi
             </Typography>
           </Box>
         ) : (
+          <>
           <TableContainer>
             <Table size="small">
               <TableHead sx={{ bgcolor: '#f8fafc' }}>
@@ -337,7 +341,7 @@ export default function RiderWithdrawalsPanel({ initialPartnerId = '' }: { initi
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filteredItems.map((item) => {
+                {withdrawalsPagination.paginatedRows.map((item) => {
                   const cfg = STATUS_CFG[item.status] || STATUS_CFG.pending;
                   const bank = item.bankDetailsSnapshot || {};
                   return (
@@ -485,6 +489,14 @@ export default function RiderWithdrawalsPanel({ initialPartnerId = '' }: { initi
               </TableBody>
             </Table>
           </TableContainer>
+          <TablePaginationBar
+            count={withdrawalsPagination.totalCount}
+            page={withdrawalsPagination.page}
+            rowsPerPage={withdrawalsPagination.rowsPerPage}
+            onPageChange={withdrawalsPagination.setPage}
+            onRowsPerPageChange={withdrawalsPagination.setRowsPerPage}
+          />
+          </>
         )}
       </Paper>
 

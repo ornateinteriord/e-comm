@@ -11,6 +11,7 @@ import {
 } from '@mui/icons-material';
 import api from '../api/client';
 import FilterOptions from '../components/FilterOptions';
+import PaginatedTable from '../components/PaginatedTable';
 import {
   buildDateQueryParams,
   DEFAULT_DATE_FILTER,
@@ -226,76 +227,83 @@ export default function InventoryPage() {
             exportDisabled={filteredInventory.length === 0}
           />
 
-          <Paper elevation={0} sx={{ borderRadius: '8px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
-            {isLoading ? (
-              <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-                <CircularProgress />
-              </Box>
-            ) : filteredInventory.length === 0 ? (
-              <Box sx={{ py: 6, textAlign: 'center' }}>
-                <Typography variant="body2" color="text.secondary">
-                  {allInventory.length === 0 ? 'No inventory items tracked yet.' : 'No inventory items match the selected filters.'}
-                </Typography>
-              </Box>
-            ) : (
-              <TableContainer sx={{ overflowX: 'auto' }}>
-                <Table size="small">
-                  <TableHead sx={{ bgcolor: '#f8fafc' }}>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 800 }}>Product Name</TableCell>
-                      <TableCell sx={{ fontWeight: 800 }}>SKU</TableCell>
-                      <TableCell sx={{ fontWeight: 800 }}>On-Hand Qty</TableCell>
-                      <TableCell sx={{ fontWeight: 800 }}>Reserved</TableCell>
-                      <TableCell sx={{ fontWeight: 800 }}>Available to Sell</TableCell>
-                      <TableCell sx={{ fontWeight: 800 }}>Alert Level</TableCell>
-                      <TableCell sx={{ fontWeight: 800, textAlign: 'right' }}>Action</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {filteredInventory.map((item) => (
-                      <TableRow key={item._id || item.id} hover>
-                        <TableCell sx={{ fontWeight: 800 }}>{item.productName}</TableCell>
-                        <TableCell sx={{ color: 'text.secondary' }}>{item.sku}</TableCell>
-                        <TableCell sx={{ fontWeight: 800 }}>{item.quantity}</TableCell>
-                        <TableCell sx={{ color: 'warning.main', fontWeight: 700 }}>{item.reserved}</TableCell>
-                        <TableCell sx={{ fontWeight: 800, color: item.available <= 5 ? 'error.main' : 'success.main' }}>
-                          {item.available}
-                        </TableCell>
-                        <TableCell>
-                          {item.quantity <= (item.lowStockThreshold || 5) ? (
-                            <Chip
-                              icon={<AlertIcon sx={{ fontSize: 16 }} />}
-                              label="LOW STOCK"
-                              size="small"
-                              color="error"
-                              sx={{ fontWeight: 800, fontSize: 10 }}
-                            />
-                          ) : (
-                            <Chip label="OPTIMAL" size="small" color="success" sx={{ fontWeight: 800, fontSize: 10 }} />
-                          )}
-                        </TableCell>
-                        <TableCell sx={{ textAlign: 'right' }}>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            startIcon={<AdjustIcon />}
-                            onClick={() => {
-                              setSelectedItem(item);
-                              setDelta(10);
-                              setReason('Restock order received');
-                            }}
-                            sx={{ borderRadius: 1, fontWeight: 700 }}
-                          >
-                            Adjust Stock
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-          </Paper>
+          <PaginatedTable
+            rows={filteredInventory}
+            getRowKey={(item) => String(item._id || item.id)}
+            isLoading={isLoading}
+            emptyMessage={allInventory.length === 0 ? 'No inventory items tracked yet.' : 'No inventory items match the selected filters.'}
+            columns={[
+              {
+                id: 'productName',
+                label: 'Product Name',
+                cellSx: { fontWeight: 800 },
+                render: (item) => item.productName,
+              },
+              {
+                id: 'sku',
+                label: 'SKU',
+                cellSx: { color: 'text.secondary' },
+                render: (item) => item.sku,
+              },
+              {
+                id: 'quantity',
+                label: 'On-Hand Qty',
+                cellSx: { fontWeight: 800 },
+                render: (item) => item.quantity,
+              },
+              {
+                id: 'reserved',
+                label: 'Reserved',
+                cellSx: { color: 'warning.main', fontWeight: 700 },
+                render: (item) => item.reserved,
+              },
+              {
+                id: 'available',
+                label: 'Available to Sell',
+                render: (item) => (
+                  <Typography variant="body2" fontWeight={800} color={item.available <= 5 ? 'error.main' : 'success.main'}>
+                    {item.available}
+                  </Typography>
+                ),
+              },
+              {
+                id: 'alert',
+                label: 'Alert Level',
+                render: (item) =>
+                  item.quantity <= (item.lowStockThreshold || 5) ? (
+                    <Chip
+                      icon={<AlertIcon sx={{ fontSize: 16 }} />}
+                      label="LOW STOCK"
+                      size="small"
+                      color="error"
+                      sx={{ fontWeight: 800, fontSize: 10 }}
+                    />
+                  ) : (
+                    <Chip label="OPTIMAL" size="small" color="success" sx={{ fontWeight: 800, fontSize: 10 }} />
+                  ),
+              },
+              {
+                id: 'action',
+                label: 'Action',
+                align: 'right',
+                render: (item) => (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<AdjustIcon />}
+                    onClick={() => {
+                      setSelectedItem(item);
+                      setDelta(10);
+                      setReason('Restock order received');
+                    }}
+                    sx={{ borderRadius: 1, fontWeight: 700 }}
+                  >
+                    Adjust Stock
+                  </Button>
+                ),
+              },
+            ]}
+          />
         </Box>
       )}
 
@@ -374,52 +382,56 @@ export default function InventoryPage() {
             exportDisabled={filteredMovements.length === 0}
           />
 
-          <Paper elevation={0} sx={{ borderRadius: '8px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
-            {isLoadingMov ? (
-              <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-                <CircularProgress />
-              </Box>
-            ) : filteredMovements.length === 0 ? (
-              <Box sx={{ py: 6, textAlign: 'center' }}>
-                <Typography variant="body2" color="text.secondary">
-                  {allMovements.length === 0 ? 'No stock movements recorded yet.' : 'No stock movements match the selected filters.'}
-                </Typography>
-              </Box>
-            ) : (
-              <TableContainer sx={{ overflowX: 'auto' }}>
-                <Table size="small">
-                  <TableHead sx={{ bgcolor: '#f8fafc' }}>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 800 }}>Date</TableCell>
-                      <TableCell sx={{ fontWeight: 800 }}>SKU</TableCell>
-                      <TableCell sx={{ fontWeight: 800 }}>Type</TableCell>
-                      <TableCell sx={{ fontWeight: 800 }}>Adjustment (Delta)</TableCell>
-                      <TableCell sx={{ fontWeight: 800 }}>Balance After</TableCell>
-                      <TableCell sx={{ fontWeight: 800 }}>Reason / Ref</TableCell>
-                      <TableCell sx={{ fontWeight: 800 }}>Performed By</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {filteredMovements.map((mov) => (
-                      <TableRow key={mov._id || mov.id} hover>
-                        <TableCell>{new Date(mov.createdAt).toLocaleString()}</TableCell>
-                        <TableCell sx={{ fontWeight: 700 }}>{mov.sku}</TableCell>
-                        <TableCell>
-                          <Chip label={mov.type?.toUpperCase()} size="small" sx={{ fontWeight: 800, fontSize: 10 }} />
-                        </TableCell>
-                        <TableCell sx={{ fontWeight: 800, color: mov.delta > 0 ? 'success.main' : 'error.main' }}>
-                          {mov.delta > 0 ? `+${mov.delta}` : mov.delta}
-                        </TableCell>
-                        <TableCell sx={{ fontWeight: 700 }}>{mov.balanceAfter}</TableCell>
-                        <TableCell>{mov.reason || '-'}</TableCell>
-                        <TableCell sx={{ color: 'text.secondary' }}>{mov.performedBy}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-          </Paper>
+          <PaginatedTable
+            rows={filteredMovements}
+            getRowKey={(mov) => String(mov._id || mov.id)}
+            isLoading={isLoadingMov}
+            emptyMessage={allMovements.length === 0 ? 'No stock movements recorded yet.' : 'No stock movements match the selected filters.'}
+            columns={[
+              {
+                id: 'date',
+                label: 'Date',
+                render: (mov) => new Date(mov.createdAt).toLocaleString(),
+              },
+              {
+                id: 'sku',
+                label: 'SKU',
+                cellSx: { fontWeight: 700 },
+                render: (mov) => mov.sku,
+              },
+              {
+                id: 'type',
+                label: 'Type',
+                render: (mov) => <Chip label={mov.type?.toUpperCase()} size="small" sx={{ fontWeight: 800, fontSize: 10 }} />,
+              },
+              {
+                id: 'delta',
+                label: 'Adjustment (Delta)',
+                render: (mov) => (
+                  <Typography variant="body2" fontWeight={800} color={mov.delta > 0 ? 'success.main' : 'error.main'}>
+                    {mov.delta > 0 ? `+${mov.delta}` : mov.delta}
+                  </Typography>
+                ),
+              },
+              {
+                id: 'balanceAfter',
+                label: 'Balance After',
+                cellSx: { fontWeight: 700 },
+                render: (mov) => mov.balanceAfter,
+              },
+              {
+                id: 'reason',
+                label: 'Reason / Ref',
+                render: (mov) => mov.reason || '-',
+              },
+              {
+                id: 'performedBy',
+                label: 'Performed By',
+                cellSx: { color: 'text.secondary' },
+                render: (mov) => mov.performedBy,
+              },
+            ]}
+          />
         </Box>
       )}
 

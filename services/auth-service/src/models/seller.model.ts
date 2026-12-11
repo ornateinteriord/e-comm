@@ -33,6 +33,10 @@ export interface ISeller extends Document {
   subcategoryId?: string;
   subcategoryName?: string;
   subcategorySlug?: string;
+  subcategoryIds?: string[];
+  subcategoryNames?: string[];
+  subcategorySlugs?: string[];
+  assignAllSubcategories?: boolean;
   maxStockLimit: number;
   currentStockTotal: number;
   availableCapacity?: number;
@@ -86,6 +90,10 @@ const sellerSchema = new Schema<ISeller>(
     subcategoryId: { type: String, trim: true, index: true },
     subcategoryName: { type: String, trim: true },
     subcategorySlug: { type: String, trim: true },
+    subcategoryIds: { type: [String], default: [], index: true },
+    subcategoryNames: { type: [String], default: [] },
+    subcategorySlugs: { type: [String], default: [] },
+    assignAllSubcategories: { type: Boolean, default: false, index: true },
     maxStockLimit: { type: Number, default: 2500, min: 0 },
     currentStockTotal: { type: Number, default: 0, min: 0 },
     referralCode: { type: String, required: true, trim: true, index: true },
@@ -113,6 +121,13 @@ const sellerSchema = new Schema<ISeller>(
         ret.storeId = ret.sellerId;
         ret.typeOfSeller = ret.typeOfSeller || ret.typeOfStore;
         ret.typeOfStore = ret.typeOfSeller;
+        ret.assignAllSubcategories = Boolean(ret.assignAllSubcategories);
+        if (!Array.isArray(ret.subcategoryIds) || ret.subcategoryIds.length === 0) {
+          ret.subcategoryIds = ret.subcategoryId ? [String(ret.subcategoryId)] : [];
+        }
+        if (!Array.isArray(ret.subcategoryNames) || ret.subcategoryNames.length === 0) {
+          ret.subcategoryNames = ret.subcategoryName ? [String(ret.subcategoryName)] : [];
+        }
         ret.availableCapacity = Math.max(0, (ret.maxStockLimit ?? 2500) - (ret.currentStockTotal ?? 0));
         delete ret.passwordHash;
         delete ret.__v;

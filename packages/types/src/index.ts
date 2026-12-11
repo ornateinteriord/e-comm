@@ -26,6 +26,8 @@ export interface JwtPayload {
   sessionId?: string;
   categoryId?: string;
   subcategoryId?: string;
+  subcategoryIds?: string[];
+  assignAllSubcategories?: boolean;
   iat: number;
   exp: number;
 }
@@ -99,6 +101,7 @@ export interface InternalProductPricing extends ProductPricing {
   gstAmount?: number | null;
   baseDealPrice?: number | null;
   dealGstAmount?: number | null;
+  gstIncludedInInput?: boolean;
 }
 
 // ---- Category ----
@@ -639,6 +642,10 @@ export interface SellerProfile {
   subcategoryId?: string;
   subcategoryName?: string;
   subcategorySlug?: string;
+  subcategoryIds?: string[];
+  subcategoryNames?: string[];
+  subcategorySlugs?: string[];
+  assignAllSubcategories?: boolean;
   maxStockLimit?: number;
   currentStockTotal?: number;
   availableCapacity?: number;

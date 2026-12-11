@@ -114,6 +114,7 @@ export function serializeAdminProduct(product: ProductSerializable): AdminProduc
       dealGstAmount: product.pricing.dealGstAmount ?? null,
       dealPrice: product.pricing.dealPrice ?? null,
       inwardPrice: product.pricing.inwardPrice,
+      gstIncludedInInput: Boolean((product.pricing as any).gstIncludedInInput),
       deal,
     },
     lowStockThreshold: product.lowStockThreshold,

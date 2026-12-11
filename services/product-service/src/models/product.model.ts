@@ -10,6 +10,7 @@ export interface IProductPricing {
   dealGstAmount?: number | null;
   dealPrice?: number | null;
   inwardPrice: number;
+  gstIncludedInInput?: boolean;
   deal?: {
     isActive: boolean;
     startDate: Date;
@@ -94,6 +95,7 @@ const productPricingSchema = new Schema<IProductPricing>(
     dealGstAmount: { type: Number, min: 0, default: null },
     dealPrice: { type: Number, min: 0, default: null },
     inwardPrice: { type: Number, required: true, min: 0, validate: Number.isInteger },
+    gstIncludedInInput: { type: Boolean, default: false },
     deal: {
       isActive: { type: Boolean, default: false },
       startDate: { type: Date },

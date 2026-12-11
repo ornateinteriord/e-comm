@@ -37,6 +37,7 @@ import {
 } from '@mui/icons-material';
 import api from '../api/client';
 import FilterOptions from '../components/FilterOptions';
+import { TablePaginationBar, usePagination } from '../components/PaginatedTable';
 import {
   buildDateQueryParams,
   DEFAULT_DATE_FILTER,
@@ -188,6 +189,7 @@ export default function DataDeletionRequestsPage() {
   };
 
   const counts = data?.counts || { totalAll: 0, pending: 0, completed: 0, rejected: 0 };
+  const requestsPagination = usePagination(filteredRequests, 10);
 
   return (
     <Box sx={{ pb: 6 }}>
@@ -388,6 +390,7 @@ export default function DataDeletionRequestsPage() {
             </Typography>
           </Box>
         ) : (
+          <>
           <TableContainer sx={{ overflowX: 'auto' }}>
             <Table>
               <TableHead sx={{ bgcolor: '#f8fafc' }}>
@@ -401,7 +404,7 @@ export default function DataDeletionRequestsPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filteredRequests.map((req) => {
+                {requestsPagination.paginatedRows.map((req) => {
                 const reqDate = new Date(req.requestedAt).toLocaleDateString('en-IN', {
                   day: 'numeric',
                   month: 'short',
@@ -580,6 +583,14 @@ export default function DataDeletionRequestsPage() {
             </TableBody>
           </Table>
           </TableContainer>
+          <TablePaginationBar
+            count={requestsPagination.totalCount}
+            page={requestsPagination.page}
+            rowsPerPage={requestsPagination.rowsPerPage}
+            onPageChange={requestsPagination.setPage}
+            onRowsPerPageChange={requestsPagination.setRowsPerPage}
+          />
+          </>
         )}
       </Paper>
 

@@ -2980,7 +2980,12 @@ async function resolveApprovedStoreForProduct(product: Record<string, any>) {
   }
 
   if (!storeDoc && product.subcategoryId) {
-    storeDoc = await storesCol.findOne({ subcategoryId: String(product.subcategoryId) });
+    storeDoc = await storesCol.findOne({
+      $or: [
+        { subcategoryId: String(product.subcategoryId) },
+        { subcategoryIds: String(product.subcategoryId) },
+      ],
+    });
   }
   if (!storeDoc && product.category) {
     storeDoc = await storesCol.findOne({ categoryId: String(product.category) });

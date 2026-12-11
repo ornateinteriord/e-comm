@@ -54,7 +54,8 @@ interface CategoryItem {
   isAvailable?: boolean;
   claimedBySeller?: { sellerId: string; name: string } | null;
   claimedByStore?: { storeId: string; name: string } | null;
-  subcategories?: CategoryItem[];
+  subcategories?: Array<CategoryItem & { sellerCount?: number }>;
+  sellerCount?: number;
 }
 
 export default function RegisterSellerPage() {
@@ -83,10 +84,11 @@ export default function RegisterSellerPage() {
   const [isVerifyingRef, setIsVerifyingRef] = useState(false);
   const [referralError, setReferralError] = useState<string | null>(null);
 
-  // Form State - Category & Subcategory
+  // Form State - Category & Subcategory (supports multi-select & All Subcategories)
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<CategoryItem | null>(null);
-  const [selectedSubcategory, setSelectedSubcategory] = useState<CategoryItem | null>(null);
+  const [selectedSubcategories, setSelectedSubcategories] = useState<CategoryItem[]>([]);
+  const [assignAllSubcategories, setAssignAllSubcategories] = useState(false);
   const [isLoadingCats, setIsLoadingCats] = useState(false);
 
   // Form State - Seller Details
@@ -192,8 +194,8 @@ export default function RegisterSellerPage() {
       return;
     }
 
-    if (!selectedCategory || !selectedSubcategory) {
-      setFormError('Please select both a main category and an available subcategory. Sellers are exclusively assigned to subcategories.');
+    if (!selectedCategory || (!assignAllSubcategories && selectedSubcategories.length === 0)) {
+      setFormError('Please select a main category and at least one subcategory (or choose "All Subcategories").');
       return;
     }
 
@@ -220,6 +222,13 @@ export default function RegisterSellerPage() {
 
     setIsSubmitting(true);
     try {
+      const activeSubs = assignAllSubcategories
+        ? (selectedCategory.subcategories || [])
+        : selectedSubcategories;
+      const subIds = activeSubs.map((s) => String(s.id || s._id));
+      const subNames = activeSubs.map((s) => s.name);
+      const subSlugs = activeSubs.map((s) => s.slug);
+
       const payload = {
         name: sellerName.trim(),
         typeOfSeller,
@@ -231,9 +240,11 @@ export default function RegisterSellerPage() {
         categoryId: selectedCategory.id || selectedCategory._id,
         categoryName: selectedCategory.name,
         categorySlug: selectedCategory.slug,
-        subcategoryId: selectedSubcategory.id || selectedSubcategory._id,
-        subcategoryName: selectedSubcategory.name,
-        subcategorySlug: selectedSubcategory.slug,
+        assignAllSubcategories,
+        subcategoryIds: subIds,
+        subcategoryId: !assignAllSubcategories && subIds.length === 1 ? subIds[0] : undefined,
+        subcategoryName: assignAllSubcategories ? `All Subcategories (${subNames.length})` : subNames.join(', '),
+        subcategorySlug: assignAllSubcategories ? 'all' : subSlugs.join(','),
         referralCode: verifiedReferral.code,
         address: {
           line1: line1.trim(),
@@ -266,7 +277,7 @@ export default function RegisterSellerPage() {
           mobileNumber: seller.mobileNumber,
           password,
           categoryName: seller.categoryName,
-          subcategoryName: seller.subcategoryName || selectedSubcategory.name,
+          subcategoryName: seller.subcategoryName || (assignAllSubcategories ? 'All Subcategories' : selectedSubcategories.map((s) => s.name).join(', ')),
           referralCode: verifiedReferral.code,
           referralName: verifiedReferral.name,
           referralType: verifiedReferral.type,
@@ -410,7 +421,7 @@ export default function RegisterSellerPage() {
                   </Typography>
                 </Box>
                 <Typography variant="body2" sx={{ color: '#64748B', mb: 2 }}>
-                  Sellers operate exclusively by subcategory. Choose a main department, then select an available subcategory.
+                  Choose a main department, then select one, multiple, or All Subcategories. Multiple sellers can operate in the same category and subcategory.
                 </Typography>
 
                 {isLoadingCats ? (
@@ -432,7 +443,8 @@ export default function RegisterSellerPage() {
                               elevation={0}
                               onClick={() => {
                                 setSelectedCategory(cat);
-                                setSelectedSubcategory(null);
+                                setSelectedSubcategories([]);
+                                setAssignAllSubcategories(false);
                               }}
                               sx={{
                                 p: 1.75,
@@ -465,56 +477,91 @@ export default function RegisterSellerPage() {
 
                     {selectedCategory && (
                       <Box sx={{ mt: 2, p: 2, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px solid #E2E8F0' }}>
-                        <Typography variant="caption" sx={{ fontWeight: 700, color: '#4F46E5', textTransform: 'uppercase', mb: 1, display: 'block' }}>
-                          Step B: Choose Specific Subcategory for {selectedCategory.name}
-                        </Typography>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
+                          <Typography variant="caption" sx={{ fontWeight: 700, color: '#4F46E5', textTransform: 'uppercase', display: 'block' }}>
+                            Step B: Choose Subcategories for {selectedCategory.name} (Multi-Select)
+                          </Typography>
+                          {selectedCategory.subcategories && selectedCategory.subcategories.length > 0 && (
+                            <Button
+                              type="button"
+                              size="small"
+                              variant={assignAllSubcategories ? 'contained' : 'outlined'}
+                              onClick={() => {
+                                const allSubs = selectedCategory.subcategories || [];
+                                if (assignAllSubcategories) {
+                                  setAssignAllSubcategories(false);
+                                  setSelectedSubcategories([]);
+                                } else {
+                                  setAssignAllSubcategories(true);
+                                  setSelectedSubcategories(allSubs);
+                                }
+                              }}
+                              sx={{
+                                fontWeight: 800,
+                                fontSize: '0.75rem',
+                                bgcolor: assignAllSubcategories ? '#FF7900' : '#FFFFFF',
+                                borderColor: '#FF7900',
+                                color: assignAllSubcategories ? '#FFFFFF' : '#FF7900',
+                                '&:hover': {
+                                  bgcolor: assignAllSubcategories ? '#E85D04' : '#FFF7ED',
+                                  borderColor: '#E85D04',
+                                },
+                              }}
+                            >
+                              {assignAllSubcategories ? '✓ All Subcategories Selected' : 'Select All Subcategories'}
+                            </Button>
+                          )}
+                        </Box>
                         {selectedCategory.subcategories && selectedCategory.subcategories.length > 0 ? (
                           <Grid container spacing={1.5}>
                             {selectedCategory.subcategories.map((sub: any) => {
-                              const isSubSelected = (selectedSubcategory?.id || selectedSubcategory?._id) === (sub.id || sub._id);
-                              const isTaken = !sub.isAvailable;
-                              const claimedName = sub.claimedBySeller?.name || sub.claimedByStore?.name || 'Seller';
+                              const subId = String(sub.id || sub._id);
+                              const isSubSelected = assignAllSubcategories || selectedSubcategories.some((s) => String(s.id || s._id) === subId);
+                              const sellerCount = Number(sub.sellerCount ?? sub.assignedSellers?.length ?? 0);
+
+                              const toggleSub = () => {
+                                const allSubs = selectedCategory.subcategories || [];
+                                let next: CategoryItem[];
+                                if (isSubSelected) {
+                                  next = selectedSubcategories.filter((s) => String(s.id || s._id) !== subId);
+                                } else {
+                                  next = [...selectedSubcategories, sub];
+                                }
+                                setSelectedSubcategories(next);
+                                setAssignAllSubcategories(allSubs.length > 0 && next.length === allSubs.length);
+                              };
 
                               return (
-                                <Grid item xs={12} sm={6} md={4} key={sub.id || sub._id}>
+                                <Grid item xs={12} sm={6} md={4} key={subId}>
                                   <Paper
                                     elevation={0}
-                                    onClick={() => !isTaken && setSelectedSubcategory(sub)}
+                                    onClick={toggleSub}
                                     sx={{
                                       p: 1.5,
                                       borderRadius: 2,
                                       border: '1.5px solid',
-                                      borderColor: isSubSelected ? '#4F46E5' : isTaken ? '#E2E8F0' : '#CBD5E1',
-                                      bgcolor: isSubSelected ? '#EEF2FF' : isTaken ? '#F1F5F9' : '#FFFFFF',
-                                      cursor: isTaken ? 'not-allowed' : 'pointer',
-                                      opacity: isTaken ? 0.65 : 1,
+                                      borderColor: isSubSelected ? '#4F46E5' : '#CBD5E1',
+                                      bgcolor: isSubSelected ? '#EEF2FF' : '#FFFFFF',
+                                      cursor: 'pointer',
                                       transition: 'all 0.15s ease-in-out',
                                       '&:hover': {
-                                        borderColor: isTaken ? '#E2E8F0' : '#4F46E5',
-                                        transform: isTaken ? 'none' : 'translateY(-2px)',
+                                        borderColor: '#4F46E5',
+                                        transform: 'translateY(-2px)',
                                       },
                                     }}
                                   >
                                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                      <Typography variant="subtitle2" sx={{ fontWeight: 700, color: isTaken ? '#64748B' : '#172B30' }}>
+                                      <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#172B30' }}>
                                         {sub.name}
                                       </Typography>
                                       {isSubSelected && <CheckCircleIcon sx={{ fontSize: 18, color: '#4F46E5' }} />}
                                     </Box>
                                     <Box sx={{ mt: 1 }}>
-                                      {isTaken ? (
-                                        <Chip
-                                          label={`Claimed: ${claimedName}`}
-                                          size="small"
-                                          sx={{ fontSize: '0.65rem', height: 20, bgcolor: '#E2E8F0', color: '#64748B' }}
-                                        />
-                                      ) : (
-                                        <Chip
-                                          label="Available"
-                                          size="small"
-                                          sx={{ fontSize: '0.65rem', height: 20, bgcolor: '#ECFDF5', color: '#047857', fontWeight: 700 }}
-                                        />
-                                      )}
+                                      <Chip
+                                        label={sellerCount > 0 ? `${sellerCount} active seller${sellerCount === 1 ? '' : 's'}` : 'Available'}
+                                        size="small"
+                                        sx={{ fontSize: '0.65rem', height: 20, bgcolor: '#ECFDF5', color: '#047857', fontWeight: 700 }}
+                                      />
                                     </Box>
                                   </Paper>
                                 </Grid>
@@ -531,9 +578,14 @@ export default function RegisterSellerPage() {
                   </>
                 )}
 
-                {selectedSubcategory && (
+                {(assignAllSubcategories || selectedSubcategories.length > 0) && (
                   <Alert severity="success" sx={{ mt: 2, borderRadius: 2 }}>
-                    Assigned Subcategory: <strong>{selectedSubcategory.name}</strong>
+                    Assigned Subcategories:{' '}
+                    <strong>
+                      {assignAllSubcategories
+                        ? `All Subcategories (${selectedCategory?.subcategories?.length || selectedSubcategories.length})`
+                        : selectedSubcategories.map((s) => s.name).join(', ')}
+                    </strong>
                     {selectedCategory && ` (under ${selectedCategory.name})`}
                   </Alert>
                 )}

@@ -46,6 +46,7 @@ import {
 import api from '../api/client';
 import type { ContactMessage, ContactMessageStatus } from '@ornate/types';
 import FilterOptions from '../components/FilterOptions';
+import { TablePaginationBar, usePagination } from '../components/PaginatedTable';
 import {
   buildDateQueryParams,
   DEFAULT_DATE_FILTER,
@@ -178,6 +179,7 @@ export default function ContactMessagesPage() {
 
   // Metrics
   const newCount = messages.filter((m) => m.status === 'new').length;
+  const messagesPagination = usePagination(filteredMessages, 10);
   const inProgressCount = messages.filter((m) => m.status === 'in_progress').length;
   const resolvedCount = messages.filter((m) => m.status === 'resolved').length;
 
@@ -377,7 +379,7 @@ export default function ContactMessagesPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredMessages.map((item) => {
+                messagesPagination.paginatedRows.map((item) => {
                   const cfg = STATUS_CONFIG[item.status] || STATUS_CONFIG.new;
                   const formattedDate = new Date(item.createdAt).toLocaleString('en-IN', {
                     dateStyle: 'medium',
@@ -460,6 +462,15 @@ export default function ContactMessagesPage() {
             </TableBody>
           </Table>
         </TableContainer>
+        {filteredMessages.length > 0 && (
+          <TablePaginationBar
+            count={messagesPagination.totalCount}
+            page={messagesPagination.page}
+            rowsPerPage={messagesPagination.rowsPerPage}
+            onPageChange={messagesPagination.setPage}
+            onRowsPerPageChange={messagesPagination.setRowsPerPage}
+          />
+        )}
       </Paper>
 
       {/* View & Update Details Dialog */}

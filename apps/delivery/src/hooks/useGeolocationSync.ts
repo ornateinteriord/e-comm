@@ -26,7 +26,11 @@ export function isFreshGeoPoint(point?: DeliveryGeoPoint | null): point is Deliv
   return Date.now() - parsed <= GPS_CACHE_MAX_AGE_MS;
 }
 
-export function useGeolocationSync(activeAssignmentId?: string | null): GeolocationSyncState {
+export function useGeolocationSync(
+  activeAssignmentId?: string | null,
+  options?: { deferPermissionPrompt?: boolean },
+): GeolocationSyncState {
+  const deferPermissionPrompt = Boolean(options?.deferPermissionPrompt);
   const { partner, isAuthenticated, updatePartnerProfile } = useDeliveryAuthStore();
   const initialCoords = isFreshGeoPoint(partner?.currentLocation) ? partner!.currentLocation : null;
   const [coords, setCoords] = useState<DeliveryGeoPoint | null>(initialCoords);
@@ -167,6 +171,9 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
         try {
           const perm = await Geolocation.checkPermissions();
           if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
+            if (deferPermissionPrompt) {
+              return;
+            }
             const reqPerm = await Geolocation.requestPermissions();
             if (reqPerm.location !== 'granted' && reqPerm.coarseLocation !== 'granted') {
               if (!cancelled) {
@@ -292,7 +299,7 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
         navigator.geolocation.clearWatch(webWatchId);
       }
     };
-  }, [isAuthenticated, partner?.status, partner?.isActive, isNative, syncLocationToBackend]);
+  }, [isAuthenticated, partner?.status, partner?.isActive, isNative, deferPermissionPrompt, syncLocationToBackend]);
 
   const hasFreshCoords = isFreshGeoPoint(coords);
 

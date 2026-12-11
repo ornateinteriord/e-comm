@@ -54,6 +54,7 @@ import type { DeliveryAppReleaseInfo, DeliveryPartnerProfile, DeliveryVehicleTyp
 import api from '../api/client';
 import RiderWithdrawalsPanel from '../components/delivery/RiderWithdrawalsPanel';
 import FilterOptions from '../components/FilterOptions';
+import { TablePaginationBar, usePagination } from '../components/PaginatedTable';
 import {
   buildDateQueryParams,
   DEFAULT_DATE_FILTER,
@@ -212,6 +213,8 @@ export default function DeliveryPartnersPage() {
       return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
     });
   }, [partners, statusFilter, kycFilter, dutyFilter, vehicleFilter, codFilter, dateFilter, search, sortBy]);
+
+  const partnersPagination = usePagination(filteredPartners, 10);
 
   const openEditPartnerModal = (p: DeliveryPartnerProfile) => {
     setEditPartner(p);
@@ -735,6 +738,7 @@ export default function DeliveryPartnersPage() {
                   </Typography>
                 </Box>
               ) : (
+                <>
                 <TableContainer>
                   <Table size="small">
                     <TableHead sx={{ bgcolor: '#f8fafc' }}>
@@ -749,7 +753,7 @@ export default function DeliveryPartnersPage() {
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {filteredPartners.map((p) => {
+                      {partnersPagination.paginatedRows.map((p) => {
                         const kyc = p.kycStatus || 'unverified';
                         return (
                           <TableRow key={p.id} hover>
@@ -908,6 +912,14 @@ export default function DeliveryPartnersPage() {
                     </TableBody>
                   </Table>
                 </TableContainer>
+                <TablePaginationBar
+                  count={partnersPagination.totalCount}
+                  page={partnersPagination.page}
+                  rowsPerPage={partnersPagination.rowsPerPage}
+                  onPageChange={partnersPagination.setPage}
+                  onRowsPerPageChange={partnersPagination.setRowsPerPage}
+                />
+                </>
               )}
             </Paper>
           )}

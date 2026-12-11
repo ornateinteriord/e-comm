@@ -20,6 +20,7 @@ import {
 import api from '../api/client';
 import type { DashboardMetrics } from '@ornate/types';
 import FilterOptions from '../components/FilterOptions';
+import { TablePaginationBar, usePagination } from '../components/PaginatedTable';
 import {
   DEFAULT_DATE_FILTER,
   matchesDateFilter,
@@ -71,6 +72,8 @@ export default function DashboardPage() {
       return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
     });
   }, [recentOrders, paymentFilter, fulfilmentFilter, dateFilter, search, sortBy]);
+
+  const recentOrdersPagination = usePagination(filteredRecentOrders, 10);
 
   if (isLoading) {
     return (
@@ -407,6 +410,7 @@ export default function DashboardPage() {
             <Typography variant="body2" color="text.secondary">No recent orders match the selected filters.</Typography>
           </Box>
         ) : (
+          <>
           <TableContainer sx={{ overflowX: 'auto' }}>
             <Table size="small">
               <TableHead>
@@ -421,7 +425,7 @@ export default function DashboardPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filteredRecentOrders.map((order) => (
+                {recentOrdersPagination.paginatedRows.map((order) => (
                   <TableRow key={order.id || order.orderNumber} hover sx={{ '&:last-child td': { border: 0 } }}>
                     <TableCell sx={{ fontWeight: 800, color: '#0f172a' }}>
                       {order.orderNumber}
@@ -487,6 +491,14 @@ export default function DashboardPage() {
               </TableBody>
             </Table>
           </TableContainer>
+          <TablePaginationBar
+            count={recentOrdersPagination.totalCount}
+            page={recentOrdersPagination.page}
+            rowsPerPage={recentOrdersPagination.rowsPerPage}
+            onPageChange={recentOrdersPagination.setPage}
+            onRowsPerPageChange={recentOrdersPagination.setRowsPerPage}
+          />
+          </>
         )}
       </Paper>
     </Box>

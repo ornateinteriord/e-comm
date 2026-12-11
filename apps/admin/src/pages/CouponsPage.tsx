@@ -9,6 +9,7 @@ import { Add as AddIcon, Delete as DeleteIcon } from '@mui/icons-material';
 import api from '../api/client';
 import type { Coupon } from '@ornate/types';
 import FilterOptions from '../components/FilterOptions';
+import PaginatedTable from '../components/PaginatedTable';
 import {
   DEFAULT_DATE_FILTER,
   matchesDateFilter,
@@ -202,65 +203,64 @@ export default function CouponsPage() {
         isRefreshing={isFetching}
       />
 
-      <Paper elevation={0} sx={{ borderRadius: '8px', border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}>
-        {isLoading ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-            <CircularProgress />
-          </Box>
-        ) : filteredCoupons.length === 0 ? (
-          <Box sx={{ py: 6, textAlign: 'center' }}>
-            <Typography variant="body2" color="text.secondary">
-              {coupons.length === 0 ? 'No coupons created yet.' : 'No coupons match the current filters.'}
-            </Typography>
-          </Box>
-        ) : (
-          <TableContainer sx={{ overflowX: 'auto' }}>
-            <Table>
-              <TableHead sx={{ bgcolor: '#f8fafc' }}>
-                <TableRow>
-                  <TableCell sx={{ fontWeight: 800 }}>Code</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Discount Type</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Discount Value</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Min Order (₹)</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Max Cap (₹)</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Status</TableCell>
-                  <TableCell sx={{ fontWeight: 800, textAlign: 'right' }}>Actions</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {filteredCoupons.map((c) => (
-                  <TableRow key={c.id || (c as any)._id} hover>
-                    <TableCell>
-                      <Chip label={c.code} color="primary" sx={{ fontWeight: 900 }} />
-                    </TableCell>
-                    <TableCell sx={{ textTransform: 'uppercase', fontWeight: 600 }}>{c.type}</TableCell>
-                    <TableCell sx={{ fontWeight: 800 }}>
-                      {c.type === 'percentage' ? `${c.value}% OFF` : `₹${(c.value / 100).toFixed(0)} OFF`}
-                    </TableCell>
-                    <TableCell>₹{((c.minOrderValue / 100)).toFixed(0)}</TableCell>
-                    <TableCell>
-                      {c.maxDiscountAmount ? `₹${(c.maxDiscountAmount / 100).toFixed(0)}` : 'No Cap'}
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        label={c.isActive ? 'ACTIVE' : 'INACTIVE'}
-                        size="small"
-                        color={c.isActive ? 'success' : 'default'}
-                        sx={{ fontWeight: 800, fontSize: 10 }}
-                      />
-                    </TableCell>
-                    <TableCell sx={{ textAlign: 'right' }}>
-                      <IconButton size="small" color="error" onClick={() => deleteMutation.mutate(c.id || (c as any)._id)}>
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </Paper>
+      <PaginatedTable
+        rows={filteredCoupons}
+        getRowKey={(c) => String(c.id || (c as any)._id)}
+        isLoading={isLoading}
+        size="medium"
+        emptyMessage={coupons.length === 0 ? 'No coupons created yet.' : 'No coupons match the current filters.'}
+        columns={[
+          {
+            id: 'code',
+            label: 'Code',
+            render: (c) => <Chip label={c.code} color="primary" sx={{ fontWeight: 900 }} />,
+          },
+          {
+            id: 'type',
+            label: 'Discount Type',
+            cellSx: { textTransform: 'uppercase', fontWeight: 600 },
+            render: (c) => c.type,
+          },
+          {
+            id: 'value',
+            label: 'Discount Value',
+            cellSx: { fontWeight: 800 },
+            render: (c) => (c.type === 'percentage' ? `${c.value}% OFF` : `₹${(c.value / 100).toFixed(0)} OFF`),
+          },
+          {
+            id: 'minOrder',
+            label: 'Min Order (₹)',
+            render: (c) => `₹${(c.minOrderValue / 100).toFixed(0)}`,
+          },
+          {
+            id: 'maxCap',
+            label: 'Max Cap (₹)',
+            render: (c) => (c.maxDiscountAmount ? `₹${(c.maxDiscountAmount / 100).toFixed(0)}` : 'No Cap'),
+          },
+          {
+            id: 'status',
+            label: 'Status',
+            render: (c) => (
+              <Chip
+                label={c.isActive ? 'ACTIVE' : 'INACTIVE'}
+                size="small"
+                color={c.isActive ? 'success' : 'default'}
+                sx={{ fontWeight: 800, fontSize: 10 }}
+              />
+            ),
+          },
+          {
+            id: 'actions',
+            label: 'Actions',
+            align: 'right',
+            render: (c) => (
+              <IconButton size="small" color="error" onClick={() => deleteMutation.mutate(c.id || (c as any)._id)}>
+                <DeleteIcon fontSize="small" />
+              </IconButton>
+            ),
+          },
+        ]}
+      />
 
       {/* Create Dialog */}
       <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth>

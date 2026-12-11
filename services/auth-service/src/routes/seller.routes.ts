@@ -9,6 +9,7 @@ import {
   updateSellerMe,
   adminListSellers,
   adminCreateSeller,
+  adminUpdateSeller,
   adminUpdateSellerStatus,
   adminDeleteSeller,
   adminResetSellerPassword,
@@ -64,6 +65,11 @@ router.post('/api/v1/admin/sellers', attachUser, requireRole('admin'), adminCrea
 router.post('/admin/sellers', attachUser, requireRole('admin'), adminCreateSeller);
 router.post('/api/v1/admin/stores', attachUser, requireRole('admin'), adminCreateSeller);
 router.post('/admin/stores', attachUser, requireRole('admin'), adminCreateSeller);
+
+router.patch('/api/v1/admin/sellers/:id', attachUser, requireRole('admin'), adminUpdateSeller);
+router.patch('/admin/sellers/:id', attachUser, requireRole('admin'), adminUpdateSeller);
+router.patch('/api/v1/admin/stores/:id', attachUser, requireRole('admin'), adminUpdateSeller);
+router.patch('/admin/stores/:id', attachUser, requireRole('admin'), adminUpdateSeller);
 
 router.patch('/api/v1/admin/sellers/:id/status', attachUser, requireRole('admin'), adminUpdateSellerStatus);
 router.patch('/admin/sellers/:id/status', attachUser, requireRole('admin'), adminUpdateSellerStatus);

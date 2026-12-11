@@ -7,6 +7,7 @@ import {
 import api from '../api/client';
 import type { AuditLog } from '@ornate/types';
 import FilterOptions from '../components/FilterOptions';
+import PaginatedTable from '../components/PaginatedTable';
 import {
   buildDateQueryParams,
   DEFAULT_DATE_FILTER,
@@ -163,46 +164,44 @@ export default function AuditLogsPage() {
         exportDisabled={filteredLogs.length === 0}
       />
 
-      <Paper elevation={0} sx={{ borderRadius: '8px', border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}>
-        {isLoading ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-            <CircularProgress />
-          </Box>
-        ) : filteredLogs.length === 0 ? (
-          <Box sx={{ py: 6, textAlign: 'center' }}>
-            <Typography variant="body2" color="text.secondary">
-              {logs.length === 0 ? 'No audit logs recorded yet.' : 'No audit logs match the selected filters.'}
-            </Typography>
-          </Box>
-        ) : (
-          <TableContainer sx={{ overflowX: 'auto' }}>
-            <Table>
-              <TableHead sx={{ bgcolor: '#f8fafc' }}>
-                <TableRow>
-                  <TableCell sx={{ fontWeight: 800 }}>Timestamp</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Action</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Target Model</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Target ID</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Actor</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {filteredLogs.map((log, idx) => (
-                  <TableRow key={log.id || (log as any)._id || idx} hover>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{new Date(log.createdAt).toLocaleString()}</TableCell>
-                    <TableCell>
-                      <Chip label={log.action} size="small" color="primary" sx={{ fontWeight: 700, fontSize: 11 }} />
-                    </TableCell>
-                    <TableCell sx={{ fontWeight: 600 }}>{log.targetModel}</TableCell>
-                    <TableCell sx={{ color: 'text.secondary', fontFamily: 'monospace' }}>{log.targetId}</TableCell>
-                    <TableCell sx={{ color: 'text.secondary' }}>{log.actorId || 'system'}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </Paper>
+      <PaginatedTable
+        rows={filteredLogs}
+        getRowKey={(log, idx) => String(log.id || (log as any)._id || idx)}
+        isLoading={isLoading}
+        size="medium"
+        emptyMessage={logs.length === 0 ? 'No audit logs recorded yet.' : 'No audit logs match the selected filters.'}
+        columns={[
+          {
+            id: 'createdAt',
+            label: 'Timestamp',
+            cellSx: { whiteSpace: 'nowrap' },
+            render: (log) => new Date(log.createdAt).toLocaleString(),
+          },
+          {
+            id: 'action',
+            label: 'Action',
+            render: (log) => <Chip label={log.action} size="small" color="primary" sx={{ fontWeight: 700, fontSize: 11 }} />,
+          },
+          {
+            id: 'targetModel',
+            label: 'Target Model',
+            cellSx: { fontWeight: 600 },
+            render: (log) => log.targetModel,
+          },
+          {
+            id: 'targetId',
+            label: 'Target ID',
+            cellSx: { color: 'text.secondary', fontFamily: 'monospace' },
+            render: (log) => log.targetId,
+          },
+          {
+            id: 'actorId',
+            label: 'Actor',
+            cellSx: { color: 'text.secondary' },
+            render: (log) => log.actorId || 'system',
+          },
+        ]}
+      />
     </Box>
   );
 }

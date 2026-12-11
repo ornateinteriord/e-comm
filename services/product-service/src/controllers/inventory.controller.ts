@@ -1,5 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { InventoryItem, InventoryMovement } from '../models/inventory.model.js';
+import { Product } from '../models/product.model.js';
+import { syncMissingProductsToInventory } from '../utils/inventory-sync.js';
 import { buildDateRangeCondition } from '../utils/date-filter.js';
 
 export async function checkStock(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -209,6 +211,10 @@ export async function adminListInventory(req: Request, res: Response, next: Next
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
     const { search, lowStockOnly, dateFrom, dateTo } = req.query;
 
+    if (page === 1 && !search) {
+      await syncMissingProductsToInventory(req.user?.email || 'Auto Sync');
+    }
+
     const filter: Record<string, unknown> = {};
     if (search) {
       const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -290,6 +296,10 @@ export async function adminAdjustStock(req: Request, res: Response, next: NextFu
       reason: reason || 'Manual adjustment by admin',
       performedBy: req.user?.email || 'Admin',
     });
+
+    if (!variantId) {
+      await Product.findByIdAndUpdate(productId, { $set: { stock: inv.quantity } }).catch(() => {});
+    }
 
     res.json({ success: true, data: inv, message: 'Stock adjusted successfully.' });
   } catch (err) {

@@ -150,6 +150,45 @@ public class OrderAlertPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void requestLocationPermission(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.resolve(new JSObject());
+            return;
+        }
+        if (isGranted(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) {
+            call.resolve(buildPermissionReport(ctx));
+            return;
+        }
+        requestPermissionForAlias("location", call, "corePermsCallback");
+    }
+
+    @PluginMethod
+    public void requestMediaPermissions(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.resolve(new JSObject());
+            return;
+        }
+        boolean hasCamera = isGranted(ctx, Manifest.permission.CAMERA);
+        boolean hasFiles = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            ? isGranted(ctx, Manifest.permission.READ_MEDIA_IMAGES)
+            : isGranted(ctx, Manifest.permission.READ_EXTERNAL_STORAGE);
+        if (hasCamera && hasFiles) {
+            call.resolve(buildPermissionReport(ctx));
+            return;
+        }
+        String filesAlias = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            ? "mediaImages"
+            : "legacyStorage";
+        requestPermissionForAliases(
+            new String[] { "camera", filesAlias },
+            call,
+            "corePermsCallback"
+        );
+    }
+
+    @PluginMethod
     public void requestNotificationPermission(PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             JSObject res = new JSObject();

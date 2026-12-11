@@ -29,6 +29,7 @@ import {
 import api from '../api/client';
 import InvoiceViewerDialog from '../components/InvoiceViewerDialog';
 import FilterOptions from '../components/FilterOptions';
+import { TablePaginationBar, usePagination } from '../components/PaginatedTable';
 import {
   buildDateQueryParams,
   DEFAULT_DATE_FILTER,
@@ -136,6 +137,8 @@ export default function OrdersPage() {
       return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
     });
   }, [allOrders, fulfilmentFilter, paymentFilter, pickupFilter, dispatchFilter, dateFilter, search, sortBy]);
+
+  const ordersPagination = usePagination(filteredOrders, 10);
 
   const handleExportCsv = () => {
     exportRowsToCsv(
@@ -600,6 +603,7 @@ export default function OrdersPage() {
             </Typography>
           </Box>
         ) : (
+          <>
           <TableContainer sx={{ overflowX: 'auto' }}>
             <Table size="small">
               <TableHead sx={{ bgcolor: '#f8fafc' }}>
@@ -617,7 +621,7 @@ export default function OrdersPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filteredOrders.map((order) => (
+                {ordersPagination.paginatedRows.map((order) => (
                   <TableRow key={order.id || order.orderNumber} hover>
                     <TableCell sx={{ fontWeight: 800, color: '#0f172a' }}>{order.orderNumber}</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>{(order as any).customerName || order.shippingAddress?.name || 'Customer'}</TableCell>
@@ -876,6 +880,14 @@ export default function OrdersPage() {
               </TableBody>
             </Table>
           </TableContainer>
+          <TablePaginationBar
+            count={ordersPagination.totalCount}
+            page={ordersPagination.page}
+            rowsPerPage={ordersPagination.rowsPerPage}
+            onPageChange={ordersPagination.setPage}
+            onRowsPerPageChange={ordersPagination.setRowsPerPage}
+          />
+          </>
         )}
       </Paper>
 

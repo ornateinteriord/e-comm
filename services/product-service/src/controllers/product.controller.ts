@@ -10,12 +10,22 @@ import { validatePrices } from '@ornate/pricing-utils';
 import { createLogger } from '@ornate/logger';
 import { emitSearchEvent } from '../utils/search-event.js';
 import { allocateStockForProduct, autoAssignUnassignedStockToSeller } from '../utils/stock-allocation.js';
+import { syncProductToInventory } from '../utils/inventory-sync.js';
 import { buildDateRangeCondition } from '../utils/date-filter.js';
 
 const log = createLogger('product-controller');
 
 function generateSlug(name: string, sku: string): string {
   return `${slugify(name, { lower: true, strict: true })}-${sku.toLowerCase()}`;
+}
+
+function generateAutoSku(brand?: string, name?: string): string {
+  const prefixSource = (brand || name || 'PRD').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const prefix = (prefixSource.slice(0, 3) || 'PRD').padEnd(3, 'X');
+  const titleSource = (name || 'ITEM').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const mid = (titleSource.slice(0, 3) || 'ITM').padEnd(3, '0');
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `${prefix}-${mid}-${rand}`;
 }
 
 /**
@@ -330,8 +340,8 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       pricing: { ...pricing },
       stock: incomingStock,
       lowStockThreshold: lowStockThreshold ?? 5,
-      status: status ?? 'draft',
-      isPublished: isPublished ?? false,
+      status: status ?? 'active',
+      isPublished: isPublished ?? true,
       isFeatured: Boolean(isFeatured),
       attributes: attributes ?? [],
       variants: (variants ?? []).map((v: Record<string, unknown>) => ({ ...v, id: uuidv4() })),
@@ -347,8 +357,14 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       priceHistory: [{ changedBy: req.user!.userId, changedAt: new Date(), snapshot: pricing }],
     });
 
-    // Emit search index event
-    await emitSearchEvent(product.id as string, 'upsert');
+    await Promise.all([
+      emitSearchEvent(product.id as string, 'upsert'),
+      syncProductToInventory(product, {
+        reason: 'Product created by admin',
+        performedBy: req.user?.email || 'Admin',
+        movementType: 'restock',
+      }),
+    ]);
 
     log.info({ productId: product.id, sku: product.sku }, 'Product created');
     res.status(201).json({ success: true, data: serializeAdminProduct(product) });
@@ -453,7 +469,14 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     }
 
     await product.save();
-    await emitSearchEvent(product.id as string, 'upsert');
+    await Promise.all([
+      emitSearchEvent(product.id as string, 'upsert'),
+      syncProductToInventory(product, {
+        reason: 'Product updated by admin',
+        performedBy: req.user?.email || 'Admin',
+        movementType: 'adjustment',
+      }),
+    ]);
 
     log.info({ productId: id }, 'Product updated');
     res.json({ success: true, data: serializeAdminProduct(product) });
@@ -550,9 +573,46 @@ export async function getAdminProduct(req: Request, res: Response, next: NextFun
 // SELLER PORTAL PRODUCT CONTROLLERS
 // ==========================================
 
-function buildSellerProductScope(user?: { categoryId?: string; subcategoryId?: string }): Record<string, unknown> {
+function buildSellerProductScope(user?: {
+  categoryId?: string;
+  subcategoryId?: string;
+  subcategoryIds?: string[];
+  assignAllSubcategories?: boolean;
+}): Record<string, unknown> {
   const categoryId = user?.categoryId;
   const subcategoryId = user?.subcategoryId;
+  const subcategoryIds = Array.isArray(user?.subcategoryIds)
+    ? user!.subcategoryIds.map((id) => String(id).trim()).filter(Boolean)
+    : [];
+  const assignAll = Boolean(user?.assignAllSubcategories);
+
+  if (assignAll && categoryId) {
+    const catMatch = mongoose.Types.ObjectId.isValid(categoryId)
+      ? { $in: [categoryId, new mongoose.Types.ObjectId(categoryId)] }
+      : categoryId;
+    const subcatObjIds = subcategoryIds
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+    return {
+      $or: [
+        { category: catMatch },
+        ...(subcategoryIds.length > 0 ? [{ subcategoryId: { $in: subcategoryIds } }] : []),
+        ...(subcatObjIds.length > 0 ? [{ subcategory: { $in: subcatObjIds } }] : []),
+      ],
+    };
+  }
+
+  if (subcategoryIds.length > 0) {
+    const subcatObjIds = subcategoryIds
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+    return {
+      $or: [
+        { subcategoryId: { $in: subcategoryIds } },
+        ...(subcatObjIds.length > 0 ? [{ subcategory: { $in: subcatObjIds } }] : []),
+      ],
+    };
+  }
 
   // Sellers operate at subcategory level whenever assigned a distinct subcategory
   if (subcategoryId && subcategoryId !== categoryId) {
@@ -585,13 +645,15 @@ function buildSellerProductScope(user?: { categoryId?: string; subcategoryId?: s
 
 /**
  * GET /api/v1/seller/products
- * Returns all products within the seller's assigned subcategory (or fallback category).
+ * Returns all products within the seller's assigned subcategories (or category).
  */
 export async function sellerListProducts(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const categoryId = req.user?.categoryId;
     const subcategoryId = req.user?.subcategoryId;
-    if (!categoryId && !subcategoryId) {
+    const subcategoryIds = Array.isArray(req.user?.subcategoryIds) ? req.user!.subcategoryIds : [];
+    const assignAll = Boolean(req.user?.assignAllSubcategories);
+    if (!categoryId && !subcategoryId && subcategoryIds.length === 0 && !assignAll) {
       res.status(400).json({ success: false, error: { code: 'CATEGORY_REQUIRED', message: 'Seller has no subcategory or category assigned.' } });
       return;
     }
@@ -627,7 +689,7 @@ export async function sellerListProducts(req: Request, res: Response, next: Next
     res.json({
       success: true,
       data: {
-        items: products.map((p) => serializePublicProduct(p)),
+        items: products.map((p) => serializeAdminProduct(p)),
         pagination: {
           page, limit, total,
           totalPages: Math.ceil(total / limit),
@@ -649,7 +711,9 @@ export async function sellerCreateProduct(req: Request, res: Response, next: Nex
   try {
     const categoryId = req.user?.categoryId;
     const sellerId = req.user?.sellerId || req.user?.storeId;
-    if (!categoryId && !req.user?.subcategoryId) {
+    const userSubIds = Array.isArray(req.user?.subcategoryIds) ? req.user!.subcategoryIds : [];
+    const assignAll = Boolean(req.user?.assignAllSubcategories);
+    if (!categoryId && !req.user?.subcategoryId && userSubIds.length === 0 && !assignAll) {
       res.status(400).json({ success: false, error: { code: 'CATEGORY_REQUIRED', message: 'Seller has no subcategory or category assigned.' } });
       return;
     }
@@ -663,9 +727,15 @@ export async function sellerCreateProduct(req: Request, res: Response, next: Nex
 
     const pricePayload = {
       mrp: Number(pricing?.mrp ?? 0),
+      baseSellingPrice: pricing?.baseSellingPrice != null ? Number(pricing.baseSellingPrice) : null,
+      gstRate: pricing?.gstRate != null ? Number(pricing.gstRate) : 18,
+      gstAmount: pricing?.gstAmount != null ? Number(pricing.gstAmount) : null,
       sellingPrice: Number(pricing?.sellingPrice ?? 0),
       inwardPrice: Number(pricing?.inwardPrice ?? pricing?.sellingPrice ?? 0),
+      baseDealPrice: pricing?.baseDealPrice != null ? Number(pricing.baseDealPrice) : null,
+      dealGstAmount: pricing?.dealGstAmount != null ? Number(pricing.dealGstAmount) : null,
       dealPrice: pricing?.dealPrice ? Number(pricing.dealPrice) : null,
+      gstIncludedInInput: Boolean(pricing?.gstIncludedInInput),
       deal: pricing?.deal ?? null,
     };
 
@@ -678,19 +748,32 @@ export async function sellerCreateProduct(req: Request, res: Response, next: Nex
       return;
     }
 
-    const skuUpper = String(sku || '').toUpperCase().trim();
+    let skuUpper = String(sku || '').toUpperCase().trim();
+    if (!skuUpper) {
+      skuUpper = generateAutoSku(brand, name);
+    }
     const skuExists = await Product.findOne({ sku: skuUpper });
     if (skuExists) {
-      res.status(409).json({
-        success: false,
-        error: { code: 'SKU_IN_USE', message: `SKU ${skuUpper} is already in use.` },
-      });
-      return;
+      if (!String(sku || '').trim()) {
+        skuUpper = `${skuUpper}-${Math.floor(10 + Math.random() * 89)}`;
+      } else {
+        res.status(409).json({
+          success: false,
+          error: { code: 'SKU_IN_USE', message: `SKU ${skuUpper} is already in use.` },
+        });
+        return;
+      }
     }
 
     const slug = generateSlug(name, skuUpper);
 
-    const targetSubcatId = (req.user?.subcategoryId || req.body.subcategoryId || categoryId)?.toString();
+    const requestedSubcatId = req.body.subcategoryId ? String(req.body.subcategoryId).trim() : undefined;
+    const targetSubcatId = (
+      requestedSubcatId ||
+      req.user?.subcategoryId ||
+      (userSubIds.length === 1 ? userSubIds[0] : undefined) ||
+      categoryId
+    )?.toString();
     let resolvedRootCatId = categoryId;
     let subcatDoc: any = null;
     let subcatName: string | undefined = undefined;
@@ -755,12 +838,19 @@ export async function sellerCreateProduct(req: Request, res: Response, next: Nex
       priceHistory: [{ changedBy: req.user!.userId, changedAt: new Date(), snapshot: pricePayload }],
     });
 
-    await emitSearchEvent(product.id as string, 'upsert');
+    await Promise.all([
+      emitSearchEvent(product.id as string, 'upsert'),
+      syncProductToInventory(product, {
+        reason: `Product created by seller (${sellerId || 'Seller'})`,
+        performedBy: req.user?.email || sellerId || 'Seller',
+        movementType: 'restock',
+      }),
+    ]);
     log.info({ productId: product.id, sku: product.sku, sellerId, subcategoryId: targetSubcatId }, 'Product created by seller');
 
     res.status(201).json({
       success: true,
-      data: serializePublicProduct(product),
+      data: serializeAdminProduct(product),
       message: 'Product created successfully.',
     });
   } catch (err) {
@@ -813,9 +903,15 @@ export async function sellerUpdateProduct(req: Request, res: Response, next: Nex
     if (pricing) {
       const pricePayload = {
         mrp: Number(pricing.mrp ?? product.pricing.mrp),
+        baseSellingPrice: pricing.baseSellingPrice !== undefined ? pricing.baseSellingPrice : product.pricing.baseSellingPrice,
+        gstRate: pricing.gstRate !== undefined ? Number(pricing.gstRate) : (product.pricing.gstRate ?? 18),
+        gstAmount: pricing.gstAmount !== undefined ? pricing.gstAmount : product.pricing.gstAmount,
         sellingPrice: Number(pricing.sellingPrice ?? product.pricing.sellingPrice),
         inwardPrice: Number(pricing.inwardPrice ?? product.pricing.inwardPrice ?? product.pricing.sellingPrice),
+        baseDealPrice: pricing.baseDealPrice !== undefined ? pricing.baseDealPrice : product.pricing.baseDealPrice,
+        dealGstAmount: pricing.dealGstAmount !== undefined ? pricing.dealGstAmount : product.pricing.dealGstAmount,
         dealPrice: pricing.dealPrice !== undefined ? pricing.dealPrice : product.pricing.dealPrice,
+        gstIncludedInInput: pricing.gstIncludedInInput !== undefined ? Boolean(pricing.gstIncludedInInput) : Boolean((product.pricing as any).gstIncludedInInput),
         deal: pricing.deal !== undefined ? pricing.deal : product.pricing.deal,
       };
       product.pricing = pricePayload as any;
@@ -832,11 +928,18 @@ export async function sellerUpdateProduct(req: Request, res: Response, next: Nex
     }
 
     await product.save();
-    await emitSearchEvent(product.id as string, 'upsert');
+    await Promise.all([
+      emitSearchEvent(product.id as string, 'upsert'),
+      syncProductToInventory(product, {
+        reason: 'Product updated by seller',
+        performedBy: req.user?.email || req.user?.sellerId || 'Seller',
+        movementType: 'adjustment',
+      }),
+    ]);
 
     res.json({
       success: true,
-      data: serializePublicProduct(product),
+      data: serializeAdminProduct(product),
       message: 'Product updated successfully.',
     });
   } catch (err) {
@@ -944,6 +1047,8 @@ export async function getPublicSellerProducts(req: Request, res: Response, next:
     const scopeFilter = buildSellerProductScope({
       categoryId: seller.categoryId ? String(seller.categoryId) : undefined,
       subcategoryId: seller.subcategoryId ? String(seller.subcategoryId) : undefined,
+      subcategoryIds: Array.isArray(seller.subcategoryIds) ? seller.subcategoryIds.map(String) : undefined,
+      assignAllSubcategories: Boolean(seller.assignAllSubcategories),
     });
     const scopeClauses = Array.isArray((scopeFilter as any).$or) ? (scopeFilter as any).$or : [];
     const matchClauses: Record<string, unknown>[] = [
@@ -1084,6 +1189,9 @@ export async function adminAutoAssignStock(req: Request, res: Response, next: Ne
       storeId: effectiveId,
       name: seller.name,
       subcategoryId: seller.subcategoryId || seller.categoryId,
+      subcategoryIds: Array.isArray(seller.subcategoryIds) ? seller.subcategoryIds.map(String) : undefined,
+      assignAllSubcategories: Boolean(seller.assignAllSubcategories),
+      categoryId: seller.categoryId ? String(seller.categoryId) : null,
       maxStockLimit: seller.maxStockLimit,
       currentStockTotal: seller.currentStockTotal,
     });

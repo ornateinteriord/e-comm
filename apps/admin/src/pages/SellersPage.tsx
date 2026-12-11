@@ -26,6 +26,13 @@ import {
   ToggleButtonGroup,
   ToggleButton,
   Snackbar,
+  Checkbox,
+  ListItemText,
+  FormControl,
+  InputLabel,
+  Select,
+  OutlinedInput,
+  FormHelperText,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -38,10 +45,13 @@ import {
   Block as SuspendedIcon,
   Delete as DeleteIcon,
   Inventory as InventoryIcon,
+  Edit as EditIcon,
 } from '@mui/icons-material';
 import maplibregl from 'maplibre-gl';
 import api from '../api/client';
 import FilterOptions from '../components/FilterOptions';
+import { TablePaginationBar, usePagination } from '../components/PaginatedTable';
+import MapLocationPicker, { type LocationData } from '../components/MapLocationPicker';
 import {
   buildDateQueryParams,
   DEFAULT_DATE_FILTER,
@@ -86,7 +96,8 @@ export default function SellersPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const [subcategoryId, setSubcategoryId] = useState('');
+  const [subcategoryIds, setSubcategoryIds] = useState<string[]>([]);
+  const [assignAllSubcategories, setAssignAllSubcategories] = useState(false);
   const [referralCode, setReferralCode] = useState('');
   const [line1, setLine1] = useState('');
   const [city, setCity] = useState('');
@@ -94,6 +105,17 @@ export default function SellersPage() {
   const [pincode, setPincode] = useState('');
   const [lat, setLat] = useState('12.9716');
   const [lng, setLng] = useState('77.5946');
+  const [formattedAddress, setFormattedAddress] = useState('');
+
+  // Edit Seller Dialog State
+  const [editingSeller, setEditingSeller] = useState<any | null>(null);
+  const [editCategoryId, setEditCategoryId] = useState('');
+  const [editSubcategoryIds, setEditSubcategoryIds] = useState<string[]>([]);
+  const [editAssignAllSubcategories, setEditAssignAllSubcategories] = useState(false);
+  const [editTypeOfSeller, setEditTypeOfSeller] = useState('Standard (Fulfillment Hub)');
+  const [editMaxStockLimit, setEditMaxStockLimit] = useState<number | string>(2500);
+  const [isUpdatingSeller, setIsUpdatingSeller] = useState(false);
+  const [editModalError, setEditModalError] = useState<string | null>(null);
 
   // Map Container Ref
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -226,23 +248,123 @@ export default function SellersPage() {
     }
   };
 
+  const handleMapLocationChange = (loc: LocationData) => {
+    setLat(String(loc.lat));
+    setLng(String(loc.lng));
+    if (loc.formattedAddress) setFormattedAddress(loc.formattedAddress);
+    if (loc.city) setCity(loc.city);
+    if (loc.state) setStateName(loc.state);
+    if (loc.pincode) setPincode(loc.pincode);
+    if (loc.line1 && !line1.trim()) setLine1(loc.line1);
+  };
+
+  const handleSubcategorySelectionChange = (
+    selectedValues: string[],
+    catIdValue: string,
+    setIds: (ids: string[]) => void,
+    setAll: (all: boolean) => void,
+  ) => {
+    const selCat = categories.find((c) => (c.id || c._id) === catIdValue);
+    const allIds: string[] = (selCat?.subcategories || []).map((sc: any) => String(sc.id || sc._id));
+
+    if (selectedValues.includes('__ALL__')) {
+      const wasAll = allIds.length > 0 && allIds.every((id) => selectedValues.includes(id));
+      if (wasAll) {
+        setIds([]);
+        setAll(false);
+      } else {
+        setIds(allIds);
+        setAll(true);
+      }
+      return;
+    }
+
+    const filtered = selectedValues.filter((v) => v !== '__ALL__');
+    setIds(filtered);
+    setAll(allIds.length > 0 && allIds.every((id) => filtered.includes(id)));
+  };
+
+  const handleOpenEditSeller = (s: any) => {
+    setEditingSeller(s);
+    const catId = String(s.categoryId || '');
+    setEditCategoryId(catId);
+    const selCat = categories.find((c) => (c.id || c._id) === catId);
+    const allCatSubIds: string[] = (selCat?.subcategories || []).map((sc: any) => String(sc.id || sc._id));
+    const isAll = Boolean(s.assignAllSubcategories);
+    const existingSubIds: string[] = isAll
+      ? allCatSubIds
+      : Array.isArray(s.subcategoryIds) && s.subcategoryIds.length > 0
+        ? s.subcategoryIds.map(String)
+        : s.subcategoryId
+          ? [String(s.subcategoryId)]
+          : [];
+    setEditAssignAllSubcategories(isAll);
+    setEditSubcategoryIds(existingSubIds);
+    setEditTypeOfSeller(s.typeOfSeller || s.typeOfStore || 'Standard (Fulfillment Hub)');
+    setEditMaxStockLimit(s.maxStockLimit ?? 2500);
+    setEditModalError(null);
+  };
+
+  const handleSaveEditSeller = async () => {
+    if (!editingSeller) return;
+    setEditModalError(null);
+
+    if (!editCategoryId || (!editAssignAllSubcategories && editSubcategoryIds.length === 0)) {
+      setEditModalError('Please select a Main Category and at least one Subcategory (or All Subcategories).');
+      return;
+    }
+
+    const selCat = categories.find((c) => (c.id || c._id) === editCategoryId);
+    setIsUpdatingSeller(true);
+    try {
+      const targetId = editingSeller.id || editingSeller._id;
+      const payload = {
+        categoryId: selCat?.id || selCat?._id || editCategoryId,
+        categoryName: selCat?.name || editingSeller.categoryName,
+        categorySlug: selCat?.slug || editingSeller.categorySlug,
+        assignAllSubcategories: editAssignAllSubcategories,
+        subcategoryIds: editSubcategoryIds,
+        subcategoryId: editAssignAllSubcategories ? undefined : (editSubcategoryIds.length === 1 ? editSubcategoryIds[0] : undefined),
+        typeOfSeller: editTypeOfSeller,
+        typeOfStore: editTypeOfSeller,
+        maxStockLimit: Number(editMaxStockLimit) || 2500,
+      };
+      const resp = await api
+        .patch(`/admin/sellers/${targetId}`, payload)
+        .catch(() => api.patch(`/admin/stores/${targetId}`, payload));
+      if (resp.data?.success) {
+        setEditingSeller(null);
+        setToast({ open: true, message: 'Seller categories & capacity updated!', severity: 'success' });
+        loadData();
+      } else {
+        setEditModalError(resp.data?.error?.message || 'Failed to update seller.');
+      }
+    } catch (err: any) {
+      setEditModalError(err.response?.data?.error?.message || 'Failed to update seller.');
+    } finally {
+      setIsUpdatingSeller(false);
+    }
+  };
+
   // Handle Add Seller Submit
   const handleCreateSeller = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
 
     const cleanMobile = mobileNumber.replace(/\D/g, '').trim();
-    if (!name.trim() || !ownerName.trim() || !cleanMobile || !password || !categoryId || !subcategoryId || !referralCode.trim()) {
-      setModalError('Seller Name, Owner Name, Mobile, Password, Main Category, Subcategory, and Sponsor Code are required.');
+    if (!name.trim() || !ownerName.trim() || !cleanMobile || !password || !categoryId || (!assignAllSubcategories && subcategoryIds.length === 0) || !referralCode.trim()) {
+      setModalError('Seller Name, Owner Name, Mobile, Password, Main Category, Subcategory selection, and Sponsor Code are required.');
       return;
     }
 
     const selectedCat = categories.find((c) => (c.id || c._id) === categoryId);
     const subcats = selectedCat?.subcategories || [];
-    const selectedSubcat = subcats.find((sc: any) => (sc.id || sc._id) === subcategoryId);
+    const selectedSubcats = assignAllSubcategories
+      ? subcats
+      : subcats.filter((sc: any) => subcategoryIds.includes(String(sc.id || sc._id)));
 
-    if (!selectedSubcat) {
-      setModalError('Sellers are assigned to subcategories only. Please select a valid subcategory.');
+    if (!assignAllSubcategories && selectedSubcats.length === 0) {
+      setModalError('Please select at least one subcategory or choose "All Subcategories".');
       return;
     }
 
@@ -260,9 +382,15 @@ export default function SellersPage() {
         categoryId: selectedCat?.id || selectedCat?._id || categoryId,
         categoryName: selectedCat?.name || 'General',
         categorySlug: selectedCat?.slug || 'general',
-        subcategoryId: selectedSubcat.id || selectedSubcat._id || subcategoryId,
-        subcategoryName: selectedSubcat.name || 'General',
-        subcategorySlug: selectedSubcat.slug || 'general',
+        assignAllSubcategories,
+        subcategoryIds: selectedSubcats.map((sc: any) => String(sc.id || sc._id)),
+        subcategoryId: !assignAllSubcategories && selectedSubcats.length === 1 ? String(selectedSubcats[0].id || selectedSubcats[0]._id) : undefined,
+        subcategoryName: assignAllSubcategories
+          ? `All Subcategories (${selectedSubcats.length})`
+          : selectedSubcats.map((sc: any) => sc.name).join(', '),
+        subcategorySlug: assignAllSubcategories
+          ? 'all'
+          : selectedSubcats.map((sc: any) => sc.slug).join(','),
         referralCode: referralCode.trim(),
         address: {
           line1: line1.trim() || 'Seller Address',
@@ -274,6 +402,7 @@ export default function SellersPage() {
         location: {
           lat: parseFloat(lat) || 12.9716,
           lng: parseFloat(lng) || 77.5946,
+          formattedAddress: formattedAddress || undefined,
         },
       };
 
@@ -287,13 +416,15 @@ export default function SellersPage() {
         setEmail('');
         setPassword('');
         setCategoryId('');
-        setSubcategoryId('');
+        setSubcategoryIds([]);
+        setAssignAllSubcategories(false);
         setMaxStockLimit(2500);
         setReferralCode('');
         setLine1('');
         setCity('');
         setStateName('');
         setPincode('');
+        setFormattedAddress('');
         setToast({ open: true, message: 'Seller created successfully!', severity: 'success' });
         loadData();
       } else {
@@ -489,6 +620,7 @@ export default function SellersPage() {
   }, [viewMode, filteredSellers]);
 
   // Metric counts
+  const sellersPagination = usePagination(filteredSellers, 10);
   const totalSellers = sellers.length;
   const activeSellers = sellers.filter((s) => s.status === 'active').length;
   const pendingSellers = sellers.filter((s) => s.status === 'pending_approval').length;
@@ -689,6 +821,7 @@ export default function SellersPage() {
               </Typography>
             </Box>
           ) : (
+            <>
             <TableContainer>
               <Table size="small" sx={{ '& td, & th': { verticalAlign: 'middle' } }}>
                 <TableHead>
@@ -704,7 +837,7 @@ export default function SellersPage() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {filteredSellers.map((s) => {
+                  {sellersPagination.paginatedRows.map((s) => {
                     const effectiveId = s.sellerId || s.storeId || s.id;
                     const effectiveType = s.typeOfSeller || s.typeOfStore;
                     return (
@@ -726,13 +859,32 @@ export default function SellersPage() {
                             )}
                           </Stack>
                         </TableCell>
-                        <TableCell>
-                          <Chip
-                            label={s.subcategoryName || s.categoryName || 'General'}
-                            size="small"
-                            sx={{ bgcolor: '#EEF2FF', color: '#4F46E5', fontWeight: 700, fontSize: '0.72rem' }}
-                          />
-                          {s.subcategoryName && s.categoryName && s.subcategoryName !== s.categoryName && (
+                        <TableCell sx={{ maxWidth: 240 }}>
+                          {s.assignAllSubcategories ? (
+                            <Chip
+                              label={`All Subcategories (${s.subcategoryNames?.length || 'All'})`}
+                              size="small"
+                              sx={{ bgcolor: '#FFF7ED', color: '#EA580C', fontWeight: 800, fontSize: '0.72rem' }}
+                            />
+                          ) : Array.isArray(s.subcategoryNames) && s.subcategoryNames.length > 1 ? (
+                            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                              {s.subcategoryNames.map((subName: string) => (
+                                <Chip
+                                  key={subName}
+                                  label={subName}
+                                  size="small"
+                                  sx={{ bgcolor: '#EEF2FF', color: '#4F46E5', fontWeight: 700, fontSize: '0.68rem', height: 20 }}
+                                />
+                              ))}
+                            </Box>
+                          ) : (
+                            <Chip
+                              label={s.subcategoryName || s.categoryName || 'General'}
+                              size="small"
+                              sx={{ bgcolor: '#EEF2FF', color: '#4F46E5', fontWeight: 700, fontSize: '0.72rem' }}
+                            />
+                          )}
+                          {s.categoryName && (
                             <Typography variant="caption" sx={{ color: '#94A3B8', display: 'block', fontSize: '0.68rem', mt: 0.25 }}>
                               in {s.categoryName}
                             </Typography>
@@ -883,6 +1035,21 @@ export default function SellersPage() {
                               </span>
                             </Tooltip>
 
+                            <Tooltip title="Edit Seller Categories & Capacity">
+                              <IconButton
+                                size="small"
+                                onClick={() => handleOpenEditSeller(s)}
+                                sx={{
+                                  color: '#0F172A',
+                                  bgcolor: 'rgba(15, 23, 42, 0.05)',
+                                  border: '1px solid rgba(15, 23, 42, 0.14)',
+                                  '&:hover': { bgcolor: 'rgba(15, 23, 42, 0.12)' },
+                                }}
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+
                             <Tooltip title="Delete Seller">
                               <IconButton
                                 size="small"
@@ -907,6 +1074,14 @@ export default function SellersPage() {
                 </TableBody>
               </Table>
             </TableContainer>
+            <TablePaginationBar
+              count={sellersPagination.totalCount}
+              page={sellersPagination.page}
+              rowsPerPage={sellersPagination.rowsPerPage}
+              onPageChange={sellersPagination.setPage}
+              onRowsPerPageChange={sellersPagination.setRowsPerPage}
+            />
+            </>
           )}
         </Paper>
       )}
@@ -916,7 +1091,7 @@ export default function SellersPage() {
         <DialogTitle sx={{ fontWeight: 800, color: '#172B30', borderBottom: '1px solid #E2E8F0' }}>
           Register New Seller (Admin)
         </DialogTitle>
-        <DialogContent sx={{ pt: 3 }}>
+        <DialogContent dividers sx={{ p: 3 }}>
           {modalError && (
             <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2 }}>
               {modalError}
@@ -928,6 +1103,7 @@ export default function SellersPage() {
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Seller Name *"
                   placeholder="e.g. Fresh Groceries Bangalore"
                   value={name}
@@ -937,6 +1113,7 @@ export default function SellersPage() {
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Owner Name *"
                   placeholder="e.g. Sunil Sharma"
                   value={ownerName}
@@ -946,6 +1123,7 @@ export default function SellersPage() {
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Contact Mobile (Login Username) *"
                   placeholder="10-digit mobile"
                   value={mobileNumber}
@@ -955,6 +1133,7 @@ export default function SellersPage() {
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Login Password *"
                   placeholder="Minimum 6 characters"
                   type="password"
@@ -966,11 +1145,13 @@ export default function SellersPage() {
                 <TextField
                   select
                   fullWidth
+                  size="small"
                   label="Main Category *"
                   value={categoryId}
                   onChange={(e) => {
                     setCategoryId(e.target.value);
-                    setSubcategoryId('');
+                    setSubcategoryIds([]);
+                    setAssignAllSubcategories(false);
                   }}
                 >
                   {categories.map((c) => (
@@ -981,47 +1162,78 @@ export default function SellersPage() {
                 </TextField>
               </Grid>
               <Grid item xs={12} sm={6}>
-                <TextField
-                  select
-                  fullWidth
-                  label="Assigned Subcategory *"
-                  value={subcategoryId}
-                  onChange={(e) => setSubcategoryId(e.target.value)}
-                  disabled={!categoryId}
-                  helperText={(() => {
-                    if (!categoryId) return 'Select main category first';
-                    const selCat = categories.find((c) => (c.id || c._id) === categoryId);
-                    if (!selCat?.subcategories?.length) {
-                      return 'No subcategories exist under this category. Add one in Categories first.';
-                    }
-                    return 'Sellers are exclusively assigned to subcategories';
-                  })()}
-                >
-                  {(() => {
-                    const selCat = categories.find((c) => (c.id || c._id) === categoryId);
-                    const subcats = selCat?.subcategories || [];
-                    if (subcats.length > 0) {
-                      return subcats.map((sc: any) => {
-                        const claimedName = sc.claimedBySeller?.name || sc.claimedByStore?.name;
-                        return (
-                          <MenuItem key={sc.id || sc._id} value={sc.id || sc._id} disabled={!sc.isAvailable}>
-                            {sc.name} {sc.isAvailable ? '(Available)' : `(Claimed: ${claimedName})`}
+                {(() => {
+                  const selCat = categories.find((c) => (c.id || c._id) === categoryId);
+                  const subcats = selCat?.subcategories || [];
+                  const allIds: string[] = subcats.map((sc: any) => String(sc.id || sc._id));
+                  const selectValue = assignAllSubcategories && allIds.length > 0
+                    ? ['__ALL__', ...allIds]
+                    : subcategoryIds;
+
+                  return (
+                    <FormControl fullWidth size="small" disabled={!categoryId}>
+                      <InputLabel id="add-seller-subcats-label">Assigned Subcategories *</InputLabel>
+                      <Select
+                        labelId="add-seller-subcats-label"
+                        multiple
+                        value={selectValue}
+                        onChange={(e) => {
+                          const val = typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value;
+                          handleSubcategorySelectionChange(val as string[], categoryId, setSubcategoryIds, setAssignAllSubcategories);
+                        }}
+                        input={<OutlinedInput label="Assigned Subcategories *" />}
+                        renderValue={(selected) => {
+                          if (assignAllSubcategories) {
+                            return `All Subcategories (${subcats.length})`;
+                          }
+                          const chosen = subcats.filter((sc: any) => (selected as string[]).includes(String(sc.id || sc._id)));
+                          return chosen.map((sc: any) => sc.name).join(', ');
+                        }}
+                      >
+                        {subcats.length > 0 && (
+                          <MenuItem value="__ALL__" sx={{ fontWeight: 800, bgcolor: '#FFF7ED' }}>
+                            <Checkbox checked={assignAllSubcategories} sx={{ color: '#FF7900', '&.Mui-checked': { color: '#FF7900' } }} />
+                            <ListItemText
+                              primary="All Subcategories (Entire Category)"
+                              primaryTypographyProps={{ fontWeight: 800, color: '#EA580C' }}
+                            />
                           </MenuItem>
-                        );
-                      });
-                    }
-                    return (
-                      <MenuItem value="" disabled>
-                        No subcategories available under {selCat?.name || 'category'}
-                      </MenuItem>
-                    );
-                  })()}
-                </TextField>
+                        )}
+                        {subcats.length > 0 ? (
+                          subcats.map((sc: any) => {
+                            const scId = String(sc.id || sc._id);
+                            const isChecked = assignAllSubcategories || subcategoryIds.includes(scId);
+                            const count = Number(sc.sellerCount ?? sc.assignedSellers?.length ?? 0);
+                            return (
+                              <MenuItem key={scId} value={scId}>
+                                <Checkbox checked={isChecked} />
+                                <ListItemText
+                                  primary={sc.name}
+                                  secondary={count > 0 ? `${count} active seller${count === 1 ? '' : 's'} assigned` : 'No sellers yet'}
+                                />
+                              </MenuItem>
+                            );
+                          })
+                        ) : (
+                          <MenuItem value="" disabled>
+                            No subcategories available under {selCat?.name || 'category'}
+                          </MenuItem>
+                        )}
+                      </Select>
+                      <FormHelperText>
+                        {!categoryId
+                          ? 'Select main category first'
+                          : 'Select one, multiple, or All Subcategories (multiple sellers allowed per subcategory)'}
+                      </FormHelperText>
+                    </FormControl>
+                  );
+                })()}
               </Grid>
               <Grid item xs={12} sm={6}>
                 <TextField
                   select
                   fullWidth
+                  size="small"
                   label="Type of Seller *"
                   value={typeOfSeller}
                   onChange={(e) => handleSellerTypeChange(e.target.value)}
@@ -1036,6 +1248,7 @@ export default function SellersPage() {
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   type="number"
                   label="Max Stock Limit (Total Units) *"
                   value={maxStockLimit}
@@ -1046,15 +1259,40 @@ export default function SellersPage() {
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Referring Sponsor Code *"
                   placeholder="Vendor ID or Seller ID"
                   value={referralCode}
                   onChange={(e) => setReferralCode(e.target.value)}
                 />
               </Grid>
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Email (Optional)"
+                  placeholder="Auto-generated from mobile if empty"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </Grid>
+              <Grid item xs={12}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#172B30', mb: 1, mt: 0.5 }}>
+                  Pin Seller Location on Map *
+                </Typography>
+                {openAddModal && (
+                  <MapLocationPicker
+                    initialLat={parseFloat(lat) || 12.9716}
+                    initialLng={parseFloat(lng) || 77.5946}
+                    onChange={handleMapLocationChange}
+                    height={250}
+                  />
+                )}
+              </Grid>
               <Grid item xs={12}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Address Line 1"
                   placeholder="Building, street"
                   value={line1}
@@ -1064,6 +1302,7 @@ export default function SellersPage() {
               <Grid item xs={12} sm={4}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="City"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
@@ -1072,6 +1311,7 @@ export default function SellersPage() {
               <Grid item xs={12} sm={4}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="State"
                   value={stateName}
                   onChange={(e) => setStateName(e.target.value)}
@@ -1080,6 +1320,7 @@ export default function SellersPage() {
               <Grid item xs={12} sm={4}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="PIN Code"
                   value={pincode}
                   onChange={(e) => setPincode(e.target.value)}
@@ -1088,6 +1329,7 @@ export default function SellersPage() {
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Latitude"
                   value={lat}
                   onChange={(e) => setLat(e.target.value)}
@@ -1096,6 +1338,7 @@ export default function SellersPage() {
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Longitude"
                   value={lng}
                   onChange={(e) => setLng(e.target.value)}
@@ -1116,6 +1359,133 @@ export default function SellersPage() {
             sx={{ fontWeight: 700 }}
           >
             {isSubmitting ? 'Creating...' : 'Register Seller'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Edit Seller Categories & Capacity Dialog */}
+      <Dialog open={Boolean(editingSeller)} onClose={() => setEditingSeller(null)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 800, color: '#172B30', borderBottom: '1px solid #E2E8F0' }}>
+          Edit Seller: {editingSeller?.name} ({editingSeller?.sellerId || editingSeller?.storeId})
+        </DialogTitle>
+        <DialogContent dividers sx={{ p: 3 }}>
+          {editModalError && (
+            <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
+              {editModalError}
+            </Alert>
+          )}
+          <Grid container spacing={2}>
+            <Grid item xs={12}>
+              <TextField
+                select
+                fullWidth
+                size="small"
+                label="Main Category *"
+                value={editCategoryId}
+                onChange={(e) => {
+                  setEditCategoryId(e.target.value);
+                  setEditSubcategoryIds([]);
+                  setEditAssignAllSubcategories(false);
+                }}
+              >
+                {categories.map((c) => (
+                  <MenuItem key={c.id || c._id} value={c.id || c._id}>
+                    {c.name} ({c.subcategories?.length || 0} subcategories)
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Grid>
+            <Grid item xs={12}>
+              {(() => {
+                const selCat = categories.find((c) => (c.id || c._id) === editCategoryId);
+                const subcats = selCat?.subcategories || [];
+                const allIds: string[] = subcats.map((sc: any) => String(sc.id || sc._id));
+                const selectValue = editAssignAllSubcategories && allIds.length > 0
+                  ? ['__ALL__', ...allIds]
+                  : editSubcategoryIds;
+                return (
+                  <FormControl fullWidth size="small" disabled={!editCategoryId}>
+                    <InputLabel id="edit-seller-subcats-label">Assigned Subcategories *</InputLabel>
+                    <Select
+                      labelId="edit-seller-subcats-label"
+                      multiple
+                      value={selectValue}
+                      onChange={(e) => {
+                        const val = typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value;
+                        handleSubcategorySelectionChange(val as string[], editCategoryId, setEditSubcategoryIds, setEditAssignAllSubcategories);
+                      }}
+                      input={<OutlinedInput label="Assigned Subcategories *" />}
+                      renderValue={(selected) => {
+                        if (editAssignAllSubcategories) {
+                          return `All Subcategories (${subcats.length})`;
+                        }
+                        const chosen = subcats.filter((sc: any) => (selected as string[]).includes(String(sc.id || sc._id)));
+                        return chosen.map((sc: any) => sc.name).join(', ');
+                      }}
+                    >
+                      {subcats.length > 0 && (
+                        <MenuItem value="__ALL__" sx={{ fontWeight: 800, bgcolor: '#FFF7ED' }}>
+                          <Checkbox checked={editAssignAllSubcategories} sx={{ color: '#FF7900', '&.Mui-checked': { color: '#FF7900' } }} />
+                          <ListItemText
+                            primary="All Subcategories (Entire Category)"
+                            primaryTypographyProps={{ fontWeight: 800, color: '#EA580C' }}
+                          />
+                        </MenuItem>
+                      )}
+                      {subcats.map((sc: any) => {
+                        const scId = String(sc.id || sc._id);
+                        const isChecked = editAssignAllSubcategories || editSubcategoryIds.includes(scId);
+                        return (
+                          <MenuItem key={scId} value={scId}>
+                            <Checkbox checked={isChecked} />
+                            <ListItemText primary={sc.name} />
+                          </MenuItem>
+                        );
+                      })}
+                    </Select>
+                  </FormControl>
+                );
+              })()}
+            </Grid>
+            <Grid item xs={12} sm={6}>
+              <TextField
+                select
+                fullWidth
+                size="small"
+                label="Type of Seller"
+                value={editTypeOfSeller}
+                onChange={(e) => setEditTypeOfSeller(e.target.value)}
+              >
+                <MenuItem value="Basic (Neighborhood Express)">Basic — Neighborhood Express</MenuItem>
+                <MenuItem value="Standard (Fulfillment Hub)">Standard — Fulfillment Hub</MenuItem>
+                <MenuItem value="Advanced (Superstore)">Advanced — Regional Superstore</MenuItem>
+                <MenuItem value="Flagship (Experience Center)">Flagship — Experience Center</MenuItem>
+                <MenuItem value="Wholesale (Mega Distribution Point)">Wholesale — Mega Distribution Hub</MenuItem>
+              </TextField>
+            </Grid>
+            <Grid item xs={12} sm={6}>
+              <TextField
+                fullWidth
+                size="small"
+                type="number"
+                label="Max Stock Limit"
+                value={editMaxStockLimit}
+                onChange={(e) => setEditMaxStockLimit(e.target.value)}
+              />
+            </Grid>
+          </Grid>
+        </DialogContent>
+        <DialogActions sx={{ p: 2.5, borderTop: '1px solid #E2E8F0' }}>
+          <Button onClick={() => setEditingSeller(null)} color="inherit">
+            Cancel
+          </Button>
+          <Button
+            onClick={handleSaveEditSeller}
+            variant="contained"
+            disabled={isUpdatingSeller}
+            sx={{ fontWeight: 700 }}
+          >
+            {isUpdatingSeller ? 'Saving...' : 'Save Changes'}
           </Button>
         </DialogActions>
       </Dialog>

@@ -258,11 +258,16 @@ export async function createCheckoutOrder(req: Request, res: Response, next: Nex
                     isActive: true,
                     status: { $ne: 'suspended' },
                     $or: [
-                      ...(needSubcatStoreIds.size > 0 ? [{ subcategoryId: { $in: Array.from(needSubcatStoreIds) } }] : []),
+                      ...(needSubcatStoreIds.size > 0
+                        ? [
+                            { subcategoryId: { $in: Array.from(needSubcatStoreIds) } },
+                            { subcategoryIds: { $in: Array.from(needSubcatStoreIds) } },
+                          ]
+                        : []),
                       ...(needCatStoreIds.size > 0 ? [{ categoryId: { $in: Array.from(needCatStoreIds) } }] : []),
                     ],
                   },
-                  { projection: { _id: 1, sellerId: 1, storeId: 1, name: 1, ownerName: 1, subcategoryId: 1, categoryId: 1 } },
+                  { projection: { _id: 1, sellerId: 1, storeId: 1, name: 1, ownerName: 1, subcategoryId: 1, subcategoryIds: 1, assignAllSubcategories: 1, categoryId: 1 } },
                 )
                 .toArray()
                 .catch(() => [])
@@ -277,6 +282,13 @@ export async function createCheckoutOrder(req: Request, res: Response, next: Nex
         for (const s of storeDocs) {
           if (s.subcategoryId && !storeBySubcat.has(String(s.subcategoryId))) {
             storeBySubcat.set(String(s.subcategoryId), s);
+          }
+          if (Array.isArray(s.subcategoryIds)) {
+            for (const scId of s.subcategoryIds) {
+              if (scId && !storeBySubcat.has(String(scId))) {
+                storeBySubcat.set(String(scId), s);
+              }
+            }
           }
           if (s.categoryId && !storeByCat.has(String(s.categoryId))) {
             storeByCat.set(String(s.categoryId), s);
@@ -419,12 +431,12 @@ export async function createCheckoutOrder(req: Request, res: Response, next: Nex
       ],
     });
 
-    // Decrement stock for ordered items
+    // Decrement stock for ordered items and record Live Inventory movements
     try {
       const client = typeof (mongoose.connection as any).getClient === 'function'
         ? (mongoose.connection as any).getClient()
         : (mongoose.connection as any).client;
-      const productDb = client ? client.db('ornate_products') : null;
+      const productDb = client ? client.db(process.env.PRODUCT_DB_NAME || 'ornate_products') : null;
       if (productDb && items.length > 0) {
         const bulkStockOps = items.map((item: any) => {
           const isObjectId = mongoose.Types.ObjectId.isValid(item.productId);
@@ -440,6 +452,49 @@ export async function createCheckoutOrder(req: Request, res: Response, next: Nex
           };
         });
         await productDb.collection('products').bulkWrite(bulkStockOps, { ordered: false });
+
+        // Sync Live Inventory (inventoryitems + inventorymovements)
+        const invCol = productDb.collection('inventoryitems');
+        const movCol = productDb.collection('inventorymovements');
+        const actor = req.user?.email || req.user?.userId || 'Customer Order';
+        const now = new Date();
+        const movementsToInsert: any[] = [];
+
+        for (const item of items) {
+          const prodIdStr = String(item.productId || '');
+          const skuUpper = String(item.sku || '').toUpperCase().trim();
+          const invDoc = await invCol.findOne({
+            $or: [
+              ...(prodIdStr ? [{ productId: prodIdStr, variantId: null }] : []),
+              ...(skuUpper ? [{ sku: skuUpper, variantId: null }] : []),
+            ],
+          });
+          if (invDoc) {
+            const before = Number(invDoc.quantity ?? 0);
+            const after = Math.max(0, before - Number(item.quantity || 0));
+            const avail = Math.max(0, after - Number(invDoc.reserved ?? 0));
+            await invCol.updateOne(
+              { _id: invDoc._id },
+              { $set: { quantity: after, available: avail, updatedAt: now } },
+            );
+            movementsToInsert.push({
+              productId: String(invDoc.productId || prodIdStr),
+              variantId: null,
+              sku: invDoc.sku || skuUpper || `SKU-${prodIdStr}`,
+              type: 'sale',
+              delta: -Number(item.quantity || 0),
+              balanceBefore: before,
+              balanceAfter: after,
+              reason: `Order ${orderNumber}`,
+              performedBy: actor,
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+        }
+        if (movementsToInsert.length > 0) {
+          await movCol.insertMany(movementsToInsert, { ordered: false }).catch(() => {});
+        }
       }
     } catch (stockDecErr) {
       log.warn({ stockDecErr }, 'Could not decrement product stock after order creation');
@@ -882,13 +937,35 @@ export async function adminTriggerOrderCommission(req: Request, res: Response, n
 // SELLER PORTAL ORDER CONTROLLERS
 // ==========================================
 
+function getSellerScopeFromUser(user?: Request['user']) {
+  return {
+    sellerId: user?.sellerId || user?.storeId,
+    categoryId: user?.categoryId,
+    subcategoryId: user?.subcategoryId,
+    subcategoryIds: Array.isArray(user?.subcategoryIds) ? user!.subcategoryIds : [],
+    assignAllSubcategories: Boolean(user?.assignAllSubcategories),
+  };
+}
+
 function doesOrderItemMatchSeller(
   it: any,
-  scope: { sellerId?: string; categoryId?: string; subcategoryId?: string },
+  scope: {
+    sellerId?: string;
+    categoryId?: string;
+    subcategoryId?: string;
+    subcategoryIds?: string[];
+    assignAllSubcategories?: boolean;
+  },
 ): boolean {
-  const { sellerId, categoryId, subcategoryId } = scope;
+  const { sellerId, categoryId, subcategoryId, subcategoryIds = [], assignAllSubcategories } = scope;
   if (sellerId && (it.sellerId === sellerId || it.storeId === sellerId)) {
     return true;
+  }
+  if (assignAllSubcategories && categoryId) {
+    return it.categoryId === categoryId || (Boolean(it.subcategoryId) && subcategoryIds.includes(it.subcategoryId));
+  }
+  if (subcategoryIds.length > 0 && it.subcategoryId) {
+    return subcategoryIds.includes(it.subcategoryId);
   }
   if (subcategoryId && subcategoryId !== categoryId) {
     return it.subcategoryId === subcategoryId;
@@ -946,11 +1023,10 @@ function sanitizeOrderForSeller<T extends Record<string, any>>(
 
 export async function sellerListOrders(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const categoryId = req.user?.categoryId;
-    const subcategoryId = req.user?.subcategoryId;
-    const sellerId = req.user?.sellerId || req.user?.storeId;
+    const scope = getSellerScopeFromUser(req.user);
+    const { categoryId, subcategoryId, subcategoryIds, assignAllSubcategories, sellerId } = scope;
 
-    if (!categoryId && !subcategoryId && !sellerId) {
+    if (!categoryId && !subcategoryId && subcategoryIds.length === 0 && !sellerId) {
       res.status(400).json({ success: false, error: { code: 'UNAUTHORIZED', message: 'No seller, subcategory, or category assigned.' } });
       return;
     }
@@ -965,7 +1041,11 @@ export async function sellerListOrders(req: Request, res: Response, next: NextFu
       matchConditions.push({ 'items.sellerId': sellerId });
       matchConditions.push({ 'items.storeId': sellerId });
     }
-    if (subcategoryId && subcategoryId !== categoryId) {
+    if (assignAllSubcategories && categoryId) {
+      matchConditions.push({ 'items.categoryId': categoryId });
+    } else if (subcategoryIds.length > 0) {
+      matchConditions.push({ 'items.subcategoryId': { $in: subcategoryIds } });
+    } else if (subcategoryId && subcategoryId !== categoryId) {
       matchConditions.push({ 'items.subcategoryId': subcategoryId });
     } else if (categoryId) {
       matchConditions.push({ 'items.categoryId': categoryId });
@@ -994,8 +1074,7 @@ export async function sellerListOrders(req: Request, res: Response, next: NextFu
       : [];
     const assignmentByOrderId = new Map(activeAssignments.map((a) => [String(a.orderId), a]));
 
-    // Filter each order's items so the seller only receives their subcategory items
-    const scope = { sellerId, categoryId, subcategoryId };
+    // Filter each order's items so the seller only receives their assigned scope items
     let filteredOrders = orders.map((o) =>
       sanitizeOrderForSeller(
         {
@@ -1056,7 +1135,7 @@ export async function sellerGetOrderDetails(req: Request, res: Response, next: N
     }
 
     const obj = { ...order };
-    const scope = { sellerId, categoryId, subcategoryId };
+    const scope = getSellerScopeFromUser(req.user);
     obj.items = (obj.items || []).filter((it: any) => doesOrderItemMatchSeller(it, scope));
 
     if (obj.items.length === 0) {
@@ -1139,7 +1218,7 @@ export async function sellerUpdateItemStatus(req: Request, res: Response, next: 
       }
     }
 
-    const scope = { sellerId, categoryId, subcategoryId };
+    const scope = getSellerScopeFromUser(req.user);
     const matchedItems = order.items.filter(
       (it) => doesOrderItemMatchSeller(it, scope) && (!productId || it.productId === productId),
     );
@@ -1249,11 +1328,11 @@ export async function sellerVerifyPickupOtp(req: Request, res: Response, next: N
       return;
     }
 
-    const scope = { sellerId, categoryId, subcategoryId };
+    const scope = getSellerScopeFromUser(req.user);
     const matchedItems = order.items.filter(
-      (it) => doesOrderItemMatchSeller(it, scope) || (!sellerId && !categoryId && !subcategoryId),
+      (it) => doesOrderItemMatchSeller(it, scope) || (!sellerId && !categoryId && !subcategoryId && scope.subcategoryIds.length === 0),
     );
-    if (matchedItems.length === 0 && (sellerId || categoryId || subcategoryId)) {
+    if (matchedItems.length === 0 && (sellerId || categoryId || subcategoryId || scope.subcategoryIds.length > 0)) {
       res.status(403).json({
         success: false,
         error: { code: 'UNAUTHORIZED', message: 'No items in this order match your seller profile.' },
@@ -1442,12 +1521,12 @@ export async function sellerAcceptOrder(req: Request, res: Response, next: NextF
       return;
     }
 
-    const scope = { sellerId, categoryId, subcategoryId };
+    const scope = getSellerScopeFromUser(req.user);
     const matchedItems = order.items.filter(
-      (it) => doesOrderItemMatchSeller(it, scope) || (!sellerId && !categoryId && !subcategoryId), // If single-seller / admin
+      (it) => doesOrderItemMatchSeller(it, scope) || (!sellerId && !categoryId && !subcategoryId && scope.subcategoryIds.length === 0), // If single-seller / admin
     );
 
-    if (matchedItems.length === 0 && (sellerId || categoryId || subcategoryId)) {
+    if (matchedItems.length === 0 && (sellerId || categoryId || subcategoryId || scope.subcategoryIds.length > 0)) {
       res.status(403).json({
         success: false,
         error: { code: 'UNAUTHORIZED', message: 'No items in this order match your seller profile.' },
@@ -1525,12 +1604,12 @@ export async function sellerRejectOrder(req: Request, res: Response, next: NextF
       return;
     }
 
-    const scope = { sellerId, categoryId, subcategoryId };
+    const scope = getSellerScopeFromUser(req.user);
     const matchedItems = order.items.filter(
-      (it) => doesOrderItemMatchSeller(it, scope) || (!sellerId && !categoryId && !subcategoryId),
+      (it) => doesOrderItemMatchSeller(it, scope) || (!sellerId && !categoryId && !subcategoryId && scope.subcategoryIds.length === 0),
     );
 
-    if (matchedItems.length === 0 && (sellerId || categoryId || subcategoryId)) {
+    if (matchedItems.length === 0 && (sellerId || categoryId || subcategoryId || scope.subcategoryIds.length > 0)) {
       res.status(403).json({
         success: false,
         error: { code: 'UNAUTHORIZED', message: 'No items in this order match your seller profile.' },

@@ -9,6 +9,7 @@ import api from '../api/client';
 import InvoiceViewerDialog from '../components/InvoiceViewerDialog';
 import type { Invoice } from '@ornate/types';
 import FilterOptions from '../components/FilterOptions';
+import PaginatedTable from '../components/PaginatedTable';
 import {
   buildDateQueryParams,
   DEFAULT_DATE_FILTER,
@@ -145,62 +146,68 @@ export default function InvoicesPage() {
         exportDisabled={filteredInvoices.length === 0}
       />
 
-      <Paper elevation={0} sx={{ borderRadius: '8px', border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}>
-        {isLoading ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-            <CircularProgress />
-          </Box>
-        ) : filteredInvoices.length === 0 ? (
-          <Box sx={{ py: 6, textAlign: 'center' }}>
-            <Typography variant="body2" color="text.secondary">
-              {allInvoices.length === 0 ? 'No invoices generated yet.' : 'No invoices match the current filters.'}
-            </Typography>
-          </Box>
-        ) : (
-          <TableContainer sx={{ overflowX: 'auto' }}>
-            <Table>
-              <TableHead sx={{ bgcolor: '#f8fafc' }}>
-                <TableRow>
-                  <TableCell sx={{ fontWeight: 800 }}>Invoice #</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Order #</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Date</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Customer Name</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>GSTIN</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Total Tax (₹)</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Grand Total (₹)</TableCell>
-                  <TableCell sx={{ fontWeight: 800, textAlign: 'right' }}>Actions</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {filteredInvoices.map((inv) => (
-                  <TableRow key={inv.id || inv.invoiceNumber} hover>
-                    <TableCell sx={{ fontWeight: 800 }}>{inv.invoiceNumber}</TableCell>
-                    <TableCell sx={{ color: 'text.secondary' }}>{inv.orderNumber}</TableCell>
-                    <TableCell>{new Date(inv.invoiceDate).toLocaleDateString()}</TableCell>
-                    <TableCell sx={{ fontWeight: 600 }}>{inv.customerDetails?.name || '-'}</TableCell>
-                    <TableCell sx={{ color: 'text.secondary' }}>{inv.sellerDetails?.gstin || '-'}</TableCell>
-                    <TableCell sx={{ color: 'text.secondary' }}>₹{((inv.totalTax / 100)).toFixed(2)}</TableCell>
-                    <TableCell sx={{ fontWeight: 900, color: 'primary.main' }}>
-                      ₹{((inv.grandTotal / 100)).toFixed(2)}
-                    </TableCell>
-                    <TableCell sx={{ textAlign: 'right' }}>
-                      <Tooltip title="View & Print Official Tax Invoice">
-                        <IconButton
-                          size="small"
-                          color="primary"
-                          onClick={() => setSelectedInvoice(inv)}
-                        >
-                          <InvoiceIcon />
-                        </IconButton>
-                      </Tooltip>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </Paper>
+      <PaginatedTable
+        rows={filteredInvoices}
+        getRowKey={(inv) => String(inv.id || inv.invoiceNumber)}
+        isLoading={isLoading}
+        size="medium"
+        emptyMessage={allInvoices.length === 0 ? 'No invoices generated yet.' : 'No invoices match the current filters.'}
+        columns={[
+          {
+            id: 'invoiceNumber',
+            label: 'Invoice #',
+            cellSx: { fontWeight: 800 },
+            render: (inv) => inv.invoiceNumber,
+          },
+          {
+            id: 'orderNumber',
+            label: 'Order #',
+            cellSx: { color: 'text.secondary' },
+            render: (inv) => inv.orderNumber,
+          },
+          {
+            id: 'date',
+            label: 'Date',
+            render: (inv) => new Date(inv.invoiceDate).toLocaleDateString(),
+          },
+          {
+            id: 'customer',
+            label: 'Customer Name',
+            cellSx: { fontWeight: 600 },
+            render: (inv) => inv.customerDetails?.name || '-',
+          },
+          {
+            id: 'gstin',
+            label: 'GSTIN',
+            cellSx: { color: 'text.secondary' },
+            render: (inv) => inv.sellerDetails?.gstin || '-',
+          },
+          {
+            id: 'tax',
+            label: 'Total Tax (₹)',
+            cellSx: { color: 'text.secondary' },
+            render: (inv) => `₹${(inv.totalTax / 100).toFixed(2)}`,
+          },
+          {
+            id: 'grandTotal',
+            label: 'Grand Total (₹)',
+            cellSx: { fontWeight: 900, color: 'primary.main' },
+            render: (inv) => `₹${(inv.grandTotal / 100).toFixed(2)}`,
+          },
+          {
+            id: 'actions',
+            label: 'Actions',
+            align: 'right',
+            render: (inv) => (
+              <Tooltip title="View & Print Official Tax Invoice">
+                <IconButton size="small" color="primary" onClick={() => setSelectedInvoice(inv)}>
+                  <InvoiceIcon />
+                </IconButton>
+              </Tooltip>
+            ),
+          },
+        ]}
+      />
 
       {/* In-app Official Tax Invoice Viewer Dialog with Download / Print PDF */}
       <InvoiceViewerDialog

@@ -20,6 +20,7 @@ import api from '../api/client';
 import type { AdminProduct } from '@ornate/types';
 import { ProductImageUploader, type ProductImageItem } from '../components/ProductImageUploader';
 import FilterOptions from '../components/FilterOptions';
+import { TablePaginationBar, usePagination } from '../components/PaginatedTable';
 import {
   DEFAULT_DATE_FILTER,
   exportRowsToCsv,
@@ -123,7 +124,7 @@ export default function ProductsPage() {
   const [editingProduct, setEditingProduct] = useState<AdminProduct | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'draft' | 'archived'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [stockFilter, setStockFilter] = useState('all');
   const [assignmentFilter, setAssignmentFilter] = useState('all');
@@ -172,9 +173,10 @@ export default function ProductsPage() {
     sellingPrice: '800',
     dealPrice: '',
     inwardPrice: '400',
+    includeGstOnTop: true,
     stock: '50',
     lowStockThreshold: '5',
-    status: 'active',
+    status: 'active' as 'active' | 'inactive',
     isPublished: true,
     isFeatured: false,
     images: [] as ProductImageItem[],
@@ -241,13 +243,32 @@ export default function ProductsPage() {
       }
 
       const mrpPaise = Math.round(mrpNum * 100);
-      const baseSellingPaise = Math.round(sellingNum * 100);
-      const gstAmountPaise = Math.round((baseSellingPaise * GST_RATE_PERCENT) / 100);
-      const finalSellingPaise = baseSellingPaise + gstAmountPaise;
+      const enteredSellingPaise = Math.round(sellingNum * 100);
+      const enteredDealPaise = dealNum !== null && !Number.isNaN(dealNum) ? Math.round(dealNum * 100) : null;
       const inwardPaise = Math.round(inwardNum * 100);
-      const baseDealPaise = dealNum !== null && !Number.isNaN(dealNum) ? Math.round(dealNum * 100) : null;
-      const dealGstAmountPaise = baseDealPaise !== null ? Math.round((baseDealPaise * GST_RATE_PERCENT) / 100) : null;
-      const finalDealPaise = baseDealPaise !== null && dealGstAmountPaise !== null ? baseDealPaise + dealGstAmountPaise : null;
+
+      let baseSellingPaise: number;
+      let gstAmountPaise: number;
+      let finalSellingPaise: number;
+      let baseDealPaise: number | null;
+      let dealGstAmountPaise: number | null;
+      let finalDealPaise: number | null;
+
+      if (form.includeGstOnTop) {
+        baseSellingPaise = enteredSellingPaise;
+        gstAmountPaise = Math.round((baseSellingPaise * GST_RATE_PERCENT) / 100);
+        finalSellingPaise = baseSellingPaise + gstAmountPaise;
+        baseDealPaise = enteredDealPaise;
+        dealGstAmountPaise = baseDealPaise !== null ? Math.round((baseDealPaise * GST_RATE_PERCENT) / 100) : null;
+        finalDealPaise = baseDealPaise !== null && dealGstAmountPaise !== null ? baseDealPaise + dealGstAmountPaise : null;
+      } else {
+        finalSellingPaise = enteredSellingPaise;
+        gstAmountPaise = Math.round((finalSellingPaise * GST_RATE_PERCENT) / (100 + GST_RATE_PERCENT));
+        baseSellingPaise = finalSellingPaise - gstAmountPaise;
+        finalDealPaise = enteredDealPaise;
+        dealGstAmountPaise = finalDealPaise !== null ? Math.round((finalDealPaise * GST_RATE_PERCENT) / (100 + GST_RATE_PERCENT)) : null;
+        baseDealPaise = finalDealPaise !== null && dealGstAmountPaise !== null ? finalDealPaise - dealGstAmountPaise : null;
+      }
 
       if (inwardPaise > baseSellingPaise) {
         throw new Error('Inward Price cannot exceed Base Selling Price (negative margin).');
@@ -257,7 +278,7 @@ export default function ProductsPage() {
           `Final Selling Price (₹${formatInrValue(finalSellingPaise)} incl. 18% GST) cannot exceed Maximum Retail Price (₹${formatInrValue(mrpPaise)}).`,
         );
       }
-      if (baseDealPaise !== null && baseDealPaise >= baseSellingPaise) {
+      if (finalDealPaise !== null && finalDealPaise >= finalSellingPaise) {
         throw new Error('Deal Price must be lower than Selling Price.');
       }
 
@@ -285,6 +306,7 @@ export default function ProductsPage() {
           baseDealPrice: baseDealPaise,
           dealGstAmount: dealGstAmountPaise,
           dealPrice: finalDealPaise,
+          gstIncludedInInput: !form.includeGstOnTop,
           deal: finalDealPaise
             ? {
               isActive: true,
@@ -408,6 +430,7 @@ export default function ProductsPage() {
       sellingPrice: '2299',
       dealPrice: '',
       inwardPrice: '1400',
+      includeGstOnTop: true,
       stock: '50',
       lowStockThreshold: '5',
       status: 'active',
@@ -453,8 +476,14 @@ export default function ProductsPage() {
       order: img.order ?? idx,
     })).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
-    const baseSellingPaise = p.pricing?.baseSellingPrice ?? p.pricing?.sellingPrice ?? 0;
-    const baseDealPaise = p.pricing?.baseDealPrice ?? p.pricing?.dealPrice ?? null;
+    const wasGstIncludedInInput = Boolean(p.pricing?.gstIncludedInInput);
+    const displaySellingPaise = wasGstIncludedInInput
+      ? (p.pricing?.sellingPrice ?? 0)
+      : (p.pricing?.baseSellingPrice ?? p.pricing?.sellingPrice ?? 0);
+    const displayDealPaise = wasGstIncludedInInput
+      ? (p.pricing?.dealPrice ?? null)
+      : (p.pricing?.baseDealPrice ?? p.pricing?.dealPrice ?? null);
+    const isActiveStatus = p.status === 'active' && Boolean(p.isPublished);
 
     setForm({
       name: p.name,
@@ -467,13 +496,14 @@ export default function ProductsPage() {
       shortDescription: p.shortDescription || '',
       longDescription: p.longDescription || '',
       mrp: String((p.pricing?.mrp ?? 0) / 100),
-      sellingPrice: String(baseSellingPaise / 100),
-      dealPrice: baseDealPaise ? String(baseDealPaise / 100) : '',
+      sellingPrice: String(displaySellingPaise / 100),
+      dealPrice: displayDealPaise ? String(displayDealPaise / 100) : '',
       inwardPrice: String((p.pricing?.inwardPrice ?? 0) / 100),
+      includeGstOnTop: !wasGstIncludedInInput,
       stock: String(p.stock ?? 0),
       lowStockThreshold: String(p.lowStockThreshold || 5),
-      status: p.status || (p.isPublished ? 'active' : 'inactive'),
-      isPublished: p.isPublished ?? (p.status === 'active'),
+      status: isActiveStatus ? 'active' : 'inactive',
+      isPublished: isActiveStatus,
       isFeatured: Boolean(p.isFeatured),
       images: initialImages,
     });
@@ -489,11 +519,6 @@ export default function ProductsPage() {
         if (p.status !== 'active' || !p.isPublished) return false;
       } else if (statusFilter === 'inactive') {
         if (p.status === 'active' && p.isPublished) return false;
-        if (p.status === 'archived') return false;
-      } else if (statusFilter === 'draft') {
-        if (p.status !== 'draft') return false;
-      } else if (statusFilter === 'archived') {
-        if (p.status !== 'archived') return false;
       }
 
       if (categoryFilter !== 'all') {
@@ -556,18 +581,37 @@ export default function ProductsPage() {
   const dealNum = form.dealPrice.trim() ? Number(form.dealPrice) || 0 : 0;
   const inwardNum = Number(form.inwardPrice) || 0;
   const gstRatePercent = GST_RATE_PERCENT;
-  const baseSellingPaisePreview = Math.round(sellingNum * 100);
-  const gstAmountPaisePreview = Math.round((baseSellingPaisePreview * gstRatePercent) / 100);
-  const finalSellingPaisePreview = baseSellingPaisePreview + gstAmountPaisePreview;
-  const baseDealPaisePreview = dealNum > 0 ? Math.round(dealNum * 100) : 0;
-  const dealGstAmountPaisePreview = baseDealPaisePreview > 0 ? Math.round((baseDealPaisePreview * gstRatePercent) / 100) : 0;
-  const finalDealPaisePreview = baseDealPaisePreview + dealGstAmountPaisePreview;
+  const enteredSellingPaisePreview = Math.round(sellingNum * 100);
+  const enteredDealPaisePreview = dealNum > 0 ? Math.round(dealNum * 100) : 0;
+
+  const baseSellingPaisePreview = form.includeGstOnTop
+    ? enteredSellingPaisePreview
+    : enteredSellingPaisePreview - Math.round((enteredSellingPaisePreview * gstRatePercent) / (100 + gstRatePercent));
+  const gstAmountPaisePreview = form.includeGstOnTop
+    ? Math.round((baseSellingPaisePreview * gstRatePercent) / 100)
+    : enteredSellingPaisePreview - baseSellingPaisePreview;
+  const finalSellingPaisePreview = form.includeGstOnTop
+    ? baseSellingPaisePreview + gstAmountPaisePreview
+    : enteredSellingPaisePreview;
+
+  const baseDealPaisePreview = form.includeGstOnTop
+    ? enteredDealPaisePreview
+    : enteredDealPaisePreview - Math.round((enteredDealPaisePreview * gstRatePercent) / (100 + gstRatePercent));
+  const dealGstAmountPaisePreview = form.includeGstOnTop
+    ? (baseDealPaisePreview > 0 ? Math.round((baseDealPaisePreview * gstRatePercent) / 100) : 0)
+    : enteredDealPaisePreview - baseDealPaisePreview;
+  const finalDealPaisePreview = form.includeGstOnTop
+    ? baseDealPaisePreview + dealGstAmountPaisePreview
+    : enteredDealPaisePreview;
+
+  const baseSellingRupeesPreview = baseSellingPaisePreview / 100;
   const exceedsMrpWarning = mrpNum > 0 && finalSellingPaisePreview > Math.round(mrpNum * 100);
-  const computedMargin = sellingNum > 0
-    ? (((sellingNum - inwardNum) / sellingNum) * 100).toFixed(1)
+  const computedMargin = baseSellingRupeesPreview > 0
+    ? (((baseSellingRupeesPreview - inwardNum) / baseSellingRupeesPreview) * 100).toFixed(1)
     : '0';
-  const computedProfit = Math.max(0, sellingNum - inwardNum);
+  const computedProfit = Math.max(0, baseSellingRupeesPreview - inwardNum);
   const currentSponsor = productsData?.items?.find((p) => p.isFeatured);
+  const productsPagination = usePagination(filteredProducts, 10);
 
   return (
     <Box>
@@ -671,8 +715,6 @@ export default function ProductsPage() {
               { value: 'all', label: 'All Statuses' },
               { value: 'active', label: 'Active Only' },
               { value: 'inactive', label: 'Inactive Only' },
-              { value: 'draft', label: 'Draft Only' },
-              { value: 'archived', label: 'Archived Only' },
             ],
           },
           {
@@ -783,6 +825,7 @@ export default function ProductsPage() {
             </Typography>
           </Box>
         ) : (
+          <>
           <TableContainer sx={{ overflowX: 'auto' }}>
             <Table size="small">
               <TableHead sx={{ bgcolor: '#f8fafc' }}>
@@ -799,7 +842,7 @@ export default function ProductsPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filteredProducts.map((product) => {
+                {productsPagination.paginatedRows.map((product) => {
                   const mrp = ((product.pricing?.mrp ?? 0) / 100);
                   const selling = ((product.pricing?.sellingPrice ?? 0) / 100);
                   const baseSelling = ((product.pricing?.baseSellingPrice ?? product.pricing?.sellingPrice ?? 0) / 100);
@@ -939,8 +982,6 @@ export default function ProductsPage() {
                         <Box sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1 }}>
                           {(() => {
                             const isProductActive = product.status === 'active' && product.isPublished;
-                            const isProductArchived = product.status === 'archived';
-                            const isProductDraft = product.status === 'draft';
 
                             return (
                               <>
@@ -949,7 +990,7 @@ export default function ProductsPage() {
                                     <Switch
                                       size="small"
                                       checked={isProductActive}
-                                      disabled={isProductArchived || toggleStatusMutation.isPending}
+                                      disabled={toggleStatusMutation.isPending}
                                       onChange={() =>
                                         toggleStatusMutation.mutate({
                                           id: product.id,
@@ -961,33 +1002,13 @@ export default function ProductsPage() {
                                   </span>
                                 </Tooltip>
                                 <Chip
-                                  label={
-                                    isProductArchived
-                                      ? 'Archived'
-                                      : isProductActive
-                                        ? 'Active'
-                                        : isProductDraft
-                                          ? 'Draft'
-                                          : 'Inactive'
-                                  }
+                                  label={isProductActive ? 'Active' : 'Inactive'}
                                   size="small"
                                   sx={{
                                     fontWeight: 800,
                                     fontSize: 11,
-                                    bgcolor: isProductActive
-                                      ? '#dcfce7'
-                                      : isProductArchived
-                                        ? '#f1f5f9'
-                                        : isProductDraft
-                                          ? '#fef3c7'
-                                          : '#fee2e2',
-                                    color: isProductActive
-                                      ? '#15803d'
-                                      : isProductArchived
-                                        ? '#64748b'
-                                        : isProductDraft
-                                          ? '#b45309'
-                                          : '#b91c1c',
+                                    bgcolor: isProductActive ? '#dcfce7' : '#fee2e2',
+                                    color: isProductActive ? '#15803d' : '#b91c1c',
                                   }}
                                 />
                               </>
@@ -1028,6 +1049,14 @@ export default function ProductsPage() {
               </TableBody>
             </Table>
           </TableContainer>
+          <TablePaginationBar
+            count={productsPagination.totalCount}
+            page={productsPagination.page}
+            rowsPerPage={productsPagination.rowsPerPage}
+            onPageChange={productsPagination.setPage}
+            onRowsPerPageChange={productsPagination.setRowsPerPage}
+          />
+          </>
         )}
       </Paper>
 
@@ -1175,16 +1204,36 @@ export default function ProductsPage() {
             {/* 4-Tier Pricing Configuration */}
             <Grid item xs={12}>
               <Paper elevation={0} sx={{ p: 2.5, bgcolor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
                   <Typography variant="subtitle2" fontWeight={900} color="#0f172a">
                     4-TIER PRICING & MARGIN ANALYSIS
                   </Typography>
-                  <Chip
-                    label={`Gross Margin: ₹${computedProfit.toLocaleString('en-IN')} (+${computedMargin}%)`}
-                    size="small"
-                    color={Number(computedMargin) >= 20 ? 'success' : 'warning'}
-                    sx={{ fontWeight: 800 }}
-                  />
+                  <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
+                    <FormControlLabel
+                      sx={{ m: 0 }}
+                      control={
+                        <Switch
+                          size="small"
+                          checked={form.includeGstOnTop}
+                          onChange={(e) => setForm({ ...form, includeGstOnTop: e.target.checked })}
+                          color="warning"
+                        />
+                      }
+                      label={
+                        <Typography variant="caption" fontWeight={800} color={form.includeGstOnTop ? '#c2410c' : '#15803d'}>
+                          {form.includeGstOnTop
+                            ? `Add ${gstRatePercent}% GST on top`
+                            : `GST Already Included in Selling Price`}
+                        </Typography>
+                      }
+                    />
+                    <Chip
+                      label={`Gross Margin: ₹${computedProfit.toLocaleString('en-IN', { maximumFractionDigits: 2 })} (+${computedMargin}%)`}
+                      size="small"
+                      color={Number(computedMargin) >= 20 ? 'success' : 'warning'}
+                      sx={{ fontWeight: 800 }}
+                    />
+                  </Stack>
                 </Box>
 
                 <Grid container spacing={2}>
@@ -1211,19 +1260,20 @@ export default function ProductsPage() {
                       value={form.sellingPrice}
                       onChange={(e) => setForm({ ...form, sellingPrice: sanitizeDecimalInput(e.target.value) })}
                       inputProps={{ inputMode: 'decimal' }}
-                      helperText="Base Price (before 18% GST)"
+                      helperText={form.includeGstOnTop ? `Base Price (before ${gstRatePercent}% GST)` : `Final Price (incl. ${gstRatePercent}% GST)`}
                     />
                   </Grid>
                   <Grid item xs={6} sm={3}>
                     <TextField
-                      label="Deal Price (₹, optional)"
+                      label="Deal Price (₹)"
+                      placeholder="Optional"
                       type="text"
                       fullWidth
                       size="small"
                       value={form.dealPrice}
                       onChange={(e) => setForm({ ...form, dealPrice: sanitizeDecimalInput(e.target.value) })}
                       inputProps={{ inputMode: 'decimal' }}
-                      helperText="Promo Flash Deal (before GST)"
+                      helperText={form.includeGstOnTop ? 'Flash Deal (before 18% GST)' : 'Flash Deal (incl. 18% GST)'}
                     />
                   </Grid>
                   <Grid item xs={6} sm={3}>
@@ -1412,35 +1462,11 @@ export default function ProductsPage() {
               </Paper>
             </Grid>
 
-            <Grid item xs={12} sm={6}>
-              <TextField
-                select
-                fullWidth
-                size="small"
-                label="Product Status"
-                value={form.status}
-                onChange={(e) => {
-                  const newStatus = e.target.value as any;
-                  setForm({
-                    ...form,
-                    status: newStatus,
-                    isPublished: newStatus === 'active',
-                    ...(newStatus !== 'active' ? { isFeatured: false } : {}),
-                  });
-                }}
-              >
-                <MenuItem value="active">Active (Enabled in Storefront)</MenuItem>
-                <MenuItem value="inactive">Inactive / Disabled (Hidden from Storefront)</MenuItem>
-                <MenuItem value="draft">Draft (Unpublished Work-in-Progress)</MenuItem>
-                <MenuItem value="archived">Archived</MenuItem>
-              </TextField>
-            </Grid>
-
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <Paper
                 elevation={0}
                 sx={{
-                  p: 1.25,
+                  p: 1.5,
                   bgcolor: form.status === 'active' && form.isPublished ? '#f0fdf4' : '#fef2f2',
                   border: '1px solid',
                   borderColor: form.status === 'active' && form.isPublished ? '#bbf7d0' : '#fecaca',

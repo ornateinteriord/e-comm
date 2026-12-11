@@ -93,6 +93,8 @@ export function signAccessToken(payload: {
   sessionId?: string;
   categoryId?: string;
   subcategoryId?: string;
+  subcategoryIds?: string[];
+  assignAllSubcategories?: boolean;
 }): string {
   return jwt.sign(payload, ACCESS_SECRET, { expiresIn: ACCESS_EXPIRY });
 }

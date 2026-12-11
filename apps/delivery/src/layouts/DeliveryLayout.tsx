@@ -66,7 +66,6 @@ import {
   consumeSelfRejectedAssignment,
   isAllNativePermissionsGranted,
   openDeviceLocationSettings,
-  requestOrderAlertPermission,
   resolveNextPendingAlert,
   startNativeOrderMonitor,
   startOrderCancelledAlert,
@@ -122,16 +121,17 @@ export default function DeliveryLayout() {
     partner?.availabilityStatus !== 'on_delivery' && !isIncomingOrderRoute;
   const updater = useAppReleaseUpdater({ canAutoApplyOta });
 
-  const refreshNativePermissions = useCallback(async () => {
+  const refreshNativePermissions = useCallback(async (): Promise<NativePermissionsReport | null> => {
     if (!isNative) {
       setPermissionsChecked(true);
-      return;
+      return null;
     }
     const nextReport = await checkAllNativePermissions();
     if (nextReport) {
       setPermissionsReport(nextReport);
     }
     setPermissionsChecked(true);
+    return nextReport;
   }, [isNative]);
 
   const currentPartnerId = partner?.partnerId || partner?.id || null;
@@ -169,7 +169,11 @@ export default function DeliveryLayout() {
   });
 
   const primaryActiveAssignment = activeAssignments?.[0];
-  const geo = useGeolocationSync(primaryActiveAssignment?.id || null);
+  const needsMandatoryPermissions =
+    isNative && permissionsReport !== null && !isAllNativePermissionsGranted(permissionsReport);
+  const geo = useGeolocationSync(primaryActiveAssignment?.id || null, {
+    deferPermissionPrompt: isNative && (!permissionsChecked || needsMandatoryPermissions),
+  });
 
   const { data: supportSummary } = useQuery<{ unreadCount: number; activeCount: number }>({
     queryKey: ['delivery-support-summary', currentPartnerId],
@@ -202,12 +206,9 @@ export default function DeliveryLayout() {
     partner?.status === 'active' && Boolean(partner?.isActive) && isKycVerified;
   const isOnDuty =
     partner?.availabilityStatus === 'online' || partner?.availabilityStatus === 'on_delivery';
-  const needsMandatoryPermissions =
-    isNative && permissionsReport !== null && !isAllNativePermissionsGranted(permissionsReport);
 
   useEffect(() => {
     if (!isAuthenticated || !isAccountApproved) return;
-    requestOrderAlertPermission().catch(() => undefined);
     refreshNativePermissions();
 
     if (!isNative) return;
@@ -903,8 +904,8 @@ export default function DeliveryLayout() {
           </Alert>
         )}
 
-        {/* GPS Required Gate Banner (suppressed during initial refresh probe) */}
-        {isKycVerified && !geo.isGpsReady && geo.gpsStatus !== 'checking' && (
+        {/* GPS Required Gate Banner (suppressed during initial refresh probe or permission wizard) */}
+        {!needsMandatoryPermissions && isKycVerified && !geo.isGpsReady && geo.gpsStatus !== 'checking' && (
           <Alert
             severity="error"
             icon={<GpsOffIcon />}

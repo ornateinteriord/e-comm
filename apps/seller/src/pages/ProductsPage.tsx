@@ -34,6 +34,7 @@ import {
   Search as SearchIcon,
   Inventory2 as ProductsIcon,
   Edit as EditIcon,
+  Autorenew as RefreshIcon,
 } from '@mui/icons-material';
 import api from '../api/client';
 import { useSellerAuthStore } from '../store/auth.store';
@@ -42,6 +43,210 @@ import { ProductImageUploader, type ProductImageItem } from '../components/Produ
 const NET_QUANTITY_UNITS = [
   'ml', 'L', 'g', 'kg', 'mg', 'pcs', 'pack', 'pair', 'set', 'box', 'bottle', 'jar', 'tab', 'cap', 'cm', 'm',
 ];
+
+const GST_RATE_PERCENT = 18;
+
+const formatInrValue = (paise: number) =>
+  (paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
+function computeGstBreakdown(mrpStr: string, sellingStr: string, inwardStr: string, includeGstOnTop: boolean) {
+  const mrpNum = Number(mrpStr) || 0;
+  const sellingNum = Number(sellingStr) || 0;
+  const inwardNum = Number(inwardStr) || 0;
+  const mrpPaise = Math.round(mrpNum * 100);
+  const enteredSellingPaise = Math.round(sellingNum * 100);
+  const inwardPaise = Math.round(inwardNum * 100);
+
+  const baseSellingPaise = includeGstOnTop
+    ? enteredSellingPaise
+    : enteredSellingPaise - Math.round((enteredSellingPaise * GST_RATE_PERCENT) / (100 + GST_RATE_PERCENT));
+  const gstAmountPaise = includeGstOnTop
+    ? Math.round((baseSellingPaise * GST_RATE_PERCENT) / 100)
+    : enteredSellingPaise - baseSellingPaise;
+  const finalSellingPaise = includeGstOnTop
+    ? baseSellingPaise + gstAmountPaise
+    : enteredSellingPaise;
+
+  const baseRupees = baseSellingPaise / 100;
+  const marginPct = baseRupees > 0 ? (((baseRupees - inwardNum) / baseRupees) * 100).toFixed(1) : '0';
+  const marginProfit = Math.max(0, baseRupees - inwardNum);
+  const exceedsMrp = mrpPaise > 0 && finalSellingPaise > mrpPaise;
+
+  return {
+    mrpNum,
+    sellingNum,
+    inwardNum,
+    mrpPaise,
+    baseSellingPaise,
+    gstAmountPaise,
+    finalSellingPaise,
+    inwardPaise,
+    marginPct,
+    marginProfit,
+    exceedsMrp,
+  };
+}
+
+function SellerPricingSection(props: {
+  mrp: string;
+  sellingPrice: string;
+  inwardPrice: string;
+  includeGstOnTop: boolean;
+  onMrpChange: (val: string) => void;
+  onSellingPriceChange: (val: string) => void;
+  onInwardPriceChange: (val: string) => void;
+  onToggleGst: (checked: boolean) => void;
+}) {
+  const {
+    mrp,
+    sellingPrice,
+    inwardPrice,
+    includeGstOnTop,
+    onMrpChange,
+    onSellingPriceChange,
+    onInwardPriceChange,
+    onToggleGst,
+  } = props;
+
+  const calc = computeGstBreakdown(mrp, sellingPrice, inwardPrice, includeGstOnTop);
+
+  return (
+    <Paper elevation={0} sx={{ p: 2.25, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px solid #E2E8F0' }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
+        <Typography variant="subtitle2" sx={{ fontWeight: 900, color: '#0F172A', fontSize: '0.82rem', letterSpacing: '0.02em' }}>
+          PRICING &amp; GST ANALYSIS
+        </Typography>
+        <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
+          <FormControlLabel
+            sx={{ m: 0 }}
+            control={
+              <Switch
+                size="small"
+                checked={includeGstOnTop}
+                onChange={(e) => onToggleGst(e.target.checked)}
+                color="warning"
+              />
+            }
+            label={
+              <Typography variant="caption" fontWeight={800} color={includeGstOnTop ? '#C2410C' : '#15803D'}>
+                {includeGstOnTop
+                  ? `Add ${GST_RATE_PERCENT}% GST on top`
+                  : 'GST Already Included in Selling Price'}
+              </Typography>
+            }
+          />
+          <Chip
+            size="small"
+            label={`Gross Margin: ₹${calc.marginProfit.toLocaleString('en-IN', { maximumFractionDigits: 2 })} (+${calc.marginPct}%)`}
+            color={Number(calc.marginPct) >= 20 ? 'success' : 'warning'}
+            sx={{ fontWeight: 800, height: 24 }}
+          />
+        </Stack>
+      </Box>
+
+      <Grid container spacing={2}>
+        <Grid item xs={12} sm={4}>
+          <TextField
+            fullWidth
+            size="small"
+            label="MRP (₹) *"
+            placeholder="e.g. 2999"
+            type="text"
+            value={mrp}
+            onChange={(e) => onMrpChange(sanitizeDecimalInput(e.target.value))}
+            inputProps={{ inputMode: 'decimal' }}
+            helperText="Maximum Retail Price"
+          />
+        </Grid>
+        <Grid item xs={12} sm={4}>
+          <TextField
+            fullWidth
+            size="small"
+            label="Selling Price (₹) *"
+            placeholder="e.g. 2499"
+            type="text"
+            value={sellingPrice}
+            onChange={(e) => onSellingPriceChange(sanitizeDecimalInput(e.target.value))}
+            inputProps={{ inputMode: 'decimal' }}
+            helperText={includeGstOnTop ? `Base Price (before ${GST_RATE_PERCENT}% GST)` : `Final Price (incl. ${GST_RATE_PERCENT}% GST)`}
+          />
+        </Grid>
+        <Grid item xs={12} sm={4}>
+          <TextField
+            fullWidth
+            size="small"
+            label="Inward Cost Price (₹)"
+            placeholder="e.g. 1800"
+            type="text"
+            value={inwardPrice}
+            onChange={(e) => onInwardPriceChange(sanitizeDecimalInput(e.target.value))}
+            inputProps={{ inputMode: 'decimal' }}
+            helperText="Seller Supplier Cost"
+          />
+        </Grid>
+      </Grid>
+
+      {calc.sellingNum > 0 && (
+        <Box
+          sx={{
+            mt: 2,
+            p: 1.5,
+            borderRadius: 1.5,
+            bgcolor: '#FFFFFF',
+            border: '1px solid #CBD5E1',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1.5,
+          }}
+        >
+          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Box>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 700 }}>
+                Base Selling Price
+              </Typography>
+              <Typography variant="body2" fontWeight={800} color="#0F172A">
+                ₹{formatInrValue(calc.baseSellingPaise)}
+              </Typography>
+            </Box>
+            <Typography variant="body2" fontWeight={900} color="#64748B">+</Typography>
+            <Box>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 700 }}>
+                GST ({GST_RATE_PERCENT}%)
+              </Typography>
+              <Typography variant="body2" fontWeight={800} color="#EA580C">
+                + ₹{formatInrValue(calc.gstAmountPaise)}
+              </Typography>
+            </Box>
+            <Typography variant="body2" fontWeight={900} color="#64748B">=</Typography>
+            <Box>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 700 }}>
+                Final Selling Price (Shown on Web)
+              </Typography>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Typography variant="subtitle1" fontWeight={900} color="#15803D">
+                  ₹{formatInrValue(calc.finalSellingPaise)}
+                </Typography>
+                <Chip
+                  label="Incl. GST"
+                  size="small"
+                  sx={{ height: 20, fontSize: '0.68rem', fontWeight: 800, bgcolor: '#DCFCE7', color: '#15803D' }}
+                />
+              </Stack>
+            </Box>
+          </Stack>
+
+          {calc.exceedsMrp && (
+            <Typography variant="caption" color="error" fontWeight={700} sx={{ width: '100%' }}>
+              Final Selling Price (₹{formatInrValue(calc.finalSellingPaise)}) exceeds MRP (₹{calc.mrpNum.toLocaleString('en-IN')}). Increase MRP or reduce Selling Price.
+            </Typography>
+          )}
+        </Box>
+      )}
+    </Paper>
+  );
+}
 
 function sanitizeDecimalInput(value: string): string {
   const cleaned = value.replace(/[^\d.]/g, '');
@@ -61,6 +266,14 @@ function parseNetQuantity(raw?: string | null): { value: string; unit: string } 
     return { value: match[1], unit: match[2] };
   }
   return { value: sanitizeDecimalInput(trimmed), unit: 'ml' };
+}
+
+function generateAutoSku(brand?: string, title?: string, categoryHint?: string, fixedSuffix?: string): string {
+  const clean = (val?: string) => (val || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const part1 = (clean(brand).slice(0, 3) || clean(categoryHint).slice(0, 3) || 'SLR').padEnd(3, 'X');
+  const part2 = (clean(title).slice(0, 3) || 'PRD').padEnd(3, '0');
+  const suffix = fixedSuffix || String(Math.floor(1000 + Math.random() * 9000));
+  return `${part1}-${part2}-${suffix}`;
 }
 
 export default function ProductsPage() {
@@ -94,10 +307,15 @@ export default function ProductsPage() {
   // Add Product Form Fields
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
+  const [skuSuffix, setSkuSuffix] = useState(() => String(Math.floor(1000 + Math.random() * 9000)));
+  const [skuManuallyEdited, setSkuManuallyEdited] = useState(false);
   const [brand, setBrand] = useState('');
+  const [selectedSubcategoryId, setSelectedSubcategoryId] = useState('');
+  const [categorySubcategories, setCategorySubcategories] = useState<Array<{ id: string; name: string }>>([]);
   const [mrp, setMrp] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
   const [inwardPrice, setInwardPrice] = useState('');
+  const [includeGstOnTop, setIncludeGstOnTop] = useState(true);
   const [stock, setStock] = useState('10');
   const [lowStockThreshold, setLowStockThreshold] = useState('3');
   const [netQtyValue, setNetQtyValue] = useState('');
@@ -118,6 +336,7 @@ export default function ProductsPage() {
   const [editMrp, setEditMrp] = useState('');
   const [editSellingPrice, setEditSellingPrice] = useState('');
   const [editInwardPrice, setEditInwardPrice] = useState('');
+  const [editIncludeGstOnTop, setEditIncludeGstOnTop] = useState(true);
   const [editStock, setEditStock] = useState('10');
   const [editLowStockThreshold, setEditLowStockThreshold] = useState('3');
   const [editNetQtyValue, setEditNetQtyValue] = useState('');
@@ -154,6 +373,54 @@ export default function ProductsPage() {
   useEffect(() => {
     loadProducts();
   }, [search, statusFilter]);
+
+  // Load subcategories under seller's category for multi-subcategory / all-subcategory sellers
+  useEffect(() => {
+    if (!seller?.categoryId) return;
+    api.get('/seller/categories/available').then((resp) => {
+      if (resp.data?.success && Array.isArray(resp.data.data)) {
+        const matchedCat = resp.data.data.find((c: any) => String(c.id || c._id) === String(seller.categoryId));
+        if (matchedCat && Array.isArray(matchedCat.subcategories)) {
+          const subs = matchedCat.subcategories.map((sc: any) => ({
+            id: String(sc.id || sc._id),
+            name: String(sc.name),
+          }));
+          if (seller.assignAllSubcategories) {
+            setCategorySubcategories(subs);
+          } else if (Array.isArray(seller.subcategoryIds) && seller.subcategoryIds.length > 0) {
+            setCategorySubcategories(subs.filter((s: { id: string }) => seller.subcategoryIds!.includes(s.id)));
+          }
+        }
+      }
+    }).catch(() => {});
+  }, [seller?.categoryId, seller?.assignAllSubcategories, seller?.subcategoryIds]);
+
+  const handleOpenAddModal = () => {
+    const freshSuffix = String(Math.floor(1000 + Math.random() * 9000));
+    setSkuSuffix(freshSuffix);
+    setSkuManuallyEdited(false);
+    setName('');
+    setBrand('');
+    setSku(generateAutoSku('', '', seller?.subcategoryName || seller?.categoryName, freshSuffix));
+    setSelectedSubcategoryId(
+      seller?.subcategoryId ||
+      (Array.isArray(seller?.subcategoryIds) && seller.subcategoryIds.length === 1 ? seller.subcategoryIds[0] : '') ||
+      (categorySubcategories[0]?.id || ''),
+    );
+    setMrp('');
+    setSellingPrice('');
+    setInwardPrice('');
+    setIncludeGstOnTop(true);
+    setStock('10');
+    setLowStockThreshold('3');
+    setNetQtyValue('');
+    setNetQtyUnit('ml');
+    setImages([]);
+    setShortDescription('');
+    setAddStatus('active');
+    setModalError(null);
+    setOpenAddModal(true);
+  };
 
   // One-click Toggle Active/Inactive Handler
   const handleToggleStatus = async (prod: any) => {
@@ -199,9 +466,14 @@ export default function ProductsPage() {
     setEditBrand(prod.brand || '');
     const mrpPaise = prod.pricing?.mrp || 0;
     const sellingPaise = prod.pricing?.sellingPrice || prod.pricing?.applicablePrice || 0;
-    const inwardPaise = prod.pricing?.inwardPrice || sellingPaise;
+    const wasGstIncluded = Boolean(prod.pricing?.gstIncludedInInput);
+    const displaySellingPaise = wasGstIncluded
+      ? sellingPaise
+      : (prod.pricing?.baseSellingPrice ?? sellingPaise);
+    const inwardPaise = prod.pricing?.inwardPrice || displaySellingPaise;
+    setEditIncludeGstOnTop(!wasGstIncluded);
     setEditMrp(mrpPaise > 0 ? String(mrpPaise / 100) : '');
-    setEditSellingPrice(sellingPaise > 0 ? String(sellingPaise / 100) : '');
+    setEditSellingPrice(displaySellingPaise > 0 ? String(displaySellingPaise / 100) : '');
     setEditInwardPrice(inwardPaise > 0 ? String(inwardPaise / 100) : '');
     setEditStock(String(prod.stock ?? 0));
     setEditLowStockThreshold(String(prod.lowStockThreshold ?? 3));
@@ -230,22 +502,22 @@ export default function ProductsPage() {
     if (!editingProduct) return;
     setEditError(null);
 
-    const mrpPaise = Math.round(parseFloat(editMrp || '0') * 100);
-    const sellingPaise = Math.round(parseFloat(editSellingPrice || '0') * 100);
-    const inwardPaise = Math.round(parseFloat(editInwardPrice || editSellingPrice || '0') * 100);
+    const calc = computeGstBreakdown(editMrp, editSellingPrice, editInwardPrice || editSellingPrice, editIncludeGstOnTop);
 
     if (!editName.trim()) {
       setEditError('Product name is required.');
       return;
     }
 
-    if (sellingPaise <= 0 || mrpPaise <= 0) {
+    if (calc.finalSellingPaise <= 0 || calc.mrpPaise <= 0) {
       setEditError('Please enter valid MRP and Selling Price.');
       return;
     }
 
-    if (sellingPaise > mrpPaise) {
-      setEditError('Selling Price cannot exceed MRP.');
+    if (calc.finalSellingPaise > calc.mrpPaise) {
+      setEditError(
+        `Final Selling Price (₹${formatInrValue(calc.finalSellingPaise)} incl. 18% GST) cannot exceed MRP (₹${formatInrValue(calc.mrpPaise)}).`,
+      );
       return;
     }
 
@@ -263,9 +535,13 @@ export default function ProductsPage() {
         status: editStatus,
         isPublished: isAct,
         pricing: {
-          mrp: mrpPaise,
-          sellingPrice: sellingPaise,
-          inwardPrice: inwardPaise,
+          mrp: calc.mrpPaise,
+          baseSellingPrice: calc.baseSellingPaise,
+          gstRate: GST_RATE_PERCENT,
+          gstAmount: calc.gstAmountPaise,
+          sellingPrice: calc.finalSellingPaise,
+          inwardPrice: calc.inwardPaise,
+          gstIncludedInInput: !editIncludeGstOnTop,
         },
         images: editImages.map((img, idx) => ({
           id: img.id || `img_${idx}`,
@@ -295,22 +571,29 @@ export default function ProductsPage() {
     e.preventDefault();
     setModalError(null);
 
-    const mrpPaise = Math.round(parseFloat(mrp || '0') * 100);
-    const sellingPaise = Math.round(parseFloat(sellingPrice || '0') * 100);
-    const inwardPaise = Math.round(parseFloat(inwardPrice || sellingPrice || '0') * 100);
+    const calc = computeGstBreakdown(mrp, sellingPrice, inwardPrice || sellingPrice, includeGstOnTop);
 
-    if (!name.trim() || !sku.trim()) {
-      setModalError('Product name and SKU are required.');
+    const resolvedSku = sku.trim().toUpperCase() || generateAutoSku(brand, name, seller?.subcategoryName || seller?.categoryName, skuSuffix);
+
+    if (!name.trim()) {
+      setModalError('Product title is required.');
       return;
     }
 
-    if (sellingPaise <= 0 || mrpPaise <= 0) {
+    if (categorySubcategories.length > 1 && !selectedSubcategoryId) {
+      setModalError('Please select a subcategory for this product.');
+      return;
+    }
+
+    if (calc.finalSellingPaise <= 0 || calc.mrpPaise <= 0) {
       setModalError('Please enter valid MRP and Selling Price.');
       return;
     }
 
-    if (sellingPaise > mrpPaise) {
-      setModalError('Selling Price cannot exceed MRP.');
+    if (calc.finalSellingPaise > calc.mrpPaise) {
+      setModalError(
+        `Final Selling Price (₹${formatInrValue(calc.finalSellingPaise)} incl. 18% GST) cannot exceed MRP (₹${formatInrValue(calc.mrpPaise)}).`,
+      );
       return;
     }
 
@@ -319,9 +602,9 @@ export default function ProductsPage() {
       const isAct = addStatus === 'active';
       const payload = {
         name: name.trim(),
-        sku: sku.trim().toUpperCase(),
+        sku: resolvedSku,
         brand: brand.trim() || undefined,
-        subcategoryId: seller?.subcategoryId || undefined,
+        subcategoryId: selectedSubcategoryId || seller?.subcategoryId || undefined,
         netQuantity: netQtyValue.trim() ? `${netQtyValue.trim()} ${netQtyUnit}`.trim() : null,
         shortDescription: shortDescription.trim() || undefined,
         stock: parseInt(stock, 10) || 0,
@@ -329,9 +612,13 @@ export default function ProductsPage() {
         status: addStatus,
         isPublished: isAct,
         pricing: {
-          mrp: mrpPaise,
-          sellingPrice: sellingPaise,
-          inwardPrice: inwardPaise,
+          mrp: calc.mrpPaise,
+          baseSellingPrice: calc.baseSellingPaise,
+          gstRate: GST_RATE_PERCENT,
+          gstAmount: calc.gstAmountPaise,
+          sellingPrice: calc.finalSellingPaise,
+          inwardPrice: calc.inwardPaise,
+          gstIncludedInInput: !includeGstOnTop,
         },
         images: images.map((img, idx) => ({
           id: img.id || `img_${idx}`,
@@ -407,7 +694,7 @@ export default function ProductsPage() {
         <Button
           variant="contained"
           startIcon={<AddIcon />}
-          onClick={() => setOpenAddModal(true)}
+          onClick={handleOpenAddModal}
           sx={{
             fontWeight: 700,
             bgcolor: '#FF7900',
@@ -687,11 +974,11 @@ export default function ProductsPage() {
       </Paper>
 
       {/* Add Product Modal */}
-      <Dialog open={openAddModal} onClose={() => setOpenAddModal(false)} maxWidth="md" fullWidth>
+      <Dialog open={openAddModal} onClose={() => setOpenAddModal(false)} maxWidth="md" fullWidth PaperProps={{ sx: { borderRadius: 2.5 } }}>
         <DialogTitle sx={{ fontWeight: 800, color: '#172B30', borderBottom: '1px solid #E2E8F0' }}>
-          Add Product to {seller?.subcategoryName || seller?.categoryName || 'Subcategory'}
+          Add Product to {seller?.assignAllSubcategories ? `${seller?.categoryName || 'Category'} (All Subcategories)` : (seller?.subcategoryName || seller?.categoryName || 'Subcategory')}
         </DialogTitle>
-        <DialogContent sx={{ pt: 3 }}>
+        <DialogContent dividers sx={{ p: 3 }}>
           {modalError && (
             <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2 }}>
               {modalError}
@@ -700,60 +987,117 @@ export default function ProductsPage() {
 
           <Box component="form" onSubmit={handleCreateProduct}>
             <Grid container spacing={2}>
-              <Grid item xs={12} sm={8}>
+              <Grid item xs={12} sm={7}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Product Title *"
-                  placeholder="e.g. Sony WH-1000XM5 Wireless Headphones"
+                  placeholder="e.g. Ergonomic Mesh Office Chair"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setName(nextName);
+                    if (!skuManuallyEdited) {
+                      setSku(generateAutoSku(brand, nextName, seller?.subcategoryName || seller?.categoryName, skuSuffix));
+                    }
+                  }}
+                />
+              </Grid>
+              <Grid item xs={12} sm={5}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="SKU Code (Auto-Generated) *"
+                  placeholder="e.g. SLR-ERG-4821"
+                  value={sku}
+                  onChange={(e) => {
+                    setSkuManuallyEdited(true);
+                    setSku(e.target.value.toUpperCase());
+                  }}
+                  InputProps={{
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <Tooltip title="Generate New SKU Code">
+                          <IconButton
+                            size="small"
+                            onClick={() => {
+                              const freshSuffix = String(Math.floor(1000 + Math.random() * 9000));
+                              setSkuSuffix(freshSuffix);
+                              setSkuManuallyEdited(false);
+                              setSku(generateAutoSku(brand, name, seller?.subcategoryName || seller?.categoryName, freshSuffix));
+                            }}
+                          >
+                            <RefreshIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </InputAdornment>
+                    ),
+                  }}
                 />
               </Grid>
               <Grid item xs={12} sm={4}>
                 <TextField
                   fullWidth
-                  label="SKU Code *"
-                  placeholder="e.g. SNY-WH-001"
-                  value={sku}
-                  onChange={(e) => setSku(e.target.value)}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
+                  size="small"
                   label="Brand Name"
-                  placeholder="e.g. Sony"
+                  placeholder="e.g. Ornate"
                   value={brand}
-                  onChange={(e) => setBrand(e.target.value)}
+                  onChange={(e) => {
+                    const nextBrand = e.target.value;
+                    setBrand(nextBrand);
+                    if (!skuManuallyEdited) {
+                      setSku(generateAutoSku(nextBrand, name, seller?.subcategoryName || seller?.categoryName, skuSuffix));
+                    }
+                  }}
                 />
               </Grid>
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  disabled
-                  label="Designated Subcategory & Category"
-                  value={seller?.subcategoryName ? `${seller.subcategoryName} (${seller.categoryName || 'General'})` : (seller?.categoryName || 'General')}
-                  helperText={`Seller capacity: ${seller?.currentStockTotal ?? 0} / ${seller?.maxStockLimit ?? 2500} units`}
-                />
+              <Grid item xs={12} sm={4}>
+                {categorySubcategories.length > 1 ? (
+                  <TextField
+                    select
+                    fullWidth
+                    size="small"
+                    label="Target Subcategory *"
+                    value={selectedSubcategoryId}
+                    onChange={(e) => setSelectedSubcategoryId(e.target.value)}
+                    helperText={`In ${seller?.categoryName || 'Category'}`}
+                  >
+                    {categorySubcategories.map((sc) => (
+                      <MenuItem key={sc.id} value={sc.id}>
+                        {sc.name}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                ) : (
+                  <TextField
+                    fullWidth
+                    size="small"
+                    disabled
+                    label="Subcategory & Category"
+                    value={seller?.subcategoryName ? `${seller.subcategoryName} (${seller.categoryName || 'General'})` : (seller?.categoryName || 'General')}
+                    helperText={`Capacity: ${seller?.currentStockTotal ?? 0} / ${seller?.maxStockLimit ?? 2500} units`}
+                  />
+                )}
               </Grid>
-              <Grid item xs={12} sm={6}>
+              <Grid item xs={12} sm={4}>
                 <Box sx={{ display: 'flex', gap: 1 }}>
                   <TextField
                     fullWidth
+                    size="small"
                     label="Net Quantity"
                     type="text"
-                    placeholder="e.g. 200, 500, 1.5"
+                    placeholder="e.g. 500, 1"
                     value={netQtyValue}
                     onChange={(e) => setNetQtyValue(sanitizeDecimalInput(e.target.value))}
                     inputProps={{ inputMode: 'decimal' }}
-                    helperText="Weight / volume / pack count (ml, g, kg, pcs)"
                   />
                   <TextField
                     select
+                    size="small"
                     label="Unit"
                     value={netQtyUnit}
                     onChange={(e) => setNetQtyUnit(e.target.value)}
-                    sx={{ minWidth: 100 }}
+                    sx={{ minWidth: 86 }}
                   >
                     {NET_QUANTITY_UNITS.map((u) => (
                       <MenuItem key={u} value={u}>
@@ -763,45 +1107,24 @@ export default function ProductsPage() {
                   </TextField>
                 </Box>
               </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  label="MRP (₹) *"
-                  placeholder="e.g. 29999"
-                  type="text"
-                  value={mrp}
-                  onChange={(e) => setMrp(sanitizeDecimalInput(e.target.value))}
-                  inputProps={{ inputMode: 'decimal' }}
-                  InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
+
+              <Grid item xs={12}>
+                <SellerPricingSection
+                  mrp={mrp}
+                  sellingPrice={sellingPrice}
+                  inwardPrice={inwardPrice}
+                  includeGstOnTop={includeGstOnTop}
+                  onMrpChange={setMrp}
+                  onSellingPriceChange={setSellingPrice}
+                  onInwardPriceChange={setInwardPrice}
+                  onToggleGst={setIncludeGstOnTop}
                 />
               </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  label="Selling Price (₹) *"
-                  placeholder="e.g. 24999"
-                  type="text"
-                  value={sellingPrice}
-                  onChange={(e) => setSellingPrice(sanitizeDecimalInput(e.target.value))}
-                  inputProps={{ inputMode: 'decimal' }}
-                  InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  label="Cost / Inward (₹)"
-                  placeholder="e.g. 22000"
-                  type="text"
-                  value={inwardPrice}
-                  onChange={(e) => setInwardPrice(sanitizeDecimalInput(e.target.value))}
-                  inputProps={{ inputMode: 'decimal' }}
-                  InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
-                />
-              </Grid>
+
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Stock Inventory *"
                   type="text"
                   value={stock}
@@ -812,6 +1135,7 @@ export default function ProductsPage() {
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Low Stock Alert Threshold"
                   type="text"
                   value={lowStockThreshold}
@@ -921,11 +1245,11 @@ export default function ProductsPage() {
       </Dialog>
 
       {/* Edit Product Modal */}
-      <Dialog open={openEditModal} onClose={() => setOpenEditModal(false)} maxWidth="md" fullWidth>
+      <Dialog open={openEditModal} onClose={() => setOpenEditModal(false)} maxWidth="md" fullWidth PaperProps={{ sx: { borderRadius: 2.5 } }}>
         <DialogTitle sx={{ fontWeight: 800, color: '#172B30', borderBottom: '1px solid #E2E8F0' }}>
           Edit Product: {editingProduct?.name}
         </DialogTitle>
-        <DialogContent sx={{ pt: 3 }}>
+        <DialogContent dividers sx={{ p: 3 }}>
           {editError && (
             <Alert severity="error" sx={{ mb: 2.5, borderRadius: 2 }}>
               {editError}
@@ -934,56 +1258,61 @@ export default function ProductsPage() {
 
           <Box component="form" onSubmit={handleSaveEdit}>
             <Grid container spacing={2}>
-              <Grid item xs={12} sm={8}>
+              <Grid item xs={12} sm={7}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Product Title *"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={5}>
                 <TextField
                   fullWidth
+                  size="small"
                   disabled
                   label="SKU Code"
                   value={editingProduct?.sku || ''}
                 />
               </Grid>
-              <Grid item xs={12} sm={6}>
+              <Grid item xs={12} sm={4}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Brand Name"
                   value={editBrand}
                   onChange={(e) => setEditBrand(e.target.value)}
                 />
               </Grid>
-              <Grid item xs={12} sm={6}>
+              <Grid item xs={12} sm={4}>
                 <TextField
                   fullWidth
+                  size="small"
                   disabled
                   label="Subcategory & Category"
                   value={editingProduct?.subcategoryName ? `${editingProduct.subcategoryName} (${editingProduct.categoryName || seller?.categoryName || 'General'})` : (editingProduct?.categoryName || seller?.categoryName || 'General')}
                 />
               </Grid>
-              <Grid item xs={12} sm={6}>
+              <Grid item xs={12} sm={4}>
                 <Box sx={{ display: 'flex', gap: 1 }}>
                   <TextField
                     fullWidth
+                    size="small"
                     label="Net Quantity"
                     type="text"
-                    placeholder="e.g. 200, 500, 1.5"
+                    placeholder="e.g. 500, 1"
                     value={editNetQtyValue}
                     onChange={(e) => setEditNetQtyValue(sanitizeDecimalInput(e.target.value))}
                     inputProps={{ inputMode: 'decimal' }}
-                    helperText="Weight / volume / pack count (ml, g, kg, pcs)"
                   />
                   <TextField
                     select
+                    size="small"
                     label="Unit"
                     value={editNetQtyUnit}
                     onChange={(e) => setEditNetQtyUnit(e.target.value)}
-                    sx={{ minWidth: 100 }}
+                    sx={{ minWidth: 86 }}
                   >
                     {NET_QUANTITY_UNITS.map((u) => (
                       <MenuItem key={u} value={u}>
@@ -993,42 +1322,22 @@ export default function ProductsPage() {
                   </TextField>
                 </Box>
               </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  label="MRP (₹) *"
-                  type="text"
-                  value={editMrp}
-                  onChange={(e) => setEditMrp(sanitizeDecimalInput(e.target.value))}
-                  inputProps={{ inputMode: 'decimal' }}
-                  InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  label="Selling Price (₹) *"
-                  type="text"
-                  value={editSellingPrice}
-                  onChange={(e) => setEditSellingPrice(sanitizeDecimalInput(e.target.value))}
-                  inputProps={{ inputMode: 'decimal' }}
-                  InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  label="Cost / Inward (₹)"
-                  type="text"
-                  value={editInwardPrice}
-                  onChange={(e) => setEditInwardPrice(sanitizeDecimalInput(e.target.value))}
-                  inputProps={{ inputMode: 'decimal' }}
-                  InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
+              <Grid item xs={12}>
+                <SellerPricingSection
+                  mrp={editMrp}
+                  sellingPrice={editSellingPrice}
+                  inwardPrice={editInwardPrice}
+                  includeGstOnTop={editIncludeGstOnTop}
+                  onMrpChange={setEditMrp}
+                  onSellingPriceChange={setEditSellingPrice}
+                  onInwardPriceChange={setEditInwardPrice}
+                  onToggleGst={setEditIncludeGstOnTop}
                 />
               </Grid>
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Stock Inventory *"
                   type="text"
                   value={editStock}
@@ -1039,6 +1348,7 @@ export default function ProductsPage() {
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Low Stock Alert Threshold"
                   type="text"
                   value={editLowStockThreshold}
@@ -1047,26 +1357,12 @@ export default function ProductsPage() {
                 />
               </Grid>
 
-              {/* Status Selector / Toggle */}
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  select
-                  fullWidth
-                  size="small"
-                  label="Product Status"
-                  value={editStatus}
-                  onChange={(e) => setEditStatus(e.target.value as any)}
-                >
-                  <MenuItem value="active">Active (Visible in Storefront)</MenuItem>
-                  <MenuItem value="inactive">Inactive / Disabled (Hidden from Storefront)</MenuItem>
-                </TextField>
-              </Grid>
-
-              <Grid item xs={12} sm={6}>
+              {/* Single Active / Inactive Switch */}
+              <Grid item xs={12}>
                 <Paper
                   elevation={0}
                   sx={{
-                    p: 1.2,
+                    p: 1.5,
                     bgcolor: editStatus === 'active' ? '#F0FDF4' : '#FEF2F2',
                     border: '1px solid',
                     borderColor: editStatus === 'active' ? '#BBF7D0' : '#FECACA',
@@ -1084,7 +1380,7 @@ export default function ProductsPage() {
                     label={
                       <Box>
                         <Typography variant="body2" fontWeight={800} color={editStatus === 'active' ? '#15803D' : '#B91C1C'}>
-                          {editStatus === 'active' ? 'Product Enabled' : 'Product Disabled / Inactive'}
+                          {editStatus === 'active' ? 'Active Product (Visible in Storefront)' : 'Inactive / Disabled (Hidden from Storefront)'}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
                           {editStatus === 'active' ? 'Visible to customers' : 'Hidden from customers'}

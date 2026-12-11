@@ -6,6 +6,7 @@ import {
 } from '@mui/material';
 import api from '../api/client';
 import FilterOptions from '../components/FilterOptions';
+import PaginatedTable from '../components/PaginatedTable';
 import {
   buildDateQueryParams,
   DEFAULT_DATE_FILTER,
@@ -143,58 +144,61 @@ export default function CustomersPage() {
         exportDisabled={filteredCustomers.length === 0}
       />
 
-      <Paper elevation={0} sx={{ borderRadius: '8px', border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}>
-        {isLoading ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-            <CircularProgress />
-          </Box>
-        ) : filteredCustomers.length === 0 ? (
-          <Box sx={{ py: 6, textAlign: 'center' }}>
-            <Typography variant="body2" color="text.secondary">
-              {allCustomers.length === 0 ? 'No registered customers yet.' : 'No customers match the current filters.'}
-            </Typography>
-          </Box>
-        ) : (
-          <TableContainer sx={{ overflowX: 'auto' }}>
-            <Table>
-              <TableHead sx={{ bgcolor: '#f8fafc' }}>
-                <TableRow>
-                  <TableCell sx={{ fontWeight: 800 }}>Customer ID</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Customer Name</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Email Address</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Phone Number</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Orders Placed</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Total Spent (₹)</TableCell>
-                  <TableCell sx={{ fontWeight: 800 }}>Registered On</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {filteredCustomers.map((cust) => (
-                  <TableRow key={cust._id || cust.id} hover>
-                    <TableCell sx={{ fontWeight: 800, fontFamily: 'monospace', color: '#0f172a' }}>
-                      <Chip
-                        label={cust.customerId || cust.customer_id || 'N/A'}
-                        size="small"
-                        sx={{ fontWeight: 800, fontFamily: 'monospace', bgcolor: '#f1f5f9', color: '#1e293b' }}
-                      />
-                    </TableCell>
-                    <TableCell sx={{ fontWeight: 800 }}>{cust.name || cust.fullName}</TableCell>
-                    <TableCell>{cust.email}</TableCell>
-                    <TableCell sx={{ color: 'text.secondary' }}>{cust.phone || cust.mobileNumber || 'N/A'}</TableCell>
-                    <TableCell sx={{ fontWeight: 700 }}>{cust.totalOrders || 0}</TableCell>
-                    <TableCell sx={{ fontWeight: 800, color: 'primary.main' }}>
-                      ₹{(((cust.totalSpent || 0) / 100)).toFixed(0)}
-                    </TableCell>
-                    <TableCell sx={{ color: 'text.secondary' }}>
-                      {new Date(cust.createdAt).toLocaleDateString()}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </Paper>
+      <PaginatedTable
+        rows={filteredCustomers}
+        getRowKey={(cust) => String(cust._id || cust.id)}
+        isLoading={isLoading}
+        size="medium"
+        emptyMessage={allCustomers.length === 0 ? 'No registered customers yet.' : 'No customers match the current filters.'}
+        columns={[
+          {
+            id: 'customerId',
+            label: 'Customer ID',
+            render: (cust) => (
+              <Chip
+                label={cust.customerId || cust.customer_id || 'N/A'}
+                size="small"
+                sx={{ fontWeight: 800, fontFamily: 'monospace', bgcolor: '#f1f5f9', color: '#1e293b' }}
+              />
+            ),
+          },
+          {
+            id: 'name',
+            label: 'Customer Name',
+            cellSx: { fontWeight: 800 },
+            render: (cust) => cust.name || cust.fullName,
+          },
+          {
+            id: 'email',
+            label: 'Email Address',
+            render: (cust) => cust.email,
+          },
+          {
+            id: 'phone',
+            label: 'Phone Number',
+            cellSx: { color: 'text.secondary' },
+            render: (cust) => cust.phone || cust.mobileNumber || 'N/A',
+          },
+          {
+            id: 'orders',
+            label: 'Orders Placed',
+            cellSx: { fontWeight: 700 },
+            render: (cust) => cust.totalOrders || 0,
+          },
+          {
+            id: 'spent',
+            label: 'Total Spent (₹)',
+            cellSx: { fontWeight: 800, color: 'primary.main' },
+            render: (cust) => `₹${((cust.totalSpent || 0) / 100).toFixed(0)}`,
+          },
+          {
+            id: 'createdAt',
+            label: 'Registered On',
+            cellSx: { color: 'text.secondary' },
+            render: (cust) => new Date(cust.createdAt).toLocaleDateString(),
+          },
+        ]}
+      />
     </Box>
   );
 }
