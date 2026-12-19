@@ -199,12 +199,30 @@ export default function ProductsPage() {
     variants: [] as VariantFormItem[],
   });
 
+  const fetchAllAdminProducts = async (extraParams?: string) => {
+    const firstSeparator = extraParams ? `&${extraParams}` : '';
+    const { data: firstResp } = await api.get(`/admin/products?limit=100&page=1${firstSeparator}`);
+    const firstData = firstResp.data as { items: AdminProduct[]; total?: number; pagination?: { total?: number; totalPages?: number } };
+    const totalPages = firstData?.pagination?.totalPages ?? 1;
+    if (totalPages <= 1) return firstData;
+
+    const restPages = Array.from({ length: totalPages - 1 }, (_, i) => i + 2);
+    const restResponses = await Promise.all(
+      restPages.map((p) => api.get(`/admin/products?limit=100&page=${p}${firstSeparator}`)),
+    );
+    const allItems = [
+      ...(firstData.items || []),
+      ...restResponses.flatMap((r) => r.data?.data?.items || []),
+    ];
+    return {
+      ...firstData,
+      items: allItems,
+    };
+  };
+
   const { data: productsData, isLoading, isFetching, refetch } = useQuery<{ items: AdminProduct[]; total?: number; pagination?: { total?: number } }>({
     queryKey: ['admin-products'],
-    queryFn: async () => {
-      const { data } = await api.get('/admin/products?limit=100');
-      return data.data;
-    },
+    queryFn: () => fetchAllAdminProducts(),
   });
 
   const {
@@ -214,10 +232,7 @@ export default function ProductsPage() {
     refetch: refetchArchived,
   } = useQuery<{ items: AdminProduct[]; total?: number; pagination?: { total?: number } }>({
     queryKey: ['admin-products-archived'],
-    queryFn: async () => {
-      const { data } = await api.get('/admin/products?status=archived&limit=100');
-      return data.data;
-    },
+    queryFn: () => fetchAllAdminProducts('status=archived'),
   });
 
   const invalidateProductQueries = () => {

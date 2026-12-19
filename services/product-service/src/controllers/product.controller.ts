@@ -116,6 +116,7 @@ async function resolveCategoryAssignment(params: {
   subcategoryName?: unknown;
 }): Promise<{
   categoryId: string | undefined;
+  categoryName: string | undefined;
   subcategory: mongoose.Types.ObjectId | null;
   subcategoryId: string | undefined;
   subcategoryName: string | undefined;
@@ -160,8 +161,15 @@ async function resolveCategoryAssignment(params: {
     }
   }
 
+  let categoryName = categoryId ? catMap.get(categoryId)?.name : undefined;
+  if (!categoryName && categoryId && mongoose.Types.ObjectId.isValid(categoryId)) {
+    const rootDoc = await Category.findById(categoryId).select('name').lean().catch(() => null);
+    if (rootDoc) categoryName = (rootDoc as any).name;
+  }
+
   return {
     categoryId,
+    categoryName,
     subcategory: subcatDoc ? subcatDoc._id : null,
     subcategoryId: subcatDoc ? subcatDoc._id.toString() : rawSubcatId || undefined,
     subcategoryName: finalSubcatName,
@@ -325,7 +333,13 @@ export async function adminListProducts(req: Request, res: Response, next: NextF
     } else if (!includeArchived) {
       filter.status = { $ne: 'archived' };
     }
-    if (category && category !== 'all') filter.category = category;
+    if (category && category !== 'all') {
+      filter.$or = [
+        { category },
+        { subcategory: category },
+        { subcategoryId: String(category) },
+      ];
+    }
     if (dateRange) filter.createdAt = dateRange;
     if (search) filter.$text = { $search: search };
 
@@ -422,6 +436,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
     const product = await Product.create({
       name, slug, sku: finalSku, brand, shortDescription, longDescription,
       category: resolvedCat.categoryId ?? category,
+      categoryName: resolvedCat.categoryName,
       subcategory: resolvedCat.subcategory,
       subcategoryId: resolvedCat.subcategoryId,
       subcategoryName: resolvedCat.subcategoryName,
@@ -561,6 +576,9 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       });
       if (resolvedCat.categoryId) {
         updates.category = resolvedCat.categoryId;
+      }
+      if (resolvedCat.categoryName) {
+        updates.categoryName = resolvedCat.categoryName;
       }
       if (hasSubcatField || resolvedCat.subcategory) {
         updates.subcategory = resolvedCat.subcategory;

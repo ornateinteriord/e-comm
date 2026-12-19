@@ -39,7 +39,10 @@ export function serializePublicProduct(product: ProductSerializable): PublicProd
   const categoryId = categoryObj
     ? (categoryObj._id ? categoryObj._id.toString() : categoryObj.toString())
     : '';
-  const categoryName = categoryObj && categoryObj.name ? String(categoryObj.name) : '';
+  const categoryName =
+    categoryObj && categoryObj.name
+      ? String(categoryObj.name)
+      : ((product as any).categoryName ? String((product as any).categoryName) : '');
 
   const subcatObj = (product as any).subcategory;
   const subcategoryId =

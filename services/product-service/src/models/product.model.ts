@@ -56,6 +56,7 @@ export interface IProduct extends Document {
   shortDescription?: string;
   longDescription?: string;
   category: mongoose.Types.ObjectId;
+  categoryName?: string;
   subcategory?: mongoose.Types.ObjectId | null;
   subcategoryId?: string;
   subcategoryName?: string;
@@ -123,6 +124,7 @@ const productSchema = new Schema<IProduct>(
     shortDescription: { type: String },
     longDescription: { type: String },
     category: { type: Schema.Types.ObjectId, ref: 'Category', required: true, index: true },
+    categoryName: { type: String, trim: true },
     subcategory: { type: Schema.Types.ObjectId, ref: 'Category', default: null, index: true },
     subcategoryId: { type: String, trim: true, index: true },
     subcategoryName: { type: String, trim: true },

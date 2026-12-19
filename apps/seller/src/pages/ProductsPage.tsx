@@ -419,10 +419,29 @@ export default function ProductsPage() {
       const queryParams = new URLSearchParams();
       if (search.trim()) queryParams.set('search', search.trim());
       if (statusFilter !== 'all') queryParams.set('status', statusFilter);
+      queryParams.set('limit', '100');
+      queryParams.set('page', '1');
 
       const resp = await api.get(`/seller/products?${queryParams.toString()}`);
       if (resp.data?.success) {
-        setProducts(resp.data.data?.items || []);
+        const firstData = resp.data.data;
+        const totalPages = firstData?.pagination?.totalPages ?? 1;
+        let allItems = firstData?.items || [];
+        if (totalPages > 1) {
+          const restPages = Array.from({ length: totalPages - 1 }, (_, i) => i + 2);
+          const restResponses = await Promise.all(
+            restPages.map((p) => {
+              const nextParams = new URLSearchParams(queryParams);
+              nextParams.set('page', String(p));
+              return api.get(`/seller/products?${nextParams.toString()}`);
+            }),
+          );
+          allItems = [
+            ...allItems,
+            ...restResponses.flatMap((r) => r.data?.data?.items || []),
+          ];
+        }
+        setProducts(allItems);
       }
 
       // Refresh seller profile to get latest stock totals and capacity

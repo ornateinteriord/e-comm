@@ -477,50 +477,23 @@ export function CarrierServiceIcon(props: ServiceIconProps) {
 }
 
 export function BecomePartnerServiceIcon(props: ServiceIconProps) {
+  const { className, style } = props;
   return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      style={{ width: "100%", height: "100%", display: "block" }}
-      {...(props as any)}
-    >
-      <defs>
-        <linearGradient id="partnerBadgeGrad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FF9800" />
-          <stop offset="55%" stopColor="#FF7900" />
-          <stop offset="100%" stopColor="#EA580C" />
-        </linearGradient>
-        <linearGradient id="partnerDarkPlate" x1="14" y1="16" x2="50" y2="50" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#1E3A40" />
-          <stop offset="100%" stopColor="#172B30" />
-        </linearGradient>
-        <filter id="partnerShadow" x="-2" y="2" width="68" height="64" filterUnits="userSpaceOnUse">
-          <feDropShadow dx="0" dy="4" stdDeviation="3" floodColor="#EA580C" floodOpacity="0.28" />
-        </filter>
-      </defs>
-      <g filter="url(#partnerShadow)">
-        <rect x="8" y="8" width="48" height="48" rx="14" fill="url(#partnerBadgeGrad)" />
-        <rect x="12" y="12" width="40" height="40" rx="11" fill="url(#partnerDarkPlate)" />
-        {/* Crisp handshake / team crest */}
-        <path
-          d="M21 31.5L26.5 26C28 24.5 30.2 24.5 31.7 26L33.2 27.5L35.8 25C37.3 23.5 39.7 23.5 41.2 25L44 27.8C45.2 29 45.2 31 44 32.2L35.5 40.7C34 42.2 31.5 42.2 30 40.7L21 31.5Z"
-          fill="#FF7900"
-          stroke="#FFFFFF"
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M27.5 31L32 35.5L38 29.5"
-          stroke="#FFFFFF"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx="48" cy="17" r="6.5" fill="#10B981" stroke="#FFFFFF" strokeWidth="2" />
-        <path d="M45.5 17H50.5M48 14.5V19.5" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
-      </g>
-    </svg>
+    <img
+      src="/eshopy-partner-icon.png"
+      alt="Become a Partner"
+      loading="lazy"
+      decoding="async"
+      className={className}
+      style={{
+        width: "100%",
+        height: "100%",
+        objectFit: "contain",
+        borderRadius: 10,
+        display: "block",
+        ...style,
+      }}
+    />
   );
 }
 

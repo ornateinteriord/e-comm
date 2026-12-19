@@ -427,6 +427,10 @@ export async function updateCategory(req: Request, res: Response, next: NextFunc
       if (category.name !== previousName) {
         cascadeOps.push(
           Product.updateMany(
+            { category: category._id },
+            { $set: { categoryName: category.name } },
+          ),
+          Product.updateMany(
             { $or: [{ subcategory: category._id }, { subcategoryId: category._id.toString() }] },
             { $set: { subcategoryName: category.name } },
           ),
