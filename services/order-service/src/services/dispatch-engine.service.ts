@@ -67,7 +67,8 @@ export function normalizeVehicleType(raw?: string | null): DeliveryVehicleType {
   if (v === 'non_gear' || v === 'two_wheeler_non_gear') return 'two_wheeler_non_gear';
   if (v === 'motorcycle' || v === 'two_wheeler' || v === '2w' || v === 'bike') return 'bike';
   if (v === 'moped' || v === 'scooter') return 'scooter';
-  if (v === 'auto' || v === '3w' || v === 'threewheeler' || v === 'mini_3w') return 'auto';
+  if (v === 'mini_3w' || v === 'mini3w') return 'mini_3w';
+  if (v === 'auto' || v === '3w' || v === 'threewheeler') return 'auto';
   if (v === 'three_wheeler') return 'three_wheeler';
   if (v === 'tata_ace' || v === 'ace' || v === 'chota_hathi') return 'tata_ace';
   if (

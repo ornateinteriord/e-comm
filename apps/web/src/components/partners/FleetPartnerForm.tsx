@@ -58,6 +58,10 @@ const partnerApi = axios.create({
 interface VehicleOption {
   value: string;
   label: string;
+  subtitle?: string;
+  image?: string;
+  apiVehicleType?: string;
+  truckSubType?: VayGoTruckSubType;
 }
 
 interface FleetMeta {
@@ -80,16 +84,6 @@ interface FleetMeta {
   showRiderAppLinks: boolean;
 }
 
-const TRUCK_SIZE_OPTIONS: Array<{ value: VayGoTruckSubType; label: string }> = [
-  { value: 'pickup_8ft', label: 'Pickup 8ft (1200 kg)' },
-  { value: 'pickup_9ft', label: 'Pickup 9ft (1700 kg)' },
-  { value: 'tata_407', label: 'Tata 407 (2500 kg)' },
-  { value: 'truck_14ft', label: '14ft Truck (3500 kg)' },
-  { value: 'truck_17ft', label: '17ft Truck (4500 kg)' },
-  { value: 'truck_19ft', label: '19ft Truck (6000 kg)' },
-  { value: 'truck_22ft', label: '22ft Truck (7000 kg)' },
-];
-
 const FLEET_CONFIG: Record<FleetPartnerKind, FleetMeta> = {
   rider: {
     title: 'E-Shopy Rider Registration',
@@ -100,8 +94,20 @@ const FLEET_CONFIG: Record<FleetPartnerKind, FleetMeta> = {
     uploadEndpoint: '/delivery/me/documents',
     partnerProgram: 'rider',
     vehicleOptions: [
-      { value: 'two_wheeler_gear', label: 'Two-Wheeler (Gear)' },
-      { value: 'two_wheeler_non_gear', label: 'Two-Wheeler (Non-Gear / Scooter / EV)' },
+      {
+        value: 'two_wheeler_gear',
+        label: 'Gear Bike',
+        subtitle: 'Two-Wheeler (Gear)',
+        image: '/vehicles/rider-gear.jpg',
+        apiVehicleType: 'two_wheeler_gear',
+      },
+      {
+        value: 'two_wheeler_non_gear',
+        label: 'Non-Gear',
+        subtitle: 'Scooter / EV Two-Wheeler',
+        image: '/vehicles/rider-non-gear.jpg',
+        apiVehicleType: 'two_wheeler_non_gear',
+      },
     ],
     defaultVehicle: 'two_wheeler_gear',
     showModelField: false,
@@ -115,16 +121,23 @@ const FLEET_CONFIG: Record<FleetPartnerKind, FleetMeta> = {
   },
   vaygo: {
     title: 'E-Shopy VayGo Partner Registration',
-    subtitle: 'Commercial goods transport — Auto (Mini 3W), Tata Ace (with helper options), and Trucks up to 22ft.',
+    subtitle: 'Commercial goods transport — Mini 3W, 3 Wheeler, Tata Ace (with helper options), and Trucks up to 22ft.',
     badgeText: 'VAYGO LOGISTICS',
     accentColor: '#FF7900',
     registerEndpoint: '/delivery/register',
     uploadEndpoint: '/delivery/me/documents',
     partnerProgram: 'vaygo',
     vehicleOptions: [
-      { value: 'auto', label: 'Auto (3-Wheeler / Mini 3W)' },
-      { value: 'tata_ace', label: 'Tata Ace (750 kg)' },
-      { value: 'truck', label: 'Truck (Pickup 8ft – 22ft)' },
+      { value: 'mini_3w', label: 'Mini 3W', subtitle: '90 kg', image: '/vehicles/vaygo-mini-3w.jpg', apiVehicleType: 'mini_3w' },
+      { value: 'auto', label: '3 Wheeler', subtitle: '500 kg', image: '/vehicles/vaygo-auto.jpg', apiVehicleType: 'auto' },
+      { value: 'tata_ace', label: 'Tata Ace', subtitle: '750 kg · Helper option', image: '/vehicles/vaygo-tata-ace.jpg', apiVehicleType: 'tata_ace' },
+      { value: 'pickup_8ft', label: 'Pickup 8ft', subtitle: '1200 kg', image: '/vehicles/vaygo-pickup-8ft.jpg', apiVehicleType: 'truck', truckSubType: 'pickup_8ft' },
+      { value: 'pickup_9ft', label: 'Pickup 9ft', subtitle: '1700 kg', image: '/vehicles/vaygo-pickup-9ft.jpg', apiVehicleType: 'truck', truckSubType: 'pickup_9ft' },
+      { value: 'tata_407', label: 'Tata 407', subtitle: '2500 kg', image: '/vehicles/vaygo-tata-407.jpg', apiVehicleType: 'truck', truckSubType: 'tata_407' },
+      { value: 'truck_14ft', label: '14ft Truck', subtitle: '3500 kg', image: '/vehicles/vaygo-truck-14ft.jpg', apiVehicleType: 'truck', truckSubType: 'truck_14ft' },
+      { value: 'truck_17ft', label: '17ft Truck', subtitle: '4500 kg', image: '/vehicles/vaygo-truck-17ft.jpg', apiVehicleType: 'truck', truckSubType: 'truck_17ft' },
+      { value: 'truck_19ft', label: '19ft Truck', subtitle: '6000 kg', image: '/vehicles/vaygo-truck-19ft.jpg', apiVehicleType: 'truck', truckSubType: 'truck_19ft' },
+      { value: 'truck_22ft', label: '22ft Truck', subtitle: '7000 kg', image: '/vehicles/vaygo-truck-22ft.jpg', apiVehicleType: 'truck', truckSubType: 'truck_22ft' },
     ],
     defaultVehicle: 'tata_ace',
     showModelField: true,
@@ -208,7 +221,6 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [vehicleType, setVehicleType] = useState(cfg.defaultVehicle);
-  const [truckSubType, setTruckSubType] = useState<VayGoTruckSubType>('pickup_8ft');
   const [serviceScope, setServiceScope] = useState<ServiceAreaScope>('within_city');
   const [withHelper, setWithHelper] = useState(false);
   const [maxHelpers, setMaxHelpers] = useState(1);
@@ -301,12 +313,16 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
 
     setIsSubmitting(true);
     try {
+      const selectedOpt = cfg.vehicleOptions.find((o) => o.value === vehicleType);
+      const apiVehicleType = selectedOpt?.apiVehicleType || vehicleType;
+      const derivedTruckSubType = selectedOpt?.truckSubType;
+
       const payload: Record<string, unknown> = {
         name: name.trim(),
         mobileNumber: digits,
         email: email.trim() || undefined,
         password,
-        vehicleType,
+        vehicleType: apiVehicleType,
         vehicleNumber: resolvedVehicleNumber,
         drivingLicenseNumber: drivingLicenseNumber.trim().toUpperCase() || undefined,
         city: city.trim(),
@@ -325,9 +341,9 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
 
       if (kind === 'vaygo') {
         payload.vaygoPreferences = {
-          ...(vehicleType === 'truck' ? { truckSubType } : {}),
+          ...(derivedTruckSubType ? { truckSubType: derivedTruckSubType } : {}),
           serviceScope,
-          ...(vehicleType === 'tata_ace'
+          ...(apiVehicleType === 'tata_ace'
             ? {
                 helperConfig: withHelper
                   ? { withHelper: true, maxHelpers, serviceType: helperServiceType }
@@ -403,7 +419,6 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
     setServiceScope('within_city');
     setPackersMoversEnabled(false);
     setPackersMoversScope('both');
-    setTruckSubType('pickup_8ft');
     setDrivingLicenseNumber('');
     setCommercialPermitNumber('');
     setCity('');
@@ -746,23 +761,114 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
           2. Vehicle &amp; License Credentials
         </Typography>
         <Grid container spacing={2} sx={{ mb: 3 }}>
-          <Grid item xs={12} sm={6}>
-            <TextField
-              select
-              fullWidth
-              required
-              size="small"
-              label="Vehicle Type"
-              value={vehicleType}
-              onChange={(e) => setVehicleType(e.target.value)}
-            >
-              {cfg.vehicleOptions.map((opt) => (
-                <MenuItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                </MenuItem>
-              ))}
-            </TextField>
-          </Grid>
+          {kind === 'taxi' ? (
+            <Grid item xs={12} sm={6}>
+              <TextField
+                select
+                fullWidth
+                required
+                size="small"
+                label="Vehicle Type"
+                value={vehicleType}
+                onChange={(e) => setVehicleType(e.target.value)}
+              >
+                {cfg.vehicleOptions.map((opt) => (
+                  <MenuItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Grid>
+          ) : (
+            <Grid item xs={12}>
+              <Typography variant="caption" fontWeight={800} sx={{ color: 'text.secondary', display: 'block', mb: 1 }}>
+                Select Vehicle Type *
+              </Typography>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns:
+                    kind === 'rider'
+                      ? 'repeat(2, minmax(0, 1fr))'
+                      : { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))' },
+                  gap: 1.25,
+                }}
+              >
+                {cfg.vehicleOptions.map((opt) => {
+                  const selected = vehicleType === opt.value;
+                  return (
+                    <Paper
+                      key={opt.value}
+                      elevation={0}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setVehicleType(opt.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setVehicleType(opt.value);
+                        }
+                      }}
+                      sx={{
+                        p: 1.25,
+                        cursor: 'pointer',
+                        textAlign: 'center',
+                        borderRadius: '10px',
+                        border: selected ? `2px solid ${cfg.accentColor}` : `1px solid ${hairline}`,
+                        bgcolor: selected
+                          ? isLight
+                            ? `${cfg.accentColor}0F`
+                            : `${cfg.accentColor}22`
+                          : isLight
+                            ? '#FFFFFF'
+                            : 'rgba(255,255,255,0.02)',
+                        boxShadow: selected ? `0 4px 14px ${cfg.accentColor}24` : 'none',
+                        transition: 'all 0.15s ease',
+                        '&:hover': {
+                          borderColor: cfg.accentColor,
+                        },
+                      }}
+                    >
+                      {opt.image && (
+                        <Box
+                          sx={{
+                            bgcolor: '#FFFFFF',
+                            borderRadius: '8px',
+                            p: 0.5,
+                            mb: 0.75,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Box
+                            component="img"
+                            src={opt.image}
+                            alt={opt.label}
+                            sx={{
+                              width: '100%',
+                              maxWidth: kind === 'rider' ? 116 : 96,
+                              height: kind === 'rider' ? 88 : 68,
+                              objectFit: 'contain',
+                              display: 'block',
+                            }}
+                          />
+                        </Box>
+                      )}
+                      <Typography variant="body2" fontWeight={800} sx={{ fontSize: '0.82rem', lineHeight: 1.2 }}>
+                        {opt.label}
+                      </Typography>
+                      {opt.subtitle && (
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: '0.69rem', mt: 0.2 }}>
+                          {opt.subtitle}
+                        </Typography>
+                      )}
+                    </Paper>
+                  );
+                })}
+              </Box>
+            </Grid>
+          )}
           {cfg.showModelField && (
             <Grid item xs={12} sm={6}>
               <TextField
@@ -826,25 +932,6 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
             </Grid>
           )}
 
-          {kind === 'vaygo' && vehicleType === 'truck' && (
-            <Grid item xs={12} sm={6}>
-              <TextField
-                select
-                fullWidth
-                required
-                size="small"
-                label="Truck Size & Capacity"
-                value={truckSubType}
-                onChange={(e) => setTruckSubType(e.target.value as VayGoTruckSubType)}
-              >
-                {TRUCK_SIZE_OPTIONS.map((opt) => (
-                  <MenuItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-          )}
         </Grid>
 
         {kind === 'vaygo' && (

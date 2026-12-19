@@ -73,11 +73,11 @@ const PARTNER_PROGRAMS: PartnerProgramCard[] = [
     tag: 'PARCEL & CARGO FLEET',
     headline: 'Accept on-demand parcel, gift, and commercial transport trips from senders in your zone.',
     highlights: [
-      'Supports Auto (Mini 3W), Tata Ace (with helpers), and Trucks up to 22ft',
+      'Supports Mini 3W (90 kg), 3 Wheeler (500 kg), Tata Ace (with helpers), and Trucks up to 22ft',
       'Prepaid Online & Wallet bookings — zero COD collection risk',
       'Matched to your preferred service scope & Packers/Movers opt-in',
     ],
-    vehiclesOrScope: 'Auto (3W) · Tata Ace · Pickup 8ft–22ft',
+    vehiclesOrScope: 'Mini 3W · 3 Wheeler · Tata Ace · Pickup 8ft–22ft',
     payoutInfo: 'Prepaid Share',
     portalLabel: 'VayGo Partner (Coming Soon)',
     accent: '#FF7900',

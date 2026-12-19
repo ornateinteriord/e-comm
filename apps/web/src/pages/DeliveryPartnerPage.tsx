@@ -57,9 +57,14 @@ const deliveryApi = axios.create({
   timeout: 15000,
 });
 
-const VEHICLE_OPTIONS: Array<{ value: DeliveryVehicleType; label: string }> = [
-  { value: 'two_wheeler_gear', label: 'Two-Wheeler (Gear)' },
-  { value: 'two_wheeler_non_gear', label: 'Two-Wheeler (Non-Gear / Scooter / EV)' },
+const VEHICLE_OPTIONS: Array<{
+  value: DeliveryVehicleType;
+  label: string;
+  subtitle: string;
+  image: string;
+}> = [
+  { value: 'two_wheeler_gear', label: 'Two-Wheeler (Gear)', subtitle: 'Motorbike / Geared', image: '/vehicles/rider-gear.jpg' },
+  { value: 'two_wheeler_non_gear', label: 'Two-Wheeler (Non-Gear)', subtitle: 'Scooter / EV', image: '/vehicles/rider-non-gear.jpg' },
 ];
 
 type KycDocKey = 'drivingLicenseUrl' | 'vehicleRcUrl' | 'idProofUrl' | 'profilePhotoUrl';
@@ -542,22 +547,65 @@ export default function DeliveryPartnerPage() {
                   2. Vehicle & License
                 </Typography>
                 <Grid container spacing={2} sx={{ mb: 3 }}>
-                  <Grid item xs={12} sm={6}>
-                    <TextField
-                      select
-                      fullWidth
-                      required
-                      size="small"
-                      label="Vehicle Type"
-                      value={vehicleType}
-                      onChange={(e) => setVehicleType(e.target.value as DeliveryVehicleType)}
-                    >
-                      {VEHICLE_OPTIONS.map((opt) => (
-                        <MenuItem key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </MenuItem>
-                      ))}
-                    </TextField>
+                  <Grid item xs={12}>
+                    <Typography variant="caption" fontWeight={800} sx={{ color: 'text.secondary', display: 'block', mb: 1 }}>
+                      Vehicle Type *
+                    </Typography>
+                    <Grid container spacing={1.5}>
+                      {VEHICLE_OPTIONS.map((opt) => {
+                        const selected = vehicleType === opt.value;
+                        return (
+                          <Grid item xs={6} key={opt.value}>
+                            <Paper
+                              elevation={0}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => setVehicleType(opt.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setVehicleType(opt.value);
+                                }
+                              }}
+                              sx={{
+                                p: 1.5,
+                                cursor: 'pointer',
+                                textAlign: 'center',
+                                borderRadius: 2.5,
+                                border: selected ? '2px solid #FF7900' : `1px solid ${isLight ? '#E2E8F0' : 'rgba(255,255,255,0.12)'}`,
+                                bgcolor: selected ? (isLight ? '#FFF7ED' : 'rgba(255,121,0,0.12)') : (isLight ? '#FFFFFF' : '#111827'),
+                                boxShadow: selected ? '0 4px 12px rgba(255,121,0,0.14)' : 'none',
+                                transition: 'all 0.15s ease',
+                              }}
+                            >
+                              <Box
+                                component="img"
+                                src={opt.image}
+                                alt={opt.label}
+                                sx={{
+                                  width: '100%',
+                                  maxWidth: 112,
+                                  height: 88,
+                                  objectFit: 'contain',
+                                  mx: 'auto',
+                                  display: 'block',
+                                  mb: 0.75,
+                                  borderRadius: 1.5,
+                                  bgcolor: '#FFFFFF',
+                                  p: 0.5,
+                                }}
+                              />
+                              <Typography variant="body2" fontWeight={800} sx={{ lineHeight: 1.2 }}>
+                                {opt.value === 'two_wheeler_gear' ? 'Gear Bike' : 'Non-Gear'}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                {opt.subtitle}
+                              </Typography>
+                            </Paper>
+                          </Grid>
+                        );
+                      })}
+                    </Grid>
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     <TextField

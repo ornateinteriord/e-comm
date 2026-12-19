@@ -687,6 +687,7 @@ export type RiderVehicleType =
   | 'two_wheeler_non_gear';
 
 export type VayGoVehicleType =
+  | 'mini_3w'
   | 'auto'
   | 'tata_ace'
   | 'truck';
@@ -1608,6 +1609,7 @@ export interface TaxiPartnerProfile {
 
 // ---- E-Shopy VayGo (On-Demand Parcel & Goods Logistics) ----
 export type CarrierVehicleOptionKey =
+  | 'mini_3w'
   | 'auto'
   | 'tata_ace'
   | 'pickup_8ft'

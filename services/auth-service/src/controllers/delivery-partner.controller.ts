@@ -95,7 +95,7 @@ const registerSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['vehicleType'],
-        message: 'E-Shopy VayGo supports only Auto (3-Wheeler), Tata Ace, or Truck.',
+        message: 'E-Shopy VayGo supports only Mini 3W, 3 Wheeler, Tata Ace, or Truck.',
       });
     }
 

@@ -82,17 +82,19 @@ const VEHICLE_META: Array<{
   label: string;
   capacity: string;
   baseHint: string;
+  image: string;
   Icon: React.ComponentType<{ sx?: any }>;
 }> = [
-  { key: 'auto', label: 'Auto (Mini 3W)', capacity: 'Up to 500 kg', baseHint: '3-Wheeler Cargo', Icon: AutoIcon },
-  { key: 'tata_ace', label: 'Tata Ace', capacity: '750 kg', baseHint: 'Helper option (max 5)', Icon: MiniTruckIcon },
-  { key: 'pickup_8ft', label: 'Pickup 8ft', capacity: '1200 kg', baseHint: '8ft Truck', Icon: MiniTruckIcon },
-  { key: 'pickup_9ft', label: 'Pickup 9ft', capacity: '1700 kg', baseHint: '9ft Truck', Icon: MiniTruckIcon },
-  { key: 'tata_407', label: 'Tata 407', capacity: '2500 kg', baseHint: 'Medium Truck', Icon: MiniTruckIcon },
-  { key: 'truck_14ft', label: '14ft Truck', capacity: '3500 kg', baseHint: 'Heavy Truck', Icon: MiniTruckIcon },
-  { key: 'truck_17ft', label: '17ft Truck', capacity: '4500 kg', baseHint: 'Heavy Truck', Icon: MiniTruckIcon },
-  { key: 'truck_19ft', label: '19ft Truck', capacity: '6000 kg', baseHint: 'Heavy Truck', Icon: MiniTruckIcon },
-  { key: 'truck_22ft', label: '22ft Truck', capacity: '7000 kg', baseHint: 'Full-Load Truck', Icon: MiniTruckIcon },
+  { key: 'mini_3w', label: 'Mini 3W', capacity: '90 kg', baseHint: 'Mini 3-Wheeler', image: '/vehicles/vaygo-mini-3w.jpg', Icon: AutoIcon },
+  { key: 'auto', label: '3 Wheeler', capacity: '500 kg', baseHint: '3-Wheeler Cargo', image: '/vehicles/vaygo-auto.jpg', Icon: AutoIcon },
+  { key: 'tata_ace', label: 'Tata Ace', capacity: '750 kg', baseHint: 'Helper option (max 5)', image: '/vehicles/vaygo-tata-ace.jpg', Icon: MiniTruckIcon },
+  { key: 'pickup_8ft', label: 'Pickup 8ft', capacity: '1200 kg', baseHint: '8ft Truck', image: '/vehicles/vaygo-pickup-8ft.jpg', Icon: MiniTruckIcon },
+  { key: 'pickup_9ft', label: 'Pickup 9ft', capacity: '1700 kg', baseHint: '9ft Truck', image: '/vehicles/vaygo-pickup-9ft.jpg', Icon: MiniTruckIcon },
+  { key: 'tata_407', label: 'Tata 407', capacity: '2500 kg', baseHint: 'Medium Truck', image: '/vehicles/vaygo-tata-407.jpg', Icon: MiniTruckIcon },
+  { key: 'truck_14ft', label: '14ft Truck', capacity: '3500 kg', baseHint: 'Heavy Truck', image: '/vehicles/vaygo-truck-14ft.jpg', Icon: MiniTruckIcon },
+  { key: 'truck_17ft', label: '17ft Truck', capacity: '4500 kg', baseHint: 'Heavy Truck', image: '/vehicles/vaygo-truck-17ft.jpg', Icon: MiniTruckIcon },
+  { key: 'truck_19ft', label: '19ft Truck', capacity: '6000 kg', baseHint: 'Heavy Truck', image: '/vehicles/vaygo-truck-19ft.jpg', Icon: MiniTruckIcon },
+  { key: 'truck_22ft', label: '22ft Truck', capacity: '7000 kg', baseHint: 'Full-Load Truck', image: '/vehicles/vaygo-truck-22ft.jpg', Icon: MiniTruckIcon },
 ];
 
 const PACKAGE_CATEGORIES: Array<{ value: CarrierPackageCategory; label: string }> = [
@@ -1375,18 +1377,24 @@ export default function CarrierPage() {
               <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
                 <Box
                   sx={{
-                    width: 44,
-                    height: 44,
+                    width: 60,
+                    height: 48,
                     borderRadius: '8px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    bgcolor: isSelected ? '#FF7900' : isLight ? '#F5F6F7' : '#1E293B',
-                    color: isSelected ? '#FFFFFF' : isLight ? '#172B30' : '#E2E8F0',
+                    bgcolor: '#FFFFFF',
+                    border: isSelected ? '1px solid #FDBA74' : `1px solid ${borderHairline}`,
+                    p: 0.4,
                     flexShrink: 0,
                   }}
                 >
-                  <IconComp sx={{ fontSize: 24 }} />
+                  <Box
+                    component="img"
+                    src={v.image}
+                    alt={v.label}
+                    sx={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                  />
                 </Box>
                 <Box sx={{ minWidth: 0 }}>
                   <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">

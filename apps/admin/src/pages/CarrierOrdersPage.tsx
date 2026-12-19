@@ -75,7 +75,8 @@ const CARRIER_STATUSES: CarrierOrderStatus[] = [
 ];
 
 const VEHICLE_LABELS: Record<CarrierVehicleOptionKey, string> = {
-  auto: 'Auto (Mini 3W)',
+  mini_3w: 'Mini 3W',
+  auto: '3 Wheeler',
   tata_ace: 'Tata Ace',
   pickup_8ft: 'Pickup 8ft',
   pickup_9ft: 'Pickup 9ft',

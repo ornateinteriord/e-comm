@@ -11,7 +11,7 @@ import type {
 } from '@ornate/types';
 
 export const RIDER_VEHICLE_TYPES = ['two_wheeler_gear', 'two_wheeler_non_gear'] as const;
-export const VAYGO_VEHICLE_TYPES = ['auto', 'tata_ace', 'truck'] as const;
+export const VAYGO_VEHICLE_TYPES = ['mini_3w', 'auto', 'tata_ace', 'truck'] as const;
 export const VAYGO_TRUCK_SUB_TYPES = [
   'pickup_8ft',
   'pickup_9ft',

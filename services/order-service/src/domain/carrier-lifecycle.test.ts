@@ -34,8 +34,8 @@ describe('carrier-lifecycle', () => {
     expect(mapAssignmentStatusToCarrierStatus('cancelled')).toBe('searching_rider');
   });
 
-  it('calculates fares across all 9 VayGo vehicle types (3W to 22ft truck)', () => {
-    expect(CARRIER_VEHICLE_KEYS.length).toBe(9);
+  it('calculates fares across all 10 VayGo vehicle types (Mini 3W to 22ft truck)', () => {
+    expect(CARRIER_VEHICLE_KEYS.length).toBe(10);
     for (const key of CARRIER_VEHICLE_KEYS) {
       const rate = DEFAULT_CARRIER_VEHICLE_RATES[key];
       const shortTrip = calculateCarrierFare({ rate, distanceKm: 1.5 });
