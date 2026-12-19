@@ -664,10 +664,10 @@ export default function RegisterSellerPage() {
                     Assigned Subcategories:{' '}
                     <strong>
                       {assignAllSubcategories
-                        ? `All Subcategories (${selectedCategory?.subcategories?.length || selectedSubcategories.length})`
+                        ? `All Subcategories (${selectedCategories.reduce((sum, c) => sum + (c.subcategories?.length || 0), 0) || selectedSubcategories.length})`
                         : selectedSubcategories.map((s) => s.name).join(', ')}
                     </strong>
-                    {selectedCategory && ` (under ${selectedCategory.name})`}
+                    {selectedCategories.length > 0 && ` (under ${selectedCategories.map((c) => c.name).join(', ')})`}
                   </Alert>
                 )}
               </Box>
