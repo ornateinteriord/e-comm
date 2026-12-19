@@ -2,6 +2,10 @@ import type {
   DeliveryGeoPoint,
   DeliveryStopLocation,
   DeliveryVehicleType,
+  HelperServiceType,
+  PackersMoversScope,
+  ServiceAreaScope,
+  VayGoPartnerPreferences,
 } from '@ornate/types';
 import { calculateHaversineMeters } from '../domain/delivery-lifecycle.js';
 import { isBroadCountryCentroid } from '../utils/geocode.js';
@@ -19,11 +23,13 @@ export const TIMED_OUT_PARTNER_COOLDOWN_MS = 120 * 1000;
 export interface DispatchCandidatePartner {
   _id: unknown;
   partnerId: string;
+  partnerProgram?: 'rider' | 'vaygo';
   name: string;
   email?: string;
   mobileNumber: string;
   vehicleType?: DeliveryVehicleType | string;
   vehicleNumber?: string;
+  vaygoPreferences?: VayGoPartnerPreferences;
   city?: string;
   state?: string;
   pincode?: string;
@@ -57,22 +63,102 @@ export interface ScoredCandidate<TPartner extends DispatchCandidatePartner> {
 
 export function normalizeVehicleType(raw?: string | null): DeliveryVehicleType {
   const v = String(raw || '').trim().toLowerCase();
-  if (v === 'motorcycle' || v === 'two_wheeler' || v === '2w') return 'bike';
-  if (v === 'moped') return 'scooter';
-  if (v === 'auto' || v === '3w' || v === 'threewheeler') return 'three_wheeler';
-  if (v === 'truck' || v === 'minitruck') return 'mini_truck';
+  if (v === 'gear' || v === 'two_wheeler_gear') return 'two_wheeler_gear';
+  if (v === 'non_gear' || v === 'two_wheeler_non_gear') return 'two_wheeler_non_gear';
+  if (v === 'motorcycle' || v === 'two_wheeler' || v === '2w' || v === 'bike') return 'bike';
+  if (v === 'moped' || v === 'scooter') return 'scooter';
+  if (v === 'auto' || v === '3w' || v === 'threewheeler' || v === 'mini_3w') return 'auto';
+  if (v === 'three_wheeler') return 'three_wheeler';
+  if (v === 'tata_ace' || v === 'ace' || v === 'chota_hathi') return 'tata_ace';
   if (
-    v === 'bike' ||
-    v === 'scooter' ||
+    v === 'truck' ||
+    v === 'pickup_8ft' ||
+    v === 'pickup_9ft' ||
+    v === 'tata_407' ||
+    v === 'truck_14ft' ||
+    v === 'truck_17ft' ||
+    v === 'truck_19ft' ||
+    v === 'truck_22ft' ||
     v === 'bicycle' ||
-    v === 'three_wheeler' ||
     v === 'car' ||
     v === 'van' ||
     v === 'mini_truck'
   ) {
     return v;
   }
-  return 'bike';
+  return 'two_wheeler_gear';
+}
+
+export function resolveEffectiveVayGoVehicleKey(partner: Pick<DispatchCandidatePartner, 'vehicleType' | 'vaygoPreferences'>): string {
+  const vt = normalizeVehicleType(partner.vehicleType);
+  if (vt === 'truck' && partner.vaygoPreferences?.truckSubType) {
+    return partner.vaygoPreferences.truckSubType;
+  }
+  if (vt === 'three_wheeler') return 'auto';
+  if (vt === 'mini_truck') return 'tata_ace';
+  return vt;
+}
+
+export function evaluateVayGoPreferenceMatch(
+  partner: Pick<DispatchCandidatePartner, 'vehicleType' | 'vaygoPreferences'>,
+  req: {
+    vehicleKey: string;
+    tripScope?: 'within_city' | 'outstation';
+    isPackersMovers?: boolean;
+    packersMoversScope?: PackersMoversScope;
+    withHelper?: boolean;
+    helperCount?: number;
+    helperServiceType?: HelperServiceType;
+  },
+): { matches: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  const effectiveKey = resolveEffectiveVayGoVehicleKey(partner);
+  if (effectiveKey !== req.vehicleKey) {
+    reasons.push(`Vehicle mismatch (${effectiveKey})`);
+  }
+
+  const prefs = partner.vaygoPreferences;
+  const partnerScope: ServiceAreaScope = prefs?.serviceScope || 'within_city';
+  const tripScope = req.tripScope || 'within_city';
+  if (partnerScope !== 'both' && partnerScope !== tripScope) {
+    reasons.push(tripScope === 'outstation' ? 'Within city only' : 'Outstation only');
+  }
+
+  if (req.isPackersMovers) {
+    if (!prefs?.packersMoversEnabled) {
+      reasons.push('Packers & Movers disabled');
+    } else {
+      const pScope: PackersMoversScope = prefs.packersMoversScope || 'both';
+      const neededScope: PackersMoversScope =
+        req.packersMoversScope || (tripScope === 'outstation' ? 'between_city' : 'within_city');
+      if (pScope !== 'both' && neededScope !== 'both' && pScope !== neededScope) {
+        reasons.push(
+          neededScope === 'between_city'
+            ? 'Packers & Movers within city only'
+            : 'Packers & Movers between city only',
+        );
+      }
+    }
+  }
+
+  if (req.vehicleKey === 'tata_ace' && req.withHelper) {
+    const hc = prefs?.helperConfig;
+    const neededCount = Math.max(1, Math.min(5, Math.round(req.helperCount || 1)));
+    if (!hc?.withHelper || (hc.maxHelpers || 0) < 1) {
+      reasons.push('No helper available');
+    } else {
+      if ((hc.maxHelpers || 0) < neededCount) {
+        reasons.push(`Max ${hc.maxHelpers} helper(s) (need ${neededCount})`);
+      }
+      const neededSvc = req.helperServiceType || 'both';
+      const partnerSvc = hc.serviceType || 'both';
+      if (partnerSvc !== 'both' && partnerSvc !== neededSvc) {
+        reasons.push(`Offers ${partnerSvc} only`);
+      }
+    }
+  }
+
+  return { matches: reasons.length === 0, reasons };
 }
 
 export function parseTimestampMs(val?: Date | string | null): number {

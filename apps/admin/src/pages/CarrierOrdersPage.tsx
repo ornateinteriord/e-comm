@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -74,11 +75,15 @@ const CARRIER_STATUSES: CarrierOrderStatus[] = [
 ];
 
 const VEHICLE_LABELS: Record<CarrierVehicleOptionKey, string> = {
-  two_wheeler: 'Two-Wheeler',
-  three_wheeler: 'Auto (3-Wheeler)',
-  car: 'Car',
-  van: 'Van',
-  mini_truck: 'Mini Truck',
+  auto: 'Auto (Mini 3W)',
+  tata_ace: 'Tata Ace',
+  pickup_8ft: 'Pickup 8ft',
+  pickup_9ft: 'Pickup 9ft',
+  tata_407: 'Tata 407',
+  truck_14ft: '14ft Truck',
+  truck_17ft: '17ft Truck',
+  truck_19ft: '19ft Truck',
+  truck_22ft: '22ft Truck',
 };
 
 function formatRupees(paise: number): string {
@@ -104,6 +109,13 @@ interface CandidateRider {
   mobileNumber: string;
   vehicleType: string;
   vehicleNumber: string;
+  vaygoPreferences?: {
+    truckSubType?: string;
+    serviceScope?: string;
+    helperConfig?: { withHelper?: boolean; maxHelpers?: number; serviceType?: string };
+    packersMoversEnabled?: boolean;
+    packersMoversScope?: string;
+  };
   availabilityStatus: string;
   rating: number;
   totalDeliveries: number;
@@ -112,9 +124,12 @@ interface CandidateRider {
   isBusy: boolean;
   busyOrderNumber?: string | null;
   isGpsFresh: boolean;
+  preferenceMatches?: boolean;
+  mismatchReasons?: string[];
 }
 
 export default function CarrierOrdersPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
@@ -127,6 +142,8 @@ export default function CarrierOrdersPage() {
   // Dialog states
   const [assignTarget, setAssignTarget] = useState<CarrierOrder | null>(null);
   const [candidates, setCandidates] = useState<CandidateRider[]>([]);
+  const [nearbyAlternatives, setNearbyAlternatives] = useState<CandidateRider[]>([]);
+  const [noMatchMessage, setNoMatchMessage] = useState<string | null>(null);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [assigningId, setAssigningId] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
@@ -204,9 +221,13 @@ export default function CarrierOrdersPage() {
     try {
       const resp = await api.get(`/admin/carrier/orders/${order.id}/candidates`);
       setCandidates(resp.data?.data?.candidates || []);
+      setNearbyAlternatives(resp.data?.data?.nearbyAlternatives || []);
+      setNoMatchMessage(resp.data?.data?.noMatchMessage || null);
     } catch (err: any) {
-      setAssignError(err.response?.data?.error?.message || 'Failed to load matching riders.');
+      setAssignError(err.response?.data?.error?.message || 'Failed to load matching VayGo partners.');
       setCandidates([]);
+      setNearbyAlternatives([]);
+      setNoMatchMessage(null);
     } finally {
       setLoadingCandidates(false);
     }
@@ -335,9 +356,9 @@ export default function CarrierOrdersPage() {
             variant="outlined"
             size="small"
             startIcon={<SettingsIcon />}
-            onClick={() => void handleOpenSettings()}
+            onClick={() => navigate('/pricing-fares?tab=vaygo')}
           >
-            Vehicle Fare Rates
+            Pricing &amp; Fares
           </Button>
           <Button
             variant="contained"
@@ -605,9 +626,48 @@ export default function CarrierOrdersPage() {
               <CircularProgress />
             </Box>
           ) : candidates.length === 0 ? (
-            <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
-              No verified riders matching {assignTarget?.vehicleLabel} found.
-            </Typography>
+            <Stack spacing={1.5} sx={{ py: 1 }}>
+              <Alert severity="warning">
+                {noMatchMessage || `No exact matching VayGo partners found for ${assignTarget?.vehicleLabel}.`}
+              </Alert>
+              {nearbyAlternatives.length > 0 && (
+                <>
+                  <Typography variant="caption" fontWeight={800} color="text.secondary">
+                    NEARBY AVAILABLE VAYGO PARTNERS (NOT EXACT MATCH)
+                  </Typography>
+                  {nearbyAlternatives.map((c) => (
+                    <Paper key={c.partnerId} elevation={0} sx={{ p: 1.5, border: '1px dashed #cbd5e1', borderRadius: 2 }}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1.5}>
+                        <Box>
+                          <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
+                            <Typography variant="subtitle2" fontWeight={800}>{c.name}</Typography>
+                            <Chip
+                              size="small"
+                              label={c.isBusy ? `Busy (${c.busyOrderNumber})` : c.isOnline ? 'Online' : 'Offline'}
+                              color={c.isBusy ? 'warning' : c.isOnline ? 'success' : 'default'}
+                              sx={{ height: 20, fontSize: '0.68rem', fontWeight: 700 }}
+                            />
+                            {typeof c.distanceKm === 'number' && (
+                              <Chip size="small" label={`${c.distanceKm} km away`} sx={{ height: 20, fontSize: '0.68rem' }} />
+                            )}
+                          </Stack>
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {c.partnerId} · {c.vehicleType}{c.vaygoPreferences?.truckSubType ? ` (${c.vaygoPreferences.truckSubType})` : ''} ({c.vehicleNumber || 'No plate'})
+                          </Typography>
+                          {c.mismatchReasons && c.mismatchReasons.length > 0 && (
+                            <Stack direction="row" spacing={0.5} flexWrap="wrap" sx={{ mt: 0.5 }}>
+                              {c.mismatchReasons.map((r) => (
+                                <Chip key={r} size="small" color="warning" variant="outlined" label={r} sx={{ height: 19, fontSize: '0.64rem' }} />
+                              ))}
+                            </Stack>
+                          )}
+                        </Box>
+                      </Stack>
+                    </Paper>
+                  ))}
+                </>
+              )}
+            </Stack>
           ) : (
             <Stack spacing={1.25}>
               {candidates.map((c) => (

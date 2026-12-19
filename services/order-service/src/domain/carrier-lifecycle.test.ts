@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   CARRIER_VEHICLE_KEYS,
   DEFAULT_CARRIER_VEHICLE_RATES,
+  DEFAULT_TATA_ACE_HELPER_FARES,
   calculateCarrierFare,
   canTransitionCarrier,
   mapAssignmentStatusToCarrierStatus,
   normalizeIndianPhoneDigits,
+  resolveTripScopeFromCities,
 } from './carrier-lifecycle.js';
 
 describe('carrier-lifecycle', () => {
@@ -32,7 +34,8 @@ describe('carrier-lifecycle', () => {
     expect(mapAssignmentStatusToCarrierStatus('cancelled')).toBe('searching_rider');
   });
 
-  it('calculates fares across all 5 vehicle types', () => {
+  it('calculates fares across all 9 VayGo vehicle types (3W to 22ft truck)', () => {
+    expect(CARRIER_VEHICLE_KEYS.length).toBe(9);
     for (const key of CARRIER_VEHICLE_KEYS) {
       const rate = DEFAULT_CARRIER_VEHICLE_RATES[key];
       const shortTrip = calculateCarrierFare({ rate, distanceKm: 1.5 });
@@ -42,6 +45,41 @@ describe('carrier-lifecycle', () => {
       expect(longTrip.riderPayoutPaise).toBeGreaterThan(0);
       expect(longTrip.riderPayoutPaise).toBeLessThan(longTrip.totalFarePaise);
     }
+  });
+
+  it('applies helper fares only for Tata Ace and resolves outstation by city mismatch', () => {
+    expect(resolveTripScopeFromCities('Bengaluru', 'bengaluru')).toBe('within_city');
+    expect(resolveTripScopeFromCities('Bengaluru', 'Mysuru')).toBe('outstation');
+
+    const loading = calculateCarrierFare({
+      rate: DEFAULT_CARRIER_VEHICLE_RATES.tata_ace,
+      distanceKm: 5,
+      helperConfig: DEFAULT_TATA_ACE_HELPER_FARES,
+      helperBooking: { withHelper: true, helperCount: 2, serviceType: 'loading' },
+    });
+    const unloading = calculateCarrierFare({
+      rate: DEFAULT_CARRIER_VEHICLE_RATES.tata_ace,
+      distanceKm: 5,
+      helperConfig: DEFAULT_TATA_ACE_HELPER_FARES,
+      helperBooking: { withHelper: true, helperCount: 2, serviceType: 'unloading' },
+    });
+    const both = calculateCarrierFare({
+      rate: DEFAULT_CARRIER_VEHICLE_RATES.tata_ace,
+      distanceKm: 5,
+      helperConfig: DEFAULT_TATA_ACE_HELPER_FARES,
+      helperBooking: { withHelper: true, helperCount: 2, serviceType: 'both' },
+    });
+    expect(loading.helperFarePaise).toBe(unloading.helperFarePaise);
+    expect(both.helperFarePaise).toBeGreaterThan(loading.helperFarePaise);
+
+    // Non-Tata Ace must NOT add helper charges
+    const autoAttempt = calculateCarrierFare({
+      rate: DEFAULT_CARRIER_VEHICLE_RATES.auto,
+      distanceKm: 5,
+      helperConfig: DEFAULT_TATA_ACE_HELPER_FARES,
+      helperBooking: { withHelper: true, helperCount: 2, serviceType: 'both' },
+    });
+    expect(autoAttempt.helperFarePaise).toBe(0);
   });
 
   it('normalizes Indian phone digits cleanly', () => {

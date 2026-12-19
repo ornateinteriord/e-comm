@@ -54,13 +54,8 @@ interface VehicleMeta {
 }
 
 export const VEHICLE_META_LIST: VehicleMeta[] = [
-  { type: 'bike', label: 'Two-Wheeler (Motorbike)', shortLabel: 'Bike', category: 'Two-Wheeler', icon: <BikeIcon fontSize="small" /> },
-  { type: 'scooter', label: 'Scooter / EV Two-Wheeler', shortLabel: 'Scooter / EV', category: 'Two-Wheeler', icon: <ScooterIcon fontSize="small" /> },
-  { type: 'bicycle', label: 'Bicycle', shortLabel: 'Bicycle', category: 'Non-Motorized', icon: <BicycleIcon fontSize="small" /> },
-  { type: 'three_wheeler', label: 'Three-Wheeler / Auto', shortLabel: '3-Wheeler', category: 'Commercial', icon: <ThreeWheelerIcon fontSize="small" /> },
-  { type: 'car', label: 'Motor Vehicle (Car)', shortLabel: 'Motor Vehicle', category: 'Four-Wheeler', icon: <CarIcon fontSize="small" /> },
-  { type: 'van', label: 'Delivery Van', shortLabel: 'Delivery Van', category: 'Commercial Van', icon: <VanIcon fontSize="small" /> },
-  { type: 'mini_truck', label: 'Mini Truck / Tempo', shortLabel: 'Mini Truck', category: 'Heavy Fleet', icon: <VanIcon fontSize="small" /> },
+  { type: 'two_wheeler_gear', label: 'Two-Wheeler (Gear)', shortLabel: 'Gear 2W', category: 'Two-Wheeler', icon: <BikeIcon fontSize="small" /> },
+  { type: 'two_wheeler_non_gear', label: 'Two-Wheeler (Non-Gear)', shortLabel: 'Non-Gear 2W', category: 'Two-Wheeler', icon: <ScooterIcon fontSize="small" /> },
 ];
 
 const FALLBACK_RULES: DeliveryPayoutRulesConfig = {
@@ -75,13 +70,8 @@ const FALLBACK_RULES: DeliveryPayoutRulesConfig = {
   minPayoutPaise: 2000,
   maxPayoutPaise: null,
   vehicleRates: {
-    bicycle: { vehicleType: 'bicycle', label: 'Bicycle', enabled: true, basePayPaise: 3000, baseDistanceKm: 2, perKmPaise: 600 },
-    scooter: { vehicleType: 'scooter', label: 'Scooter / EV Two-Wheeler', enabled: true, basePayPaise: 4000, baseDistanceKm: 2, perKmPaise: 800 },
-    bike: { vehicleType: 'bike', label: 'Two-Wheeler (Motorbike)', enabled: true, basePayPaise: 4000, baseDistanceKm: 2, perKmPaise: 800 },
-    three_wheeler: { vehicleType: 'three_wheeler', label: 'Three-Wheeler / Auto', enabled: true, basePayPaise: 6000, baseDistanceKm: 2, perKmPaise: 1200 },
-    car: { vehicleType: 'car', label: 'Motor Vehicle (Car)', enabled: true, basePayPaise: 7500, baseDistanceKm: 2, perKmPaise: 1500 },
-    van: { vehicleType: 'van', label: 'Delivery Van', enabled: true, basePayPaise: 10000, baseDistanceKm: 2, perKmPaise: 2000 },
-    mini_truck: { vehicleType: 'mini_truck', label: 'Mini Truck / Tempo', enabled: true, basePayPaise: 14000, baseDistanceKm: 2, perKmPaise: 2500 },
+    two_wheeler_gear: { vehicleType: 'two_wheeler_gear', label: 'Two-Wheeler (Gear)', enabled: true, basePayPaise: 4000, baseDistanceKm: 2, perKmPaise: 800 },
+    two_wheeler_non_gear: { vehicleType: 'two_wheeler_non_gear', label: 'Two-Wheeler (Non-Gear)', enabled: true, basePayPaise: 4000, baseDistanceKm: 2, perKmPaise: 800 },
   },
   surge: {
     manualActive: false,
@@ -255,11 +245,11 @@ function computeLocalPreview(params: {
 export default function RiderPricingPanel() {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<DeliveryPayoutRulesConfig>(FALLBACK_RULES);
-  const [selectedVehicle, setSelectedVehicle] = useState<DeliveryVehicleType>('bike');
+  const [selectedVehicle, setSelectedVehicle] = useState<DeliveryVehicleType>('two_wheeler_gear');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Simulator state
-  const [simVehicle, setSimVehicle] = useState<DeliveryVehicleType>('bike');
+  const [simVehicle, setSimVehicle] = useState<DeliveryVehicleType>('two_wheeler_gear');
   const [simDistanceKm, setSimDistanceKm] = useState<number>(4.5);
   const [simOrderRupees, setSimOrderRupees] = useState<number>(1200);
   const [simIsCod, setSimIsCod] = useState<boolean>(false);
@@ -540,10 +530,10 @@ export default function RiderPricingPanel() {
             {/* 2. Vehicle-Wise Rate Cards */}
             <Paper elevation={0} sx={{ p: 2.5, border: '1px solid #e2e8f0', borderRadius: 2.5 }}>
               <Typography variant="subtitle1" fontWeight={800} color="#0f172a">
-                Vehicle-Wise Per-KM &amp; Distance Slab Rates
+                Two-Wheeler Rate Cards (Gear &amp; Non-Gear)
               </Typography>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-                Select a vehicle category (Two-Wheeler, Motor Vehicle, Van, etc.) to set its base fare, included km, per-km rate, and optional tiered slabs.
+                E-Shopy Rider supports only two-wheelers (Gear and Non-Gear / Scooter / EV). Set base fare, included km, per-km rate, and optional tiered slabs.
               </Typography>
 
               <Box

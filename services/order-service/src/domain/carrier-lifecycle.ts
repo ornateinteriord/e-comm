@@ -1,19 +1,52 @@
 import type {
+  CarrierHelperBooking,
   CarrierOrderStatus,
   CarrierPackageCategory,
   CarrierVehicleOptionKey,
   CarrierVehicleRateConfig,
   DeliveryAssignmentStatus,
   DeliveryVehicleType,
+  EcommerceShippingConfig,
+  HelperServiceType,
+  PackersMoversFareConfig,
+  TataAceHelperFareConfig,
+  VayGoOutstationFareConfig,
 } from '@ornate/types';
 
 export const CARRIER_VEHICLE_KEYS: readonly CarrierVehicleOptionKey[] = [
-  'two_wheeler',
-  'three_wheeler',
-  'car',
-  'van',
-  'mini_truck',
+  'auto',
+  'tata_ace',
+  'pickup_8ft',
+  'pickup_9ft',
+  'tata_407',
+  'truck_14ft',
+  'truck_17ft',
+  'truck_19ft',
+  'truck_22ft',
 ] as const;
+
+export const TRUCK_SUB_TYPES = [
+  'pickup_8ft',
+  'pickup_9ft',
+  'tata_407',
+  'truck_14ft',
+  'truck_17ft',
+  'truck_19ft',
+  'truck_22ft',
+] as const;
+
+/**
+ * Determines trip scope strictly by comparing normalized pickup city and drop city.
+ */
+export function resolveTripScopeFromCities(
+  pickupCity?: string | null,
+  dropCity?: string | null,
+): 'within_city' | 'outstation' {
+  const p = String(pickupCity || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const d = String(dropCity || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (p && d && p !== d) return 'outstation';
+  return 'within_city';
+}
 
 export const CARRIER_PACKAGE_CATEGORIES: readonly CarrierPackageCategory[] = [
   'gift',
@@ -122,82 +155,285 @@ export const DEFAULT_CARRIER_VEHICLE_RATES: Record<
   CarrierVehicleOptionKey,
   CarrierVehicleRateConfig
 > = {
-  two_wheeler: {
-    vehicleKey: 'two_wheeler',
-    label: 'Two-Wheeler',
-    subtitle: 'Bike / Scooter · Gifts, documents & compact parcels',
-    capacityKg: 20,
-    dimensionsLabel: '40 × 40 × 40 cm',
-    matchedPartnerVehicles: ['bike', 'scooter'],
-    enabled: true,
-    baseFarePaise: 3900,
-    baseDistanceKm: 2,
-    perKmPaise: 1100,
-    minFarePaise: 3900,
-    gstPercent: 5,
-    riderSharePercent: 80,
-  },
-  three_wheeler: {
-    vehicleKey: 'three_wheeler',
-    label: 'Auto (3-Wheeler)',
-    subtitle: '3-Wheeler · Appliances, cartons & medium loads',
-    capacityKg: 250,
-    dimensionsLabel: '140 × 110 × 100 cm',
-    matchedPartnerVehicles: ['three_wheeler'],
-    enabled: true,
-    baseFarePaise: 12900,
-    baseDistanceKm: 2,
-    perKmPaise: 2200,
-    minFarePaise: 12900,
-    gstPercent: 5,
-    riderSharePercent: 80,
-  },
-  car: {
-    vehicleKey: 'car',
-    label: 'Car',
-    subtitle: 'Hatchback / Sedan · Fragile goods & weatherproof drops',
-    capacityKg: 150,
-    dimensionsLabel: '90 × 70 × 60 cm',
-    matchedPartnerVehicles: ['car'],
+  auto: {
+    vehicleKey: 'auto',
+    label: 'Auto (Mini 3W)',
+    subtitle: '3-Wheeler Cargo · Appliances, cartons & medium loads',
+    capacityKg: 500,
+    dimensionsLabel: '165 × 125 × 115 cm',
+    matchedPartnerVehicles: ['auto', 'three_wheeler'],
     enabled: true,
     baseFarePaise: 14900,
     baseDistanceKm: 2,
-    perKmPaise: 2400,
+    perKmPaise: 2200,
     minFarePaise: 14900,
     gstPercent: 5,
     riderSharePercent: 80,
   },
-  van: {
-    vehicleKey: 'van',
-    label: 'Van',
-    subtitle: 'Delivery Van · Bulk boxes, catering & multi-carton shifts',
-    capacityKg: 500,
-    dimensionsLabel: '210 × 135 × 125 cm',
-    matchedPartnerVehicles: ['van'],
+  tata_ace: {
+    vehicleKey: 'tata_ace',
+    label: 'Tata Ace',
+    subtitle: 'Mini Truck · Furniture, shop goods & helper option (up to 5)',
+    capacityKg: 750,
+    dimensionsLabel: '215 × 140 × 150 cm',
+    matchedPartnerVehicles: ['tata_ace', 'mini_truck'],
     enabled: true,
-    baseFarePaise: 29900,
-    baseDistanceKm: 3,
+    baseFarePaise: 29700,
+    baseDistanceKm: 2,
     perKmPaise: 3200,
-    minFarePaise: 29900,
+    minFarePaise: 29700,
     gstPercent: 5,
     riderSharePercent: 80,
   },
-  mini_truck: {
-    vehicleKey: 'mini_truck',
-    label: 'Mini Truck',
-    subtitle: 'Commercial Mini Truck · Furniture, pallets & heavy cargo',
-    capacityKg: 1000,
-    dimensionsLabel: '250 × 155 × 150 cm',
-    matchedPartnerVehicles: ['mini_truck'],
+  pickup_8ft: {
+    vehicleKey: 'pickup_8ft',
+    label: 'Pickup 8ft',
+    subtitle: 'Truck · 8ft cargo bed for heavy commercial loads',
+    capacityKg: 1200,
+    dimensionsLabel: '245 × 150 × 150 cm',
+    matchedPartnerVehicles: ['pickup_8ft'],
     enabled: true,
-    baseFarePaise: 44900,
+    baseFarePaise: 43100,
     baseDistanceKm: 3,
-    perKmPaise: 4200,
-    minFarePaise: 44900,
+    perKmPaise: 3800,
+    minFarePaise: 43100,
+    gstPercent: 5,
+    riderSharePercent: 80,
+  },
+  pickup_9ft: {
+    vehicleKey: 'pickup_9ft',
+    label: 'Pickup 9ft',
+    subtitle: 'Truck · 9ft cargo bed for bulk goods & machinery',
+    capacityKg: 1700,
+    dimensionsLabel: '275 × 165 × 165 cm',
+    matchedPartnerVehicles: ['pickup_9ft'],
+    enabled: true,
+    baseFarePaise: 58600,
+    baseDistanceKm: 3,
+    perKmPaise: 4400,
+    minFarePaise: 58600,
+    gstPercent: 5,
+    riderSharePercent: 80,
+  },
+  tata_407: {
+    vehicleKey: 'tata_407',
+    label: 'Tata 407',
+    subtitle: 'Truck · Medium commercial truck for large shifts',
+    capacityKg: 2500,
+    dimensionsLabel: '305 × 180 × 180 cm',
+    matchedPartnerVehicles: ['tata_407'],
+    enabled: true,
+    baseFarePaise: 77800,
+    baseDistanceKm: 3,
+    perKmPaise: 5200,
+    minFarePaise: 77800,
+    gstPercent: 5,
+    riderSharePercent: 80,
+  },
+  truck_14ft: {
+    vehicleKey: 'truck_14ft',
+    label: '14ft Truck',
+    subtitle: 'Heavy Truck · Intercity freight & factory pallets',
+    capacityKg: 3500,
+    dimensionsLabel: '425 × 195 × 195 cm',
+    matchedPartnerVehicles: ['truck_14ft'],
+    enabled: true,
+    baseFarePaise: 174300,
+    baseDistanceKm: 5,
+    perKmPaise: 6500,
+    minFarePaise: 174300,
+    gstPercent: 5,
+    riderSharePercent: 80,
+  },
+  truck_17ft: {
+    vehicleKey: 'truck_17ft',
+    label: '17ft Truck',
+    subtitle: 'Heavy Truck · Warehouse & multi-city cargo',
+    capacityKg: 4500,
+    dimensionsLabel: '520 × 210 × 210 cm',
+    matchedPartnerVehicles: ['truck_17ft'],
+    enabled: true,
+    baseFarePaise: 227500,
+    baseDistanceKm: 5,
+    perKmPaise: 7500,
+    minFarePaise: 227500,
+    gstPercent: 5,
+    riderSharePercent: 80,
+  },
+  truck_19ft: {
+    vehicleKey: 'truck_19ft',
+    label: '19ft Truck',
+    subtitle: 'Heavy Truck · Large industrial consignments',
+    capacityKg: 6000,
+    dimensionsLabel: '580 × 215 × 215 cm',
+    matchedPartnerVehicles: ['truck_19ft'],
+    enabled: true,
+    baseFarePaise: 307500,
+    baseDistanceKm: 5,
+    perKmPaise: 8500,
+    minFarePaise: 307500,
+    gstPercent: 5,
+    riderSharePercent: 80,
+  },
+  truck_22ft: {
+    vehicleKey: 'truck_22ft',
+    label: '22ft Truck',
+    subtitle: 'Heavy Truck · Full-load container & bulk freight',
+    capacityKg: 7000,
+    dimensionsLabel: '670 × 225 × 225 cm',
+    matchedPartnerVehicles: ['truck_22ft'],
+    enabled: true,
+    baseFarePaise: 357500,
+    baseDistanceKm: 5,
+    perKmPaise: 9500,
+    minFarePaise: 357500,
     gstPercent: 5,
     riderSharePercent: 80,
   },
 };
+
+export const DEFAULT_TATA_ACE_HELPER_FARES: TataAceHelperFareConfig = {
+  enabled: true,
+  maxHelpers: 5,
+  loadingOrUnloadingFarePaise: 25000, // ₹250
+  bothFarePaise: 40000, // ₹400
+  chargeMode: 'per_helper',
+  riderSharePercent: 100,
+};
+
+export const DEFAULT_VAYGO_OUTSTATION_FARES: VayGoOutstationFareConfig = {
+  perKmMultiplier: 1.25,
+  minOutstationKm: 0,
+  driverBataPaise: 0,
+  returnChargePercent: 0,
+};
+
+export const DEFAULT_PACKERS_MOVERS_FARES: PackersMoversFareConfig = {
+  enabled: true,
+  withinCityBaseFarePaise: 149900, // ₹1499
+  withinCityPerKmPaise: 4500, // ₹45/km
+  betweenCityBaseFarePaise: 399900, // ₹3999
+  betweenCityPerKmPaise: 6500, // ₹65/km
+  packingMaterialFeePaise: 99900, // ₹999
+  floorChargePerFloorPaise: 25000, // ₹250/floor
+  gstPercent: 18,
+  riderSharePercent: 80,
+};
+
+export const DEFAULT_ECOMMERCE_SHIPPING: EcommerceShippingConfig = {
+  freeShippingThresholdPaise: 50000, // ₹500
+  flatShippingFeePaise: 5000, // ₹50
+  codConvenienceFeePaise: 0,
+};
+
+export function mergeTataAceHelperFares(
+  raw?: Partial<TataAceHelperFareConfig> | null,
+): TataAceHelperFareConfig {
+  const b = DEFAULT_TATA_ACE_HELPER_FARES;
+  return {
+    enabled: typeof raw?.enabled === 'boolean' ? raw.enabled : b.enabled,
+    maxHelpers:
+      typeof raw?.maxHelpers === 'number' && Number.isFinite(raw.maxHelpers)
+        ? Math.max(1, Math.min(5, Math.round(raw.maxHelpers)))
+        : b.maxHelpers,
+    loadingOrUnloadingFarePaise:
+      typeof raw?.loadingOrUnloadingFarePaise === 'number' && raw.loadingOrUnloadingFarePaise >= 0
+        ? Math.round(raw.loadingOrUnloadingFarePaise)
+        : b.loadingOrUnloadingFarePaise,
+    bothFarePaise:
+      typeof raw?.bothFarePaise === 'number' && raw.bothFarePaise >= 0
+        ? Math.round(raw.bothFarePaise)
+        : b.bothFarePaise,
+    chargeMode: raw?.chargeMode === 'flat' ? 'flat' : 'per_helper',
+    riderSharePercent:
+      typeof raw?.riderSharePercent === 'number' && raw.riderSharePercent >= 0 && raw.riderSharePercent <= 100
+        ? Number(raw.riderSharePercent)
+        : b.riderSharePercent,
+  };
+}
+
+export function mergeVayGoOutstationFares(
+  raw?: Partial<VayGoOutstationFareConfig> | null,
+): VayGoOutstationFareConfig {
+  const b = DEFAULT_VAYGO_OUTSTATION_FARES;
+  return {
+    perKmMultiplier:
+      typeof raw?.perKmMultiplier === 'number' && raw.perKmMultiplier >= 1
+        ? Number(raw.perKmMultiplier.toFixed(2))
+        : b.perKmMultiplier,
+    minOutstationKm:
+      typeof raw?.minOutstationKm === 'number' && raw.minOutstationKm >= 0
+        ? Math.round(raw.minOutstationKm)
+        : b.minOutstationKm,
+    driverBataPaise:
+      typeof raw?.driverBataPaise === 'number' && raw.driverBataPaise >= 0
+        ? Math.round(raw.driverBataPaise)
+        : b.driverBataPaise,
+    returnChargePercent:
+      typeof raw?.returnChargePercent === 'number' && raw.returnChargePercent >= 0 && raw.returnChargePercent <= 100
+        ? Number(raw.returnChargePercent)
+        : b.returnChargePercent,
+  };
+}
+
+export function mergePackersMoversFares(
+  raw?: Partial<PackersMoversFareConfig> | null,
+): PackersMoversFareConfig {
+  const b = DEFAULT_PACKERS_MOVERS_FARES;
+  return {
+    enabled: typeof raw?.enabled === 'boolean' ? raw.enabled : b.enabled,
+    withinCityBaseFarePaise:
+      typeof raw?.withinCityBaseFarePaise === 'number' && raw.withinCityBaseFarePaise >= 0
+        ? Math.round(raw.withinCityBaseFarePaise)
+        : b.withinCityBaseFarePaise,
+    withinCityPerKmPaise:
+      typeof raw?.withinCityPerKmPaise === 'number' && raw.withinCityPerKmPaise >= 0
+        ? Math.round(raw.withinCityPerKmPaise)
+        : b.withinCityPerKmPaise,
+    betweenCityBaseFarePaise:
+      typeof raw?.betweenCityBaseFarePaise === 'number' && raw.betweenCityBaseFarePaise >= 0
+        ? Math.round(raw.betweenCityBaseFarePaise)
+        : b.betweenCityBaseFarePaise,
+    betweenCityPerKmPaise:
+      typeof raw?.betweenCityPerKmPaise === 'number' && raw.betweenCityPerKmPaise >= 0
+        ? Math.round(raw.betweenCityPerKmPaise)
+        : b.betweenCityPerKmPaise,
+    packingMaterialFeePaise:
+      typeof raw?.packingMaterialFeePaise === 'number' && raw.packingMaterialFeePaise >= 0
+        ? Math.round(raw.packingMaterialFeePaise)
+        : b.packingMaterialFeePaise,
+    floorChargePerFloorPaise:
+      typeof raw?.floorChargePerFloorPaise === 'number' && raw.floorChargePerFloorPaise >= 0
+        ? Math.round(raw.floorChargePerFloorPaise)
+        : b.floorChargePerFloorPaise,
+    gstPercent:
+      typeof raw?.gstPercent === 'number' && raw.gstPercent >= 0 ? Number(raw.gstPercent) : b.gstPercent,
+    riderSharePercent:
+      typeof raw?.riderSharePercent === 'number' && raw.riderSharePercent > 0 && raw.riderSharePercent <= 100
+        ? Number(raw.riderSharePercent)
+        : b.riderSharePercent,
+  };
+}
+
+export function mergeEcommerceShipping(
+  raw?: Partial<EcommerceShippingConfig> | null,
+): EcommerceShippingConfig {
+  const b = DEFAULT_ECOMMERCE_SHIPPING;
+  return {
+    freeShippingThresholdPaise:
+      typeof raw?.freeShippingThresholdPaise === 'number' && raw.freeShippingThresholdPaise >= 0
+        ? Math.round(raw.freeShippingThresholdPaise)
+        : b.freeShippingThresholdPaise,
+    flatShippingFeePaise:
+      typeof raw?.flatShippingFeePaise === 'number' && raw.flatShippingFeePaise >= 0
+        ? Math.round(raw.flatShippingFeePaise)
+        : b.flatShippingFeePaise,
+    codConvenienceFeePaise:
+      typeof raw?.codConvenienceFeePaise === 'number' && raw.codConvenienceFeePaise >= 0
+        ? Math.round(raw.codConvenienceFeePaise)
+        : b.codConvenienceFeePaise,
+  };
+}
 
 export function mergeCarrierRates(
   raw?: Partial<Record<CarrierVehicleOptionKey, Partial<CarrierVehicleRateConfig>>> | null,
@@ -246,33 +482,97 @@ export function mergeCarrierRates(
   return result;
 }
 
+export function calculateTataAceHelperFarePaise(params: {
+  helperConfig: TataAceHelperFareConfig;
+  withHelper: boolean;
+  helperCount: number;
+  serviceType?: HelperServiceType;
+}): number {
+  if (!params.withHelper || !params.helperConfig.enabled) return 0;
+  const count = Math.max(1, Math.min(Math.min(5, params.helperConfig.maxHelpers), Math.round(params.helperCount || 1)));
+  const unitFare =
+    params.serviceType === 'both'
+      ? params.helperConfig.bothFarePaise
+      : params.helperConfig.loadingOrUnloadingFarePaise;
+  return params.helperConfig.chargeMode === 'flat' ? unitFare : unitFare * count;
+}
+
 export function calculateCarrierFare(params: {
   rate: CarrierVehicleRateConfig;
   distanceKm: number;
+  tripScope?: 'within_city' | 'outstation';
+  outstationConfig?: VayGoOutstationFareConfig;
+  helperConfig?: TataAceHelperFareConfig;
+  helperBooking?: Pick<CarrierHelperBooking, 'withHelper' | 'helperCount' | 'serviceType'>;
 }): {
   baseFarePaise: number;
   distanceFarePaise: number;
+  outstationChargePaise: number;
+  helperFarePaise: number;
   gstPaise: number;
   totalFarePaise: number;
   riderPayoutPaise: number;
 } {
   const { rate } = params;
-  const safeDistance = Math.max(0.5, Number(params.distanceKm || 1));
+  const isOutstation = params.tripScope === 'outstation';
+  const outstationCfg = params.outstationConfig
+    ? mergeVayGoOutstationFares(params.outstationConfig)
+    : DEFAULT_VAYGO_OUTSTATION_FARES;
+
+  const rawDistance = Math.max(0.5, Number(params.distanceKm || 1));
+  const safeDistance = isOutstation
+    ? Math.max(rawDistance, outstationCfg.minOutstationKm || 0)
+    : rawDistance;
   const extraKm = Math.max(0, safeDistance - rate.baseDistanceKm);
-  const rawDistanceFarePaise = Math.round(extraKm * rate.perKmPaise);
-  const preTaxSubtotal = Math.max(rate.minFarePaise, rate.baseFarePaise + rawDistanceFarePaise);
-  const baseFarePaise = Math.min(preTaxSubtotal, rate.baseFarePaise);
-  const distanceFarePaise = Math.max(0, preTaxSubtotal - baseFarePaise);
+  const perKmEffective = isOutstation
+    ? Math.round(rate.perKmPaise * outstationCfg.perKmMultiplier)
+    : rate.perKmPaise;
+  const rawDistanceFarePaise = Math.round(extraKm * perKmEffective);
+
+  const corePreTax = Math.max(rate.minFarePaise, rate.baseFarePaise + rawDistanceFarePaise);
+  const baseFarePaise = Math.min(corePreTax, rate.baseFarePaise);
+  const distanceFarePaise = Math.max(0, corePreTax - baseFarePaise);
+
+  let outstationChargePaise = 0;
+  if (isOutstation) {
+    const returnLeg =
+      outstationCfg.returnChargePercent > 0
+        ? Math.round((corePreTax * outstationCfg.returnChargePercent) / 100)
+        : 0;
+    outstationChargePaise = returnLeg + (outstationCfg.driverBataPaise || 0);
+  }
+
+  let helperFarePaise = 0;
+  const helperCfg = params.helperConfig
+    ? mergeTataAceHelperFares(params.helperConfig)
+    : DEFAULT_TATA_ACE_HELPER_FARES;
+  if (
+    rate.vehicleKey === 'tata_ace' &&
+    params.helperBooking?.withHelper &&
+    helperCfg.enabled
+  ) {
+    helperFarePaise = calculateTataAceHelperFarePaise({
+      helperConfig: helperCfg,
+      withHelper: true,
+      helperCount: params.helperBooking.helperCount,
+      serviceType: params.helperBooking.serviceType,
+    });
+  }
+
+  const tripSubtotal = corePreTax + outstationChargePaise;
+  const preTaxSubtotal = tripSubtotal + helperFarePaise;
   const gstPaise = Math.round((preTaxSubtotal * rate.gstPercent) / 100);
   const totalFarePaise = preTaxSubtotal + gstPaise;
-  const riderPayoutPaise = Math.max(
-    1500,
-    Math.round((preTaxSubtotal * rate.riderSharePercent) / 100),
-  );
+
+  const tripRiderPayout = Math.round((tripSubtotal * rate.riderSharePercent) / 100);
+  const helperRiderPayout = Math.round((helperFarePaise * helperCfg.riderSharePercent) / 100);
+  const riderPayoutPaise = Math.max(1500, tripRiderPayout + helperRiderPayout);
 
   return {
     baseFarePaise,
     distanceFarePaise,
+    outstationChargePaise,
+    helperFarePaise,
     gstPaise,
     totalFarePaise,
     riderPayoutPaise,

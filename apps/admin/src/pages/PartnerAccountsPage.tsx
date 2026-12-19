@@ -116,13 +116,13 @@ const TAB_CONFIG: Array<{
 
 const DELIVERY_VEHICLE_OPTIONS = [
   { value: 'all', label: 'All Vehicles' },
-  { value: 'bike', label: 'Motorbike' },
-  { value: 'scooter', label: 'Scooter / EV' },
-  { value: 'bicycle', label: 'Bicycle' },
-  { value: 'three_wheeler', label: 'Auto (3-Wheeler)' },
-  { value: 'car', label: 'Car' },
-  { value: 'van', label: 'Van' },
-  { value: 'mini_truck', label: 'Mini Truck' },
+  { value: 'two_wheeler_gear', label: 'Two-Wheeler (Gear)' },
+  { value: 'two_wheeler_non_gear', label: 'Two-Wheeler (Non-Gear)' },
+  { value: 'auto', label: 'Auto (Mini 3W)' },
+  { value: 'tata_ace', label: 'Tata Ace' },
+  { value: 'truck', label: 'Truck (8ft – 22ft)' },
+  { value: 'bike', label: 'Motorbike (Legacy)' },
+  { value: 'scooter', label: 'Scooter (Legacy)' },
 ];
 
 const TAXI_VEHICLE_OPTIONS = [
@@ -238,26 +238,46 @@ export default function PartnerAccountsPage() {
     [riders, vaygoPartners, sellers, taxiPartners],
   );
 
-  const normalizeDeliveryRow = (p: DeliveryPartnerProfile): UnifiedPartnerRow => ({
-    id: p.id,
-    code: p.partnerId,
-    name: p.name,
-    subName: p.vehicleModel || undefined,
-    mobileNumber: p.mobileNumber,
-    email: p.email,
-    primaryBadge: `${String(p.vehicleType || '').replace(/_/g, ' ').toUpperCase()}`,
-    secondaryDetail: `${p.vehicleNumber}${p.commercialPermitNumber ? ` · ${p.commercialPermitNumber}` : ''}`,
-    city: p.city || '—',
-    pincode: p.pincode || '',
-    status: p.status,
-    kycStatus: p.kycStatus || 'unverified',
-    kycRejectionReason: p.kycRejectionReason,
-    vehicleType: p.vehicleType,
-    hasActiveSession: p.hasActiveSession,
-    activeDeviceLabel: p.activeDeviceLabel,
-    createdAt: p.createdAt,
-    rawRider: p,
-  });
+  const normalizeDeliveryRow = (p: DeliveryPartnerProfile): UnifiedPartnerRow => {
+    const vp = p.vaygoPreferences;
+    const baseVehicle = String(p.vehicleType || '').replace(/_/g, ' ').toUpperCase();
+    const primaryBadge =
+      p.vehicleType === 'truck' && vp?.truckSubType
+        ? `TRUCK · ${vp.truckSubType.replace(/_/g, ' ').toUpperCase()}`
+        : baseVehicle;
+    const prefParts: string[] = [];
+    if (p.vehicleNumber) prefParts.push(p.vehicleNumber);
+    if (p.commercialPermitNumber) prefParts.push(p.commercialPermitNumber);
+    if (p.partnerProgram === 'vaygo' && vp) {
+      if (vp.serviceScope) prefParts.push(vp.serviceScope.replace(/_/g, ' '));
+      if (p.vehicleType === 'tata_ace' && vp.helperConfig?.withHelper) {
+        prefParts.push(`${vp.helperConfig.maxHelpers}H (${vp.helperConfig.serviceType || 'both'})`);
+      }
+      if (vp.packersMoversEnabled) {
+        prefParts.push(`P&M: ${(vp.packersMoversScope || 'both').replace(/_/g, ' ')}`);
+      }
+    }
+    return {
+      id: p.id,
+      code: p.partnerId,
+      name: p.name,
+      subName: p.vehicleModel || undefined,
+      mobileNumber: p.mobileNumber,
+      email: p.email,
+      primaryBadge,
+      secondaryDetail: prefParts.join(' · '),
+      city: p.city || '—',
+      pincode: p.pincode || '',
+      status: p.status,
+      kycStatus: p.kycStatus || 'unverified',
+      kycRejectionReason: p.kycRejectionReason,
+      vehicleType: p.vehicleType,
+      hasActiveSession: p.hasActiveSession,
+      activeDeviceLabel: p.activeDeviceLabel,
+      createdAt: p.createdAt,
+      rawRider: p,
+    };
+  };
 
   const currentTabRows: UnifiedPartnerRow[] = useMemo(() => {
     if (activeTab === 'rider') return riders.map(normalizeDeliveryRow);

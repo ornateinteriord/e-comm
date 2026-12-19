@@ -3,7 +3,11 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import {
+  ALL_DB_VEHICLE_TYPES,
   DeliveryPartner,
+  RIDER_VEHICLE_TYPES,
+  VAYGO_TRUCK_SUB_TYPES,
+  VAYGO_VEHICLE_TYPES,
   generateNextPartnerId,
   isPartnerKycComplete,
 } from '../models/delivery-partner.model.js';
@@ -29,7 +33,7 @@ import { createLogger } from '@ornate/logger';
 const log = createLogger('delivery-partner-controller');
 const BCRYPT_ROUNDS = Number(process.env.BCRYPT_ROUNDS ?? 12);
 
-const VEHICLE_TYPES = ['bike', 'scooter', 'bicycle', 'three_wheeler', 'car', 'van', 'mini_truck'] as const;
+const VEHICLE_TYPES = ALL_DB_VEHICLE_TYPES;
 const KYC_FIELDS = [
   'drivingLicenseUrl',
   'vehicleRcUrl',
@@ -37,27 +41,123 @@ const KYC_FIELDS = [
   'profilePhotoUrl',
 ] as const;
 
-const registerSchema = z.object({
-  name: z.string().trim().min(2, 'Full name must be at least 2 characters.'),
-  mobileNumber: z.string().trim().min(10, 'Valid 10-digit mobile number is required.'),
-  email: z.string().trim().email('Invalid email address.').optional().or(z.literal('')),
-  password: z.string().min(6, 'Password must be at least 6 characters.'),
-  partnerProgram: z.enum(['rider', 'vaygo']).optional().default('rider'),
-  vehicleType: z.enum(VEHICLE_TYPES).default('bike'),
-  vehicleModel: z.string().trim().optional(),
-  vehicleNumber: z.string().trim().min(2, 'Vehicle registration number is required.'),
-  commercialPermitNumber: z.string().trim().optional(),
-  city: z.string().trim().min(2, 'City is required.'),
-  state: z.string().trim().min(2, 'State is required.'),
-  pincode: z.string().trim().min(4, 'Pincode is required.'),
-  servicePincodes: z.union([z.array(z.string()), z.string()]).optional(),
-  drivingLicenseNumber: z.string().trim().optional(),
-  drivingLicenseUrl: z.string().trim().optional(),
-  vehicleRcUrl: z.string().trim().optional(),
-  idProofUrl: z.string().trim().optional(),
-  lat: z.coerce.number().optional(),
-  lng: z.coerce.number().optional(),
+const vaygoHelperSchema = z.object({
+  withHelper: z.boolean().default(false),
+  maxHelpers: z.coerce.number().int().min(0).max(5).default(0),
+  serviceType: z.enum(['loading', 'unloading', 'both']).optional(),
 });
+
+const vaygoPreferencesSchema = z.object({
+  truckSubType: z.enum(VAYGO_TRUCK_SUB_TYPES).optional(),
+  serviceScope: z.enum(['within_city', 'outstation', 'both']).default('within_city'),
+  helperConfig: vaygoHelperSchema.optional(),
+  packersMoversEnabled: z.boolean().default(false),
+  packersMoversScope: z.enum(['within_city', 'between_city', 'both']).optional(),
+});
+
+const registerSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Full name must be at least 2 characters.'),
+    mobileNumber: z.string().trim().min(10, 'Valid 10-digit mobile number is required.'),
+    email: z.string().trim().email('Invalid email address.').optional().or(z.literal('')),
+    password: z.string().min(6, 'Password must be at least 6 characters.'),
+    partnerProgram: z.enum(['rider', 'vaygo']).optional().default('rider'),
+    vehicleType: z.enum(VEHICLE_TYPES),
+    vehicleModel: z.string().trim().optional(),
+    vehicleNumber: z.string().trim().min(2, 'Vehicle registration number is required.'),
+    commercialPermitNumber: z.string().trim().optional(),
+    vaygoPreferences: vaygoPreferencesSchema.optional(),
+    city: z.string().trim().min(2, 'City is required.'),
+    state: z.string().trim().min(2, 'State is required.'),
+    pincode: z.string().trim().min(4, 'Pincode is required.'),
+    servicePincodes: z.union([z.array(z.string()), z.string()]).optional(),
+    drivingLicenseNumber: z.string().trim().optional(),
+    drivingLicenseUrl: z.string().trim().optional(),
+    vehicleRcUrl: z.string().trim().optional(),
+    idProofUrl: z.string().trim().optional(),
+    lat: z.coerce.number().optional(),
+    lng: z.coerce.number().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.partnerProgram === 'rider') {
+      if (!(RIDER_VEHICLE_TYPES as readonly string[]).includes(data.vehicleType)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['vehicleType'],
+          message: 'E-Shopy Rider supports only Two-Wheeler (Gear) or Two-Wheeler (Non-Gear).',
+        });
+      }
+      return;
+    }
+
+    // VayGo: strictly Auto (3W), Tata Ace, or Truck (no two-wheelers, no cars, no vans)
+    if (!(VAYGO_VEHICLE_TYPES as readonly string[]).includes(data.vehicleType)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['vehicleType'],
+        message: 'E-Shopy VayGo supports only Auto (3-Wheeler), Tata Ace, or Truck.',
+      });
+    }
+
+    const prefs = data.vaygoPreferences;
+    if (data.vehicleType === 'truck' && !prefs?.truckSubType) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['vaygoPreferences', 'truckSubType'],
+        message: 'Please select a truck size (Pickup 8ft, Pickup 9ft, Tata 407, 14ft, 17ft, 19ft, or 22ft).',
+      });
+    }
+
+    if (data.vehicleType === 'tata_ace' && prefs?.helperConfig?.withHelper) {
+      const count = prefs.helperConfig.maxHelpers;
+      if (!Number.isInteger(count) || count < 1 || count > 5) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['vaygoPreferences', 'helperConfig', 'maxHelpers'],
+          message: 'Helper count must be between 1 and 5.',
+        });
+      }
+      if (!prefs.helperConfig.serviceType) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['vaygoPreferences', 'helperConfig', 'serviceType'],
+          message: 'Please select helper service type (Loading, Unloading, or Both).',
+        });
+      }
+    }
+
+    if (prefs?.packersMoversEnabled && !prefs.packersMoversScope) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['vaygoPreferences', 'packersMoversScope'],
+        message: 'Please select your Packers & Movers preferred scope (Within City, Between Cities, or Both).',
+      });
+    }
+  });
+
+function sanitizeVayGoPreferences(
+  vehicleType: string,
+  raw?: z.infer<typeof vaygoPreferencesSchema>,
+) {
+  const serviceScope = raw?.serviceScope || 'within_city';
+  const packersMoversEnabled = Boolean(raw?.packersMoversEnabled);
+  return {
+    truckSubType: vehicleType === 'truck' ? raw?.truckSubType : undefined,
+    serviceScope,
+    helperConfig:
+      vehicleType === 'tata_ace'
+        ? raw?.helperConfig?.withHelper
+          ? {
+              withHelper: true,
+              maxHelpers: Math.max(1, Math.min(5, Math.round(raw.helperConfig.maxHelpers || 1))),
+              serviceType: raw.helperConfig.serviceType || 'both',
+            }
+          : { withHelper: false, maxHelpers: 0 }
+        : undefined,
+    packersMoversEnabled,
+    packersMoversScope: packersMoversEnabled ? raw?.packersMoversScope || 'both' : undefined,
+  };
+}
 
 function normalizeTenDigitMobile(raw: string): string {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -231,6 +331,10 @@ export async function registerDeliveryPartner(req: Request, res: Response): Prom
       commercialPermitNumber: data.commercialPermitNumber
         ? data.commercialPermitNumber.toUpperCase()
         : undefined,
+      vaygoPreferences:
+        data.partnerProgram === 'vaygo'
+          ? sanitizeVayGoPreferences(data.vehicleType, data.vaygoPreferences)
+          : undefined,
       city: data.city,
       state: data.state,
       pincode: data.pincode,
@@ -1646,6 +1750,7 @@ export async function adminUpdateDeliveryPartnerDetails(req: Request, res: Respo
       mobileNumber,
       vehicleType,
       vehicleNumber,
+      vaygoPreferences,
       city,
       state,
       pincode,
@@ -1670,8 +1775,15 @@ export async function adminUpdateDeliveryPartnerDetails(req: Request, res: Respo
       }
       partner.mobileNumber = normalizedMobile;
     }
-    if (vehicleType && VEHICLE_TYPES.includes(vehicleType)) {
+    if (vehicleType && (VEHICLE_TYPES as readonly string[]).includes(vehicleType)) {
       partner.vehicleType = vehicleType;
+    }
+    if (partner.partnerProgram === 'vaygo' && vaygoPreferences && typeof vaygoPreferences === 'object') {
+      const parsedPrefs = vaygoPreferencesSchema.safeParse(vaygoPreferences);
+      if (parsedPrefs.success) {
+        partner.vaygoPreferences = sanitizeVayGoPreferences(partner.vehicleType, parsedPrefs.data);
+        partner.markModified('vaygoPreferences');
+      }
     }
     if (typeof vehicleNumber === 'string' && vehicleNumber.trim()) {
       partner.vehicleNumber = vehicleNumber.trim().toUpperCase();

@@ -6,6 +6,9 @@ import type {
   DeliveryGeoPoint,
   DeliveryStopLocation,
   DeliveryVehicleType,
+  HelperServiceType,
+  PackersMoversScope,
+  VayGoPartnerPreferences,
 } from '@ornate/types';
 import { CarrierOrder, ICarrierOrder } from '../models/carrier-order.model.js';
 import { DeliveryAssignment, IDeliveryAssignment } from '../models/delivery-assignment.model.js';
@@ -24,6 +27,7 @@ import {
 import { geocodeStopLocation, isBroadCountryCentroid } from '../utils/geocode.js';
 import {
   GPS_FRESH_MAX_AGE_MS,
+  evaluateVayGoPreferenceMatch,
   isOnlinePartnerStale,
   rankNearestEligiblePartners,
 } from './dispatch-engine.service.js';
@@ -34,11 +38,13 @@ const log = createLogger('carrier-dispatch');
 export interface CarrierPartnerDoc {
   _id: mongoose.Types.ObjectId;
   partnerId: string;
+  partnerProgram?: 'rider' | 'vaygo';
   name: string;
   email?: string;
   mobileNumber: string;
   vehicleType?: DeliveryVehicleType;
   vehicleNumber?: string;
+  vaygoPreferences?: VayGoPartnerPreferences;
   city?: string;
   pincode?: string;
   servicePincodes?: string[];
@@ -128,22 +134,32 @@ export async function fetchEligibleCarrierPartners(options: {
   maxRadiusKm?: number;
   declinedPartnerIds?: Set<string>;
   timedOutAtByPartnerId?: Map<string, number>;
+  vehicleKey?: string;
+  tripScope?: 'within_city' | 'outstation';
+  isPackersMovers?: boolean;
+  packersMoversScope?: PackersMoversScope;
+  withHelper?: boolean;
+  helperCount?: number;
+  helperServiceType?: HelperServiceType;
 }) {
   const authDb = getAuthDbForCarrier();
   const [rawPartners, activeAssignments, settings] = await Promise.all([
     authDb
       .collection('delivery_partners')
       .find(
-        { status: 'active', isActive: true },
+        // Strict fleet isolation: VayGo orders can ONLY go to partnerProgram === 'vaygo'
+        { status: 'active', isActive: true, partnerProgram: 'vaygo' },
         {
           projection: {
             _id: 1,
             partnerId: 1,
+            partnerProgram: 1,
             name: 1,
             email: 1,
             mobileNumber: 1,
             vehicleType: 1,
             vehicleNumber: 1,
+            vaygoPreferences: 1,
             city: 1,
             pincode: 1,
             servicePincodes: 1,
@@ -192,19 +208,52 @@ export async function fetchEligibleCarrierPartners(options: {
       .catch(() => undefined);
   }
 
-  const candidates = rankNearestEligiblePartners({
+  // Rank ALL verified VayGo partners first so we can report nearby alternatives on zero-match
+  const allRanked = rankNearestEligiblePartners({
     partners: rawPartners,
     busyByPartnerId,
     declinedPartnerIds: options.declinedPartnerIds,
     timedOutAtByPartnerId: options.timedOutAtByPartnerId,
     pickupLocation: options.pickupLocation,
     maxRadiusKm: options.maxRadiusKm || settings.maxAutoAssignRadiusKm || 25,
-    allowedVehicles: options.matchedPartnerVehicles,
-    requireMatchingVehicle: true,
+    requireMatchingVehicle: false,
     nowMs,
   });
 
-  return { candidates, busyByPartnerId, settings };
+  const enriched = allRanked.map((c) => {
+    const prefCheck = options.vehicleKey
+      ? evaluateVayGoPreferenceMatch(c.partner, {
+          vehicleKey: options.vehicleKey,
+          tripScope: options.tripScope,
+          isPackersMovers: options.isPackersMovers,
+          packersMoversScope: options.packersMoversScope,
+          withHelper: options.withHelper,
+          helperCount: options.helperCount,
+          helperServiceType: options.helperServiceType,
+        })
+      : {
+          matches:
+            options.matchedPartnerVehicles.length === 0 ||
+            options.matchedPartnerVehicles.includes(c.partner.vehicleType || 'auto'),
+          reasons:
+            options.matchedPartnerVehicles.length === 0 ||
+            options.matchedPartnerVehicles.includes(c.partner.vehicleType || 'auto')
+              ? []
+              : [`Vehicle mismatch (${c.partner.vehicleType || 'unknown'})`],
+        };
+
+    return {
+      ...c,
+      preferenceMatches: prefCheck.matches,
+      mismatchReasons: prefCheck.reasons,
+      eligibleForAutoAssign: c.eligibleForAutoAssign && prefCheck.matches,
+    };
+  });
+
+  const candidates = enriched.filter((c) => c.preferenceMatches);
+  const nearbyAlternatives = enriched.filter((c) => !c.preferenceMatches && c.withinRadius);
+
+  return { candidates, nearbyAlternatives, busyByPartnerId, settings };
 }
 
 export async function createAssignmentForCarrierOrder(params: {
@@ -463,6 +512,13 @@ export async function tryAutoAssignCarrierOrder(
     pickupLocation: carrierOrder.pickupLocation,
     declinedPartnerIds: declinedSet,
     timedOutAtByPartnerId,
+    vehicleKey: carrierOrder.vehicleKey,
+    tripScope: carrierOrder.tripScope,
+    isPackersMovers: carrierOrder.isPackersMovers,
+    packersMoversScope: carrierOrder.packersMoversScope,
+    withHelper: carrierOrder.helperBooking?.withHelper,
+    helperCount: carrierOrder.helperBooking?.helperCount,
+    helperServiceType: carrierOrder.helperBooking?.serviceType,
   });
 
   const readyCandidates = candidates.filter(

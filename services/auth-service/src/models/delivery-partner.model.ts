@@ -7,7 +7,35 @@ import type {
   DeliveryKycStatus,
   DeliveryPartnerStatus,
   DeliveryVehicleType,
+  VayGoPartnerPreferences,
 } from '@ornate/types';
+
+export const RIDER_VEHICLE_TYPES = ['two_wheeler_gear', 'two_wheeler_non_gear'] as const;
+export const VAYGO_VEHICLE_TYPES = ['auto', 'tata_ace', 'truck'] as const;
+export const VAYGO_TRUCK_SUB_TYPES = [
+  'pickup_8ft',
+  'pickup_9ft',
+  'tata_407',
+  'truck_14ft',
+  'truck_17ft',
+  'truck_19ft',
+  'truck_22ft',
+] as const;
+export const LEGACY_VEHICLE_TYPES = [
+  'bike',
+  'scooter',
+  'bicycle',
+  'three_wheeler',
+  'car',
+  'van',
+  'mini_truck',
+] as const;
+export const ALL_DB_VEHICLE_TYPES = [
+  ...RIDER_VEHICLE_TYPES,
+  ...VAYGO_VEHICLE_TYPES,
+  ...VAYGO_TRUCK_SUB_TYPES,
+  ...LEGACY_VEHICLE_TYPES,
+] as const;
 
 export interface IDeliveryPartner extends Document {
   partnerId: string;
@@ -21,6 +49,7 @@ export interface IDeliveryPartner extends Document {
   vehicleModel?: string;
   vehicleNumber: string;
   commercialPermitNumber?: string;
+  vaygoPreferences?: VayGoPartnerPreferences;
   city: string;
   state: string;
   pincode: string;
@@ -95,12 +124,47 @@ const deliveryPartnerSchema = new Schema<IDeliveryPartner>(
     role: { type: String, default: 'delivery_partner', index: true },
     vehicleType: {
       type: String,
-      enum: ['bike', 'scooter', 'bicycle', 'three_wheeler', 'car', 'van', 'mini_truck'],
-      default: 'bike',
+      enum: [...ALL_DB_VEHICLE_TYPES],
+      default: 'two_wheeler_gear',
     },
     vehicleModel: { type: String, trim: true },
     vehicleNumber: { type: String, required: true, trim: true, uppercase: true },
     commercialPermitNumber: { type: String, trim: true, uppercase: true },
+    vaygoPreferences: {
+      type: new Schema(
+        {
+          truckSubType: { type: String, enum: [...VAYGO_TRUCK_SUB_TYPES], default: undefined },
+          serviceScope: {
+            type: String,
+            enum: ['within_city', 'outstation', 'both'],
+            default: 'within_city',
+          },
+          helperConfig: {
+            type: new Schema(
+              {
+                withHelper: { type: Boolean, default: false },
+                maxHelpers: { type: Number, default: 0, min: 0, max: 5 },
+                serviceType: {
+                  type: String,
+                  enum: ['loading', 'unloading', 'both'],
+                  default: undefined,
+                },
+              },
+              { _id: false },
+            ),
+            default: undefined,
+          },
+          packersMoversEnabled: { type: Boolean, default: false },
+          packersMoversScope: {
+            type: String,
+            enum: ['within_city', 'between_city', 'both'],
+            default: undefined,
+          },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
     city: { type: String, required: true, trim: true, index: true },
     state: { type: String, required: true, trim: true },
     pincode: { type: String, required: true, trim: true, index: true },
@@ -165,6 +229,9 @@ deliveryPartnerSchema.index({ status: 1, createdAt: -1 });
 deliveryPartnerSchema.index({ kycStatus: 1, createdAt: -1 });
 deliveryPartnerSchema.index({ availabilityStatus: 1, createdAt: -1 });
 deliveryPartnerSchema.index({ vehicleType: 1, createdAt: -1 });
+deliveryPartnerSchema.index({ partnerProgram: 1, vehicleType: 1, status: 1, isActive: 1 });
+deliveryPartnerSchema.index({ partnerProgram: 1, 'vaygoPreferences.serviceScope': 1 });
+deliveryPartnerSchema.index({ partnerProgram: 1, 'vaygoPreferences.packersMoversEnabled': 1 });
 
 export function isPartnerKycComplete(partner: {
   vehicleType?: string;
@@ -172,6 +239,8 @@ export function isPartnerKycComplete(partner: {
 }): boolean {
   const docs = partner.kycDocuments || {};
   const hasIdProof = Boolean(docs.idProofUrl && docs.idProofUrl.trim());
+  // All Rider (two-wheeler gear/non-gear) and VayGo commercial vehicles require DL + RC + ID Proof.
+  // Legacy bicycle exemption retained only so old records remain readable.
   if (partner.vehicleType === 'bicycle') {
     return hasIdProof;
   }

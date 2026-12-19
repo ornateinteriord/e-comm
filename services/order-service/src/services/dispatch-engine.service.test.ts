@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   TIMED_OUT_PARTNER_COOLDOWN_MS,
   createThrottledDispatchSweeper,
+  evaluateVayGoPreferenceMatch,
   normalizeVehicleType,
   rankNearestEligiblePartners,
   type DispatchCandidatePartner,
@@ -64,7 +65,10 @@ describe('dispatch-engine', () => {
 
   it('normalizes carrier vehicle types and enforces cooldown after offer timeout', () => {
     expect(normalizeVehicleType('two_wheeler')).toBe('bike');
-    expect(normalizeVehicleType('auto')).toBe('three_wheeler');
+    expect(normalizeVehicleType('auto')).toBe('auto');
+    expect(normalizeVehicleType('two_wheeler_gear')).toBe('two_wheeler_gear');
+    expect(normalizeVehicleType('two_wheeler_non_gear')).toBe('two_wheeler_non_gear');
+    expect(normalizeVehicleType('tata_ace')).toBe('tata_ace');
 
     const now = Date.now();
     const pickup = { lat: 12.9718, lng: 77.5398, city: 'Bengaluru', pincode: '560040' };
@@ -137,5 +141,72 @@ describe('dispatch-engine', () => {
     const spy = vi.fn(sweep);
     await spy({ force: true });
     expect(calls).toBe(2);
+  });
+
+  it('matches VayGo partner preferences for Tata Ace helpers, scope, and Packers & Movers', () => {
+    const tataAceBoth = {
+      vehicleType: 'tata_ace',
+      vaygoPreferences: {
+        serviceScope: 'both' as const,
+        helperConfig: { withHelper: true, maxHelpers: 3, serviceType: 'both' as const },
+        packersMoversEnabled: true,
+        packersMoversScope: 'within_city' as const,
+      },
+    };
+    const loadingOnly = {
+      vehicleType: 'tata_ace',
+      vaygoPreferences: {
+        serviceScope: 'within_city' as const,
+        helperConfig: { withHelper: true, maxHelpers: 2, serviceType: 'loading' as const },
+        packersMoversEnabled: false,
+      },
+    };
+
+    // Partner offering 'both' matches loading, unloading, and both
+    expect(
+      evaluateVayGoPreferenceMatch(tataAceBoth, {
+        vehicleKey: 'tata_ace',
+        tripScope: 'outstation',
+        withHelper: true,
+        helperCount: 3,
+        helperServiceType: 'loading',
+      }).matches,
+    ).toBe(true);
+    expect(
+      evaluateVayGoPreferenceMatch(tataAceBoth, {
+        vehicleKey: 'tata_ace',
+        withHelper: true,
+        helperCount: 2,
+        helperServiceType: 'unloading',
+      }).matches,
+    ).toBe(true);
+    // Rejects when helper count exceeds partner maxHelpers
+    expect(
+      evaluateVayGoPreferenceMatch(tataAceBoth, {
+        vehicleKey: 'tata_ace',
+        withHelper: true,
+        helperCount: 4,
+        helperServiceType: 'both',
+      }).matches,
+    ).toBe(false);
+    // Rejects Packers & Movers between_city if partner opted in for within_city only
+    expect(
+      evaluateVayGoPreferenceMatch(tataAceBoth, {
+        vehicleKey: 'tata_ace',
+        tripScope: 'outstation',
+        isPackersMovers: true,
+        packersMoversScope: 'between_city',
+      }).matches,
+    ).toBe(false);
+    // Loading-only partner does NOT match unloading or outstation
+    const mismatch = evaluateVayGoPreferenceMatch(loadingOnly, {
+      vehicleKey: 'tata_ace',
+      tripScope: 'outstation',
+      withHelper: true,
+      helperCount: 3,
+      helperServiceType: 'unloading',
+    });
+    expect(mismatch.matches).toBe(false);
+    expect(mismatch.reasons.length).toBeGreaterThanOrEqual(2);
   });
 });
