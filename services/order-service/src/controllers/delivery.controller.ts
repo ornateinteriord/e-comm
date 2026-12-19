@@ -65,6 +65,7 @@ const log = createLogger('delivery-controller');
 interface PartnerDoc {
   _id: mongoose.Types.ObjectId;
   partnerId: string;
+  partnerProgram?: 'rider' | 'vaygo';
   name: string;
   email?: string;
   mobileNumber: string;
@@ -141,6 +142,7 @@ async function requireActiveDeliveryPartner(
         projection: {
           _id: 1,
           partnerId: 1,
+          partnerProgram: 1,
           name: 1,
           email: 1,
           mobileNumber: 1,
@@ -722,11 +724,21 @@ async function fetchActivePartnersAndBusyMap() {
     authDb
       .collection('delivery_partners')
       .find(
-        { status: 'active', isActive: true },
+        // Strict fleet isolation: E-Shopy Rider dispatch NEVER picks VayGo partners
+        {
+          status: 'active',
+          isActive: true,
+          $or: [
+            { partnerProgram: 'rider' },
+            { partnerProgram: { $exists: false } },
+            { partnerProgram: null },
+          ],
+        },
         {
           projection: {
             _id: 1,
             partnerId: 1,
+            partnerProgram: 1,
             name: 1,
             email: 1,
             mobileNumber: 1,
@@ -1134,6 +1146,10 @@ export async function listMyAssignments(
           ? { $in: ['delivered', 'failed', 'cancelled'] }
           : { $in: [...ACTIVE_DELIVERY_STATUSES] },
     };
+    // Strict fleet isolation: Riders NEVER see VayGo/carrier tasks
+    if (partner.partnerProgram !== 'vaygo') {
+      filter.taskType = { $ne: 'carrier' };
+    }
 
     const assignments = await DeliveryAssignment.find(filter).sort({ updatedAt: -1 }).limit(50).lean();
     res.json({
@@ -1166,6 +1182,14 @@ export async function getMyAssignmentById(
 
     if (!assignment) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Assignment not found.' } });
+      return;
+    }
+
+    if (assignment.taskType === 'carrier' && partner.partnerProgram !== 'vaygo') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'PROGRAM_MISMATCH', message: 'VayGo orders are restricted to E-Shopy VayGo partners only.' },
+      });
       return;
     }
 
@@ -1203,6 +1227,14 @@ export async function acceptAssignedDelivery(
 
     if (!assignment) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Assignment not found.' } });
+      return;
+    }
+
+    if (assignment.taskType === 'carrier' && partner.partnerProgram !== 'vaygo') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'PROGRAM_MISMATCH', message: 'VayGo orders are restricted to E-Shopy VayGo partners only.' },
+      });
       return;
     }
 
@@ -2848,6 +2880,17 @@ export async function adminAssignDeliveryPartner(
       return;
     }
 
+    if (partner.partnerProgram === 'vaygo') {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'PROGRAM_MISMATCH',
+          message: 'VayGo partners cannot be assigned standard E-Shopy e-commerce orders.',
+        },
+      });
+      return;
+    }
+
     if (partner.status !== 'active' || !partner.isActive) {
       res.status(400).json({
         success: false,
@@ -3129,21 +3172,38 @@ export async function adminUpdateDeliverySettings(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const { autoAssignEnabled, maxAutoAssignRadiusKm, payoutRules } = req.body || {};
+    const {
+      autoAssignEnabled,
+      maxAutoAssignRadiusKm,
+      payoutRules,
+      tataAceHelperFares,
+      vaygoOutstation,
+      packersMovers,
+      ecommerceShipping,
+    } = req.body || {};
     const updated = await updateDeliverySettings({
       autoAssignEnabled: typeof autoAssignEnabled === 'boolean' ? autoAssignEnabled : undefined,
       maxAutoAssignRadiusKm:
         typeof maxAutoAssignRadiusKm === 'number' ? maxAutoAssignRadiusKm : undefined,
       payoutRules: payoutRules && typeof payoutRules === 'object' ? payoutRules : undefined,
+      tataAceHelperFares:
+        tataAceHelperFares && typeof tataAceHelperFares === 'object' ? tataAceHelperFares : undefined,
+      vaygoOutstation:
+        vaygoOutstation && typeof vaygoOutstation === 'object' ? vaygoOutstation : undefined,
+      packersMovers:
+        packersMovers && typeof packersMovers === 'object' ? packersMovers : undefined,
+      ecommerceShipping:
+        ecommerceShipping && typeof ecommerceShipping === 'object' ? ecommerceShipping : undefined,
       updatedBy: req.user?.email || 'Admin',
     });
 
     res.json({
       success: true,
       data: updated,
-      message: payoutRules
-        ? 'Rider payout rates & incentive rules saved.'
-        : `Auto Assign is now ${updated.autoAssignEnabled ? 'ON (Automatic)' : 'OFF (Manual)'}.`,
+      message:
+        payoutRules || tataAceHelperFares || vaygoOutstation || packersMovers || ecommerceShipping
+          ? 'Pricing & fare rules saved successfully.'
+          : `Auto Assign is now ${updated.autoAssignEnabled ? 'ON (Automatic)' : 'OFF (Manual)'}.`,
     });
   } catch (err) {
     next(err);
@@ -3607,6 +3667,17 @@ export async function adminCreateAndAssignTestOrder(
 
     // Ensure partner is approved/verified so assignment test works smoothly without KYC/status blocks
     const partnerFix: Record<string, unknown> = {};
+    if (partner.partnerProgram === 'vaygo') {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'PROGRAM_MISMATCH',
+          message: 'VayGo partners cannot be assigned standard E-Shopy e-commerce orders.',
+        },
+      });
+      return;
+    }
+
     if (partner.status !== 'active' || !partner.isActive) {
       partnerFix.status = 'active';
       partnerFix.isActive = true;

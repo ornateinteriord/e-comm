@@ -1,6 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import type {
   CarrierAssignedRiderSnapshot,
+  CarrierHelperBooking,
   CarrierOrderStatus,
   CarrierPackageInfo,
   CarrierPricingSummary,
@@ -9,6 +10,7 @@ import type {
   DeliveryStopLocation,
   DeliveryTrackingEvent,
   DeliveryVehicleType,
+  PackersMoversScope,
   PaymentStatus,
 } from '@ornate/types';
 import {
@@ -29,6 +31,10 @@ export interface ICarrierOrder extends Document {
   matchedPartnerVehicles: DeliveryVehicleType[];
   pickupLocation: DeliveryStopLocation;
   dropLocation: DeliveryStopLocation;
+  tripScope?: 'within_city' | 'outstation';
+  isPackersMovers?: boolean;
+  packersMoversScope?: PackersMoversScope;
+  helperBooking?: CarrierHelperBooking;
   packageInfo: CarrierPackageInfo;
   distanceKm: number;
   estimatedDurationMin: number;
@@ -78,7 +84,7 @@ const carrierOrderSchema = new Schema<ICarrierOrder>(
     customerPhone: { type: String, required: true },
     vehicleKey: {
       type: String,
-      enum: [...CARRIER_VEHICLE_KEYS],
+      enum: [...CARRIER_VEHICLE_KEYS, 'two_wheeler', 'three_wheeler', 'car', 'van', 'mini_truck'],
       required: true,
       index: true,
     },
@@ -86,6 +92,30 @@ const carrierOrderSchema = new Schema<ICarrierOrder>(
     matchedPartnerVehicles: [{ type: String }],
     pickupLocation: { type: stopLocationSchema, required: true },
     dropLocation: { type: stopLocationSchema, required: true },
+    tripScope: {
+      type: String,
+      enum: ['within_city', 'outstation'],
+      default: 'within_city',
+      index: true,
+    },
+    isPackersMovers: { type: Boolean, default: false, index: true },
+    packersMoversScope: {
+      type: String,
+      enum: ['within_city', 'between_city', 'both'],
+      default: undefined,
+    },
+    helperBooking: {
+      type: new Schema(
+        {
+          withHelper: { type: Boolean, default: false },
+          helperCount: { type: Number, default: 0, min: 0, max: 5 },
+          serviceType: { type: String, enum: ['loading', 'unloading', 'both'], default: undefined },
+          helperFarePaise: { type: Number, default: 0, min: 0 },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
     packageInfo: {
       category: {
         type: String,
@@ -103,6 +133,8 @@ const carrierOrderSchema = new Schema<ICarrierOrder>(
     pricing: {
       baseFarePaise: { type: Number, required: true },
       distanceFarePaise: { type: Number, required: true },
+      outstationChargePaise: { type: Number, default: 0 },
+      helperFarePaise: { type: Number, default: 0 },
       gstPaise: { type: Number, default: 0 },
       grandTotalPaise: { type: Number, required: true },
       walletAmountPaidPaise: { type: Number, default: 0 },

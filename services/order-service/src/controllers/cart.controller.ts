@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { Cart, ICart } from '../models/cart.model.js';
 import { Coupon, ICoupon } from '../models/coupon.model.js';
+import { getDeliverySettings } from '../models/delivery-settings.model.js';
 
 // Helper to recalculate totals
 async function recalculateCart(cart: ICart): Promise<void> {
@@ -35,8 +36,13 @@ async function recalculateCart(cart: ICart): Promise<void> {
   cart.couponDiscount = discount;
   const totalAfterDiscount = Math.max(0, subtotal - discount);
 
-  // Free shipping above ₹500 (50,000 paise), else ₹50 (5,000 paise)
-  cart.shippingCharge = subtotal === 0 ? 0 : subtotal >= 50000 ? 0 : 5000;
+  // Dynamic DB-backed shipping config from Admin Pricing & Fares (no hardcoded rates)
+  const settings = await getDeliverySettings();
+  const shippingCfg = settings.ecommerceShipping;
+  const qualifiesFree =
+    shippingCfg.freeShippingThresholdPaise > 0 &&
+    subtotal >= shippingCfg.freeShippingThresholdPaise;
+  cart.shippingCharge = subtotal === 0 ? 0 : qualifiesFree ? 0 : shippingCfg.flatShippingFeePaise;
   // Product prices already include 18% GST; extract included GST portion for tax records
   cart.tax = Math.round((totalAfterDiscount * 0.18) / 1.18);
   cart.grandTotal = totalAfterDiscount + cart.shippingCharge;

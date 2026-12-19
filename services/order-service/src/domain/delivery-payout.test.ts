@@ -12,31 +12,47 @@ describe('calculatePartnerPayout', () => {
     expect(calculatePartnerPayoutPaise({ grandTotal: 250000 }, 5)).toBe(7400);
   });
 
-  it('applies vehicle-specific rate cards for motor vehicle (car) and van', () => {
-    const car = calculatePartnerPayout({
-      vehicleType: 'car',
+  it('applies vehicle-specific rate cards for two-wheeler gear and non-gear', () => {
+    const rules = mergeDeliveryPayoutRules({
+      vehicleRates: {
+        two_wheeler_gear: {
+          vehicleType: 'two_wheeler_gear',
+          enabled: true,
+          basePayPaise: 4500,
+          baseDistanceKm: 2,
+          perKmPaise: 900,
+        },
+        two_wheeler_non_gear: {
+          vehicleType: 'two_wheeler_non_gear',
+          enabled: true,
+          basePayPaise: 4000,
+          baseDistanceKm: 2,
+          perKmPaise: 800,
+        },
+      },
+    });
+    const gear = calculatePartnerPayout({
+      vehicleType: 'two_wheeler_gear',
       dropDistanceKm: 4,
-      pricing: { grandTotal: 100000 },
+      rules,
     });
-    // car default: ₹75 base (2km) + 2km * ₹15 = ₹105 (10500 paise)
-    expect(car.payoutPaise).toBe(10500);
-    expect(car.breakdown.basePayPaise).toBe(7500);
-    expect(car.breakdown.distancePayPaise).toBe(3000);
+    expect(gear.payoutPaise).toBe(6300);
+    expect(gear.breakdown.basePayPaise).toBe(4500);
+    expect(gear.breakdown.distancePayPaise).toBe(1800);
 
-    const van = calculatePartnerPayout({
-      vehicleType: 'van',
-      dropDistanceKm: 6,
-      pricing: { grandTotal: 100000 },
+    const nonGear = calculatePartnerPayout({
+      vehicleType: 'two_wheeler_non_gear',
+      dropDistanceKm: 5,
+      rules,
     });
-    // van default: ₹100 base (2km) + 4km * ₹20 = ₹180 (18000 paise)
-    expect(van.payoutPaise).toBe(18000);
+    expect(nonGear.payoutPaise).toBe(6400);
   });
 
   it('computes progressive distance slabs accurately', () => {
     const rules = mergeDeliveryPayoutRules({
       vehicleRates: {
-        bike: {
-          vehicleType: 'bike',
+        two_wheeler_gear: {
+          vehicleType: 'two_wheeler_gear',
           enabled: true,
           basePayPaise: 4000,
           baseDistanceKm: 2,
@@ -51,7 +67,7 @@ describe('calculatePartnerPayout', () => {
 
     // 8 km total: 2km base (4000) + 3km (2->5) * 1000 (3000) + 3km (5->8) * 1500 (4500) = 11500
     const res = calculatePartnerPayout({
-      vehicleType: 'bike',
+      vehicleType: 'two_wheeler_gear',
       dropDistanceKm: 8,
       rules,
     });

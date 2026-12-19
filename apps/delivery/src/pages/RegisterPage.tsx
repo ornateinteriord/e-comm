@@ -23,13 +23,8 @@ import { useDeliveryAuthStore } from '../store/auth.store';
 import { resolveDeliveryDevicePayload } from '../utils/deviceIdentity';
 
 const VEHICLE_OPTIONS: Array<{ value: DeliveryVehicleType; label: string }> = [
-  { value: 'bike', label: 'Two-Wheeler (Motorbike)' },
-  { value: 'scooter', label: 'Scooter / EV Two-Wheeler' },
-  { value: 'bicycle', label: 'Bicycle' },
-  { value: 'three_wheeler', label: 'Three-Wheeler / Auto' },
-  { value: 'car', label: 'Motor Vehicle (Car)' },
-  { value: 'van', label: 'Delivery Van' },
-  { value: 'mini_truck', label: 'Mini Truck / Tempo' },
+  { value: 'two_wheeler_gear', label: 'Two-Wheeler (Gear)' },
+  { value: 'two_wheeler_non_gear', label: 'Two-Wheeler (Non-Gear / Scooter / EV)' },
 ];
 
 export default function RegisterPage() {
@@ -40,7 +35,7 @@ export default function RegisterPage() {
   const [mobileNumber, setMobileNumber] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [vehicleType, setVehicleType] = useState<DeliveryVehicleType>('bike');
+  const [vehicleType, setVehicleType] = useState<DeliveryVehicleType>('two_wheeler_gear');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [drivingLicenseNumber, setDrivingLicenseNumber] = useState('');
   const [city, setCity] = useState('');

@@ -310,14 +310,14 @@ export function validatePickupGeofence(params: {
   return validateStopGeofence(params);
 }
 
+export const RIDER_VEHICLE_TYPES: readonly DeliveryVehicleType[] = [
+  'two_wheeler_gear',
+  'two_wheeler_non_gear',
+] as const;
+
 export const DELIVERY_VEHICLE_TYPES: readonly DeliveryVehicleType[] = [
-  'bike',
-  'scooter',
-  'bicycle',
-  'three_wheeler',
-  'car',
-  'van',
-  'mini_truck',
+  'two_wheeler_gear',
+  'two_wheeler_non_gear',
 ] as const;
 
 export const DEFAULT_DELIVERY_PAYOUT_RULES: DeliveryPayoutRulesConfig = {
@@ -332,61 +332,21 @@ export const DEFAULT_DELIVERY_PAYOUT_RULES: DeliveryPayoutRulesConfig = {
   minPayoutPaise: 2000,
   maxPayoutPaise: null,
   vehicleRates: {
-    bicycle: {
-      vehicleType: 'bicycle',
-      label: 'Bicycle',
-      enabled: true,
-      basePayPaise: 3000,
-      baseDistanceKm: 2,
-      perKmPaise: 600,
-    },
-    scooter: {
-      vehicleType: 'scooter',
-      label: 'Scooter / EV Two-Wheeler',
+    two_wheeler_gear: {
+      vehicleType: 'two_wheeler_gear',
+      label: 'Two-Wheeler (Gear)',
       enabled: true,
       basePayPaise: 4000,
       baseDistanceKm: 2,
       perKmPaise: 800,
     },
-    bike: {
-      vehicleType: 'bike',
-      label: 'Two-Wheeler (Motorbike)',
+    two_wheeler_non_gear: {
+      vehicleType: 'two_wheeler_non_gear',
+      label: 'Two-Wheeler (Non-Gear)',
       enabled: true,
       basePayPaise: 4000,
       baseDistanceKm: 2,
       perKmPaise: 800,
-    },
-    three_wheeler: {
-      vehicleType: 'three_wheeler',
-      label: 'Three-Wheeler / Auto',
-      enabled: true,
-      basePayPaise: 6000,
-      baseDistanceKm: 2,
-      perKmPaise: 1200,
-    },
-    car: {
-      vehicleType: 'car',
-      label: 'Motor Vehicle (Car)',
-      enabled: true,
-      basePayPaise: 7500,
-      baseDistanceKm: 2,
-      perKmPaise: 1500,
-    },
-    van: {
-      vehicleType: 'van',
-      label: 'Delivery Van',
-      enabled: true,
-      basePayPaise: 10000,
-      baseDistanceKm: 2,
-      perKmPaise: 2000,
-    },
-    mini_truck: {
-      vehicleType: 'mini_truck',
-      label: 'Mini Truck / Tempo',
-      enabled: true,
-      basePayPaise: 14000,
-      baseDistanceKm: 2,
-      perKmPaise: 2500,
     },
   },
   surge: {
@@ -617,7 +577,14 @@ export function calculatePartnerPayout(params: {
   now?: Date;
 }): { payoutPaise: number; breakdown: DeliveryPayoutBreakdown } {
   const rules = mergeDeliveryPayoutRules(params.rules);
-  const vehicleType: DeliveryVehicleType = params.vehicleType || 'bike';
+  const rawVt: DeliveryVehicleType = params.vehicleType || 'two_wheeler_gear';
+  // Legacy fallback mapping for historical Rider records
+  const vehicleType: DeliveryVehicleType =
+    rawVt === 'bike'
+      ? 'two_wheeler_gear'
+      : rawVt === 'scooter'
+        ? 'two_wheeler_non_gear'
+        : rawVt;
   const now = params.now ?? new Date();
 
   let billableDistanceKm = rules.fallbackDistanceKm;

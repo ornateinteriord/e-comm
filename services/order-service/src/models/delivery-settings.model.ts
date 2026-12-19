@@ -1,7 +1,21 @@
 import mongoose, { Schema, Document } from 'mongoose';
-import type { CarrierVehicleOptionKey, CarrierVehicleRateConfig, DeliveryPayoutRulesConfig } from '@ornate/types';
+import type {
+  CarrierVehicleOptionKey,
+  CarrierVehicleRateConfig,
+  DeliveryPayoutRulesConfig,
+  EcommerceShippingConfig,
+  PackersMoversFareConfig,
+  TataAceHelperFareConfig,
+  VayGoOutstationFareConfig,
+} from '@ornate/types';
 import { mergeDeliveryPayoutRules } from '../domain/delivery-lifecycle.js';
-import { mergeCarrierRates } from '../domain/carrier-lifecycle.js';
+import {
+  mergeCarrierRates,
+  mergeEcommerceShipping,
+  mergePackersMoversFares,
+  mergeTataAceHelperFares,
+  mergeVayGoOutstationFares,
+} from '../domain/carrier-lifecycle.js';
 
 export interface IDeliverySettings extends Document {
   key: string;
@@ -9,6 +23,10 @@ export interface IDeliverySettings extends Document {
   maxAutoAssignRadiusKm: number;
   payoutRules?: DeliveryPayoutRulesConfig;
   carrierRates?: Partial<Record<CarrierVehicleOptionKey, CarrierVehicleRateConfig>>;
+  tataAceHelperFares?: TataAceHelperFareConfig;
+  vaygoOutstation?: VayGoOutstationFareConfig;
+  packersMovers?: PackersMoversFareConfig;
+  ecommerceShipping?: EcommerceShippingConfig;
   updatedBy?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -21,6 +39,10 @@ const deliverySettingsSchema = new Schema<IDeliverySettings>(
     maxAutoAssignRadiusKm: { type: Number, default: 25, min: 1, max: 500 },
     payoutRules: { type: Schema.Types.Mixed, default: undefined },
     carrierRates: { type: Schema.Types.Mixed, default: undefined },
+    tataAceHelperFares: { type: Schema.Types.Mixed, default: undefined },
+    vaygoOutstation: { type: Schema.Types.Mixed, default: undefined },
+    packersMovers: { type: Schema.Types.Mixed, default: undefined },
+    ecommerceShipping: { type: Schema.Types.Mixed, default: undefined },
     updatedBy: { type: String },
   },
   {
@@ -40,6 +62,10 @@ export async function getDeliverySettings(): Promise<{
   maxAutoAssignRadiusKm: number;
   payoutRules: DeliveryPayoutRulesConfig;
   carrierRates: Record<CarrierVehicleOptionKey, CarrierVehicleRateConfig>;
+  tataAceHelperFares: TataAceHelperFareConfig;
+  vaygoOutstation: VayGoOutstationFareConfig;
+  packersMovers: PackersMoversFareConfig;
+  ecommerceShipping: EcommerceShippingConfig;
   updatedBy?: string;
   updatedAt?: string;
 }> {
@@ -50,6 +76,10 @@ export async function getDeliverySettings(): Promise<{
       maxAutoAssignRadiusKm: 25,
       payoutRules: mergeDeliveryPayoutRules(null),
       carrierRates: mergeCarrierRates(null),
+      tataAceHelperFares: mergeTataAceHelperFares(null),
+      vaygoOutstation: mergeVayGoOutstationFares(null),
+      packersMovers: mergePackersMoversFares(null),
+      ecommerceShipping: mergeEcommerceShipping(null),
     };
   }
   return {
@@ -57,6 +87,10 @@ export async function getDeliverySettings(): Promise<{
     maxAutoAssignRadiusKm: Number(doc.maxAutoAssignRadiusKm || 25),
     payoutRules: mergeDeliveryPayoutRules(doc.payoutRules),
     carrierRates: mergeCarrierRates(doc.carrierRates),
+    tataAceHelperFares: mergeTataAceHelperFares(doc.tataAceHelperFares),
+    vaygoOutstation: mergeVayGoOutstationFares(doc.vaygoOutstation),
+    packersMovers: mergePackersMoversFares(doc.packersMovers),
+    ecommerceShipping: mergeEcommerceShipping(doc.ecommerceShipping),
     updatedBy: doc.updatedBy,
     updatedAt: doc.updatedAt instanceof Date ? doc.updatedAt.toISOString() : undefined,
   };
@@ -67,6 +101,10 @@ export async function updateDeliverySettings(updates: {
   maxAutoAssignRadiusKm?: number;
   payoutRules?: Partial<DeliveryPayoutRulesConfig>;
   carrierRates?: Partial<Record<CarrierVehicleOptionKey, Partial<CarrierVehicleRateConfig>>>;
+  tataAceHelperFares?: Partial<TataAceHelperFareConfig>;
+  vaygoOutstation?: Partial<VayGoOutstationFareConfig>;
+  packersMovers?: Partial<PackersMoversFareConfig>;
+  ecommerceShipping?: Partial<EcommerceShippingConfig>;
   updatedBy?: string;
 }) {
   const setFields: Record<string, unknown> = {};
@@ -114,6 +152,34 @@ export async function updateDeliverySettings(updates: {
     }
     setFields.carrierRates = mergeCarrierRates(nextCarrier);
   }
+  if (updates.tataAceHelperFares && typeof updates.tataAceHelperFares === 'object') {
+    const existing = await DeliverySettings.findOne({ key: 'global' }).select('tataAceHelperFares').lean();
+    setFields.tataAceHelperFares = mergeTataAceHelperFares({
+      ...mergeTataAceHelperFares(existing?.tataAceHelperFares),
+      ...updates.tataAceHelperFares,
+    });
+  }
+  if (updates.vaygoOutstation && typeof updates.vaygoOutstation === 'object') {
+    const existing = await DeliverySettings.findOne({ key: 'global' }).select('vaygoOutstation').lean();
+    setFields.vaygoOutstation = mergeVayGoOutstationFares({
+      ...mergeVayGoOutstationFares(existing?.vaygoOutstation),
+      ...updates.vaygoOutstation,
+    });
+  }
+  if (updates.packersMovers && typeof updates.packersMovers === 'object') {
+    const existing = await DeliverySettings.findOne({ key: 'global' }).select('packersMovers').lean();
+    setFields.packersMovers = mergePackersMoversFares({
+      ...mergePackersMoversFares(existing?.packersMovers),
+      ...updates.packersMovers,
+    });
+  }
+  if (updates.ecommerceShipping && typeof updates.ecommerceShipping === 'object') {
+    const existing = await DeliverySettings.findOne({ key: 'global' }).select('ecommerceShipping').lean();
+    setFields.ecommerceShipping = mergeEcommerceShipping({
+      ...mergeEcommerceShipping(existing?.ecommerceShipping),
+      ...updates.ecommerceShipping,
+    });
+  }
   if (updates.updatedBy) {
     setFields.updatedBy = updates.updatedBy;
   }
@@ -129,6 +195,10 @@ export async function updateDeliverySettings(updates: {
     maxAutoAssignRadiusKm: Number(doc?.maxAutoAssignRadiusKm || 25),
     payoutRules: mergeDeliveryPayoutRules(doc?.payoutRules),
     carrierRates: mergeCarrierRates(doc?.carrierRates),
+    tataAceHelperFares: mergeTataAceHelperFares(doc?.tataAceHelperFares),
+    vaygoOutstation: mergeVayGoOutstationFares(doc?.vaygoOutstation),
+    packersMovers: mergePackersMoversFares(doc?.packersMovers),
+    ecommerceShipping: mergeEcommerceShipping(doc?.ecommerceShipping),
     updatedBy: doc?.updatedBy,
     updatedAt: doc?.updatedAt instanceof Date ? doc.updatedAt.toISOString() : undefined,
   };

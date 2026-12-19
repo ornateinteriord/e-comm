@@ -58,11 +58,8 @@ const deliveryApi = axios.create({
 });
 
 const VEHICLE_OPTIONS: Array<{ value: DeliveryVehicleType; label: string }> = [
-  { value: 'bike', label: 'Motorbike' },
-  { value: 'scooter', label: 'Scooter / EV' },
-  { value: 'bicycle', label: 'Bicycle' },
-  { value: 'car', label: 'Car' },
-  { value: 'van', label: 'Delivery Van' },
+  { value: 'two_wheeler_gear', label: 'Two-Wheeler (Gear)' },
+  { value: 'two_wheeler_non_gear', label: 'Two-Wheeler (Non-Gear / Scooter / EV)' },
 ];
 
 type KycDocKey = 'drivingLicenseUrl' | 'vehicleRcUrl' | 'idProofUrl' | 'profilePhotoUrl';
@@ -97,7 +94,7 @@ export default function DeliveryPartnerPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [vehicleType, setVehicleType] = useState<DeliveryVehicleType>('bike');
+  const [vehicleType, setVehicleType] = useState<DeliveryVehicleType>('two_wheeler_gear');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [drivingLicenseNumber, setDrivingLicenseNumber] = useState('');
   const [city, setCity] = useState('');

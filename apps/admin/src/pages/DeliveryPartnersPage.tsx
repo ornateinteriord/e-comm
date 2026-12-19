@@ -99,7 +99,7 @@ export default function DeliveryPartnersPage() {
   const [mobileNumber, setMobileNumber] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [vehicleType, setVehicleType] = useState<DeliveryVehicleType>('bike');
+  const [vehicleType, setVehicleType] = useState<DeliveryVehicleType>('two_wheeler_gear');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [drivingLicenseNumber, setDrivingLicenseNumber] = useState('');
   const [city, setCity] = useState('Bengaluru');

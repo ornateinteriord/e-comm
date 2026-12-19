@@ -22,6 +22,7 @@ import {
   isCarrierVehicleKey,
   mergeCarrierRates,
   normalizeIndianPhoneDigits,
+  resolveTripScopeFromCities,
 } from '../domain/carrier-lifecycle.js';
 import {
   cancelActiveAssignmentForCarrierOrder,
@@ -123,6 +124,10 @@ export async function getCarrierQuote(
   try {
     const rawPickup = (req.body?.pickupLocation || {}) as Partial<DeliveryStopLocation>;
     const rawDrop = (req.body?.dropLocation || {}) as Partial<DeliveryStopLocation>;
+    const isPackersMovers = Boolean(req.body?.isPackersMovers);
+    const rawHelper = req.body?.helperBooking as
+      | { withHelper?: boolean; helperCount?: number; serviceType?: 'loading' | 'unloading' | 'both' }
+      | undefined;
 
     const [pickup, drop, settings] = await Promise.all([
       resolveStopCoords(rawPickup),
@@ -130,34 +135,92 @@ export async function getCarrierQuote(
       getDeliverySettings(),
     ]);
 
+    const tripScope = resolveTripScopeFromCities(pickup.city, drop.city);
     const { distanceKm, estimatedDurationMin } = await computeRoadDistanceAndEta(pickup, drop);
     const carrierRates = mergeCarrierRates(settings.carrierRates);
 
-    const allMatchedVehicles = Array.from(
-      new Set(CARRIER_VEHICLE_KEYS.flatMap((k) => carrierRates[k].matchedPartnerVehicles)),
-    );
-    const { candidates } = await fetchEligibleCarrierPartners({
-      matchedPartnerVehicles: allMatchedVehicles,
-      pickupLocation: pickup,
-      maxRadiusKm: settings.maxAutoAssignRadiusKm,
-    });
+    const { candidates: allMatchingPool, nearbyAlternatives: allOtherPool } =
+      await fetchEligibleCarrierPartners({
+        matchedPartnerVehicles: [],
+        pickupLocation: pickup,
+        maxRadiusKm: settings.maxAutoAssignRadiusKm,
+      });
+    const combinedVayGoPool = [...allMatchingPool, ...allOtherPool];
 
     const vehicles: CarrierQuoteOption[] = CARRIER_VEHICLE_KEYS.filter(
       (k) => carrierRates[k]?.enabled !== false,
     ).map((vehicleKey) => {
       const rate = carrierRates[vehicleKey];
-      const fare = calculateCarrierFare({ rate, distanceKm });
-      const matchedSet = new Set(rate.matchedPartnerVehicles);
-      const matchingOnline = candidates.filter(
-        (c) =>
-          c.isOnline &&
-          !c.isBusy &&
-          c.withinRadius &&
-          matchedSet.has(c.partner.vehicleType || 'bike'),
-      );
-      const nearestKm = matchingOnline[0]?.distanceKm;
-      const etaAdjustment =
-        vehicleKey === 'two_wheeler' ? 0 : vehicleKey === 'car' ? 3 : vehicleKey === 'three_wheeler' ? 4 : 7;
+      const helperBooking =
+        vehicleKey === 'tata_ace' && rawHelper?.withHelper
+          ? {
+              withHelper: true,
+              helperCount: Math.max(1, Math.min(5, Math.round(rawHelper.helperCount || 1))),
+              serviceType: rawHelper.serviceType || 'both',
+            }
+          : undefined;
+      const fare = calculateCarrierFare({
+        rate,
+        distanceKm,
+        tripScope,
+        outstationConfig: settings.vaygoOutstation,
+        helperConfig: settings.tataAceHelperFares,
+        helperBooking,
+      });
+
+      const exactOnline: typeof combinedVayGoPool = [];
+      const nearbyAlt: typeof combinedVayGoPool = [];
+      for (const c of combinedVayGoPool) {
+        if (!c.isOnline || c.isBusy || !c.withinRadius) continue;
+        const p = c.partner;
+        const vt = p.vehicleType === 'truck' && p.vaygoPreferences?.truckSubType
+          ? p.vaygoPreferences.truckSubType
+          : p.vehicleType === 'three_wheeler'
+            ? 'auto'
+            : p.vehicleType === 'mini_truck'
+              ? 'tata_ace'
+              : p.vehicleType;
+        const reasons: string[] = [];
+        if (vt !== vehicleKey) reasons.push(`Vehicle: ${vt || 'unknown'}`);
+        const pScope = p.vaygoPreferences?.serviceScope || 'within_city';
+        if (pScope !== 'both' && pScope !== tripScope) {
+          reasons.push(tripScope === 'outstation' ? 'Within city only' : 'Outstation only');
+        }
+        if (isPackersMovers) {
+          if (!p.vaygoPreferences?.packersMoversEnabled) {
+            reasons.push('Packers & Movers disabled');
+          } else {
+            const pmScope = p.vaygoPreferences.packersMoversScope || 'both';
+            const needPm = tripScope === 'outstation' ? 'between_city' : 'within_city';
+            if (pmScope !== 'both' && pmScope !== needPm) {
+              reasons.push(`P&M ${pmScope.replace('_', ' ')} only`);
+            }
+          }
+        }
+        if (vehicleKey === 'tata_ace' && helperBooking?.withHelper) {
+          const hc = p.vaygoPreferences?.helperConfig;
+          if (!hc?.withHelper || (hc.maxHelpers || 0) < 1) {
+            reasons.push('Without helper');
+          } else {
+            if ((hc.maxHelpers || 0) < helperBooking.helperCount) {
+              reasons.push(`Up to ${hc.maxHelpers} helper(s)`);
+            }
+            const pSvc = hc.serviceType || 'both';
+            if (pSvc !== 'both' && pSvc !== helperBooking.serviceType) {
+              reasons.push(`Offers ${pSvc} only`);
+            }
+          }
+        }
+        if (reasons.length === 0) {
+          exactOnline.push(c);
+        } else {
+          nearbyAlt.push({ ...c, mismatchReasons: reasons });
+        }
+      }
+
+      const nearestKm = exactOnline[0]?.distanceKm;
+      const etaAdjustment = vehicleKey === 'auto' ? 2 : vehicleKey === 'tata_ace' ? 5 : 8;
+      const noExactMatch = exactOnline.length === 0;
 
       return {
         vehicleKey,
@@ -168,18 +231,43 @@ export async function getCarrierQuote(
         matchedPartnerVehicles: rate.matchedPartnerVehicles,
         distanceKm,
         etaMinutes: estimatedDurationMin + etaAdjustment,
-        nearbyRidersCount: matchingOnline.length,
+        nearbyRidersCount: exactOnline.length,
         nearestRiderKm: nearestKm,
         baseFarePaise: fare.baseFarePaise,
         distanceFarePaise: fare.distanceFarePaise,
+        outstationChargePaise: fare.outstationChargePaise,
+        helperFarePaise: fare.helperFarePaise,
         gstPaise: fare.gstPaise,
         totalFarePaise: fare.totalFarePaise,
+        noExactMatch,
+        noMatchMessage: noExactMatch
+          ? nearbyAlt.length > 0
+            ? 'No exact match found nearby. Showing closest available VayGo partners below.'
+            : 'No matching VayGo partners are currently online near your pickup location.'
+          : undefined,
+        nearbyAlternatives: noExactMatch
+          ? nearbyAlt.slice(0, 5).map((a) => ({
+              partnerId: a.partner.partnerId,
+              name: a.partner.name,
+              vehicleType: String(a.partner.vehicleType || ''),
+              truckSubType: a.partner.vaygoPreferences?.truckSubType,
+              distanceKm: a.distanceKm,
+              isOnline: a.isOnline,
+              serviceScope: a.partner.vaygoPreferences?.serviceScope,
+              maxHelpers: a.partner.vaygoPreferences?.helperConfig?.maxHelpers,
+              helperServiceType: a.partner.vaygoPreferences?.helperConfig?.serviceType,
+              packersMoversEnabled: a.partner.vaygoPreferences?.packersMoversEnabled,
+              packersMoversScope: a.partner.vaygoPreferences?.packersMoversScope,
+              mismatchReasons: a.mismatchReasons || [],
+            }))
+          : undefined,
       };
     });
 
     res.json({
       success: true,
       data: {
+        tripScope,
         distanceKm,
         estimatedDurationMin,
         pickupLocation: pickup,
@@ -318,6 +406,8 @@ export async function createCarrierBooking(
       pickupLocation: rawPickup,
       dropLocation: rawDrop,
       packageInfo: rawPackage,
+      isPackersMovers: rawIsPackersMovers,
+      helperBooking: rawHelperBooking,
       walletAmountToUse = 0,
       paymentMode = 'razorpay',
     } = req.body || {};
@@ -397,8 +487,33 @@ export async function createCarrierBooking(
       return;
     }
 
+    const tripScope = resolveTripScopeFromCities(pickup.city, drop.city);
+    const isPackersMovers = Boolean(rawIsPackersMovers);
+    const packersMoversScope = isPackersMovers
+      ? tripScope === 'outstation'
+        ? 'between_city'
+        : 'within_city'
+      : undefined;
+    const helperBooking =
+      vehicleKey === 'tata_ace' && rawHelperBooking?.withHelper
+        ? {
+            withHelper: true,
+            helperCount: Math.max(1, Math.min(5, Math.round(Number(rawHelperBooking.helperCount || 1)))),
+            serviceType: (['loading', 'unloading', 'both'].includes(rawHelperBooking.serviceType)
+              ? rawHelperBooking.serviceType
+              : 'both') as 'loading' | 'unloading' | 'both',
+          }
+        : undefined;
+
     const { distanceKm, estimatedDurationMin } = await computeRoadDistanceAndEta(pickup, drop);
-    const fare = calculateCarrierFare({ rate, distanceKm });
+    const fare = calculateCarrierFare({
+      rate,
+      distanceKm,
+      tripScope,
+      outstationConfig: settings.vaygoOutstation,
+      helperConfig: settings.tataAceHelperFares,
+      helperBooking,
+    });
 
     const bookingCode = `CRR-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
     const pickupOtp = generateDeliveryOtp();
@@ -492,6 +607,12 @@ export async function createCarrierBooking(
       matchedPartnerVehicles: rate.matchedPartnerVehicles,
       pickupLocation: pickup,
       dropLocation: drop,
+      tripScope,
+      isPackersMovers,
+      packersMoversScope,
+      helperBooking: helperBooking
+        ? { ...helperBooking, helperFarePaise: fare.helperFarePaise }
+        : undefined,
       packageInfo: {
         category,
         description,
@@ -510,6 +631,8 @@ export async function createCarrierBooking(
       pricing: {
         baseFarePaise: fare.baseFarePaise,
         distanceFarePaise: fare.distanceFarePaise,
+        outstationChargePaise: fare.outstationChargePaise,
+        helperFarePaise: fare.helperFarePaise,
         gstPaise: fare.gstPaise,
         grandTotalPaise: fare.totalFarePaise,
         walletAmountPaidPaise,
@@ -937,10 +1060,37 @@ export async function adminGetCarrierCandidates(
       return;
     }
 
-    const { candidates } = await fetchEligibleCarrierPartners({
+    const { candidates, nearbyAlternatives } = await fetchEligibleCarrierPartners({
       matchedPartnerVehicles: carrierOrder.matchedPartnerVehicles,
       pickupLocation: carrierOrder.pickupLocation,
       maxRadiusKm: 100,
+      vehicleKey: carrierOrder.vehicleKey,
+      tripScope: carrierOrder.tripScope,
+      isPackersMovers: carrierOrder.isPackersMovers,
+      packersMoversScope: carrierOrder.packersMoversScope,
+      withHelper: carrierOrder.helperBooking?.withHelper,
+      helperCount: carrierOrder.helperBooking?.helperCount,
+      helperServiceType: carrierOrder.helperBooking?.serviceType,
+    });
+
+    const serializeCandidate = (c: (typeof candidates)[number]) => ({
+      id: String(c.partner._id),
+      partnerId: c.partner.partnerId,
+      name: c.partner.name,
+      mobileNumber: c.partner.mobileNumber,
+      vehicleType: c.partner.vehicleType || 'auto',
+      vehicleNumber: c.partner.vehicleNumber || '',
+      vaygoPreferences: c.partner.vaygoPreferences,
+      availabilityStatus: c.partner.availabilityStatus || 'offline',
+      rating: c.partner.rating ?? 5,
+      totalDeliveries: c.partner.totalDeliveries ?? 0,
+      distanceKm: c.distanceKm,
+      isOnline: c.isOnline,
+      isBusy: c.isBusy,
+      busyOrderNumber: c.busyOrderNumber,
+      isGpsFresh: c.isFresh,
+      preferenceMatches: c.preferenceMatches,
+      mismatchReasons: c.mismatchReasons,
     });
 
     res.json({
@@ -949,23 +1099,19 @@ export async function adminGetCarrierCandidates(
         bookingCode: carrierOrder.bookingCode,
         vehicleKey: carrierOrder.vehicleKey,
         vehicleLabel: carrierOrder.vehicleLabel,
+        tripScope: carrierOrder.tripScope || 'within_city',
+        isPackersMovers: Boolean(carrierOrder.isPackersMovers),
+        helperBooking: carrierOrder.helperBooking,
         pickupLocation: carrierOrder.pickupLocation,
-        candidates: candidates.map((c) => ({
-          id: String(c.partner._id),
-          partnerId: c.partner.partnerId,
-          name: c.partner.name,
-          mobileNumber: c.partner.mobileNumber,
-          vehicleType: c.partner.vehicleType || 'bike',
-          vehicleNumber: c.partner.vehicleNumber || '',
-          availabilityStatus: c.partner.availabilityStatus || 'offline',
-          rating: c.partner.rating ?? 5,
-          totalDeliveries: c.partner.totalDeliveries ?? 0,
-          distanceKm: c.distanceKm,
-          isOnline: c.isOnline,
-          isBusy: c.isBusy,
-          busyOrderNumber: c.busyOrderNumber,
-          isGpsFresh: c.isFresh,
-        })),
+        noExactMatch: candidates.length === 0,
+        noMatchMessage:
+          candidates.length === 0
+            ? nearbyAlternatives.length > 0
+              ? 'No exact match found. Showing nearby available VayGo partners with mismatch details.'
+              : 'No active VayGo partners found nearby.'
+            : undefined,
+        candidates: candidates.map(serializeCandidate),
+        nearbyAlternatives: nearbyAlternatives.map(serializeCandidate),
       },
     });
   } catch (err) {
@@ -1010,7 +1156,18 @@ export async function adminAssignCarrierRider(
     });
 
     if (!partner) {
-      res.status(404).json({ success: false, error: { code: 'PARTNER_NOT_FOUND', message: 'Rider not found.' } });
+      res.status(404).json({ success: false, error: { code: 'PARTNER_NOT_FOUND', message: 'VayGo partner not found.' } });
+      return;
+    }
+
+    if (partner.partnerProgram !== 'vaygo') {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'PROGRAM_MISMATCH',
+          message: 'E-Shopy VayGo orders can ONLY be assigned to VayGo partners (not E-Shopy Riders).',
+        },
+      });
       return;
     }
 
@@ -1164,7 +1321,13 @@ export async function adminGetCarrierSettings(
       success: true,
       data: {
         carrierRates: mergeCarrierRates(settings.carrierRates),
+        tataAceHelperFares: settings.tataAceHelperFares,
+        vaygoOutstation: settings.vaygoOutstation,
+        packersMovers: settings.packersMovers,
+        ecommerceShipping: settings.ecommerceShipping,
         maxAutoAssignRadiusKm: settings.maxAutoAssignRadiusKm,
+        updatedBy: settings.updatedBy,
+        updatedAt: settings.updatedAt,
       },
     });
   } catch (err) {
@@ -1184,6 +1347,10 @@ export async function adminUpdateCarrierSettings(
 
     const updated = await updateDeliverySettings({
       carrierRates,
+      tataAceHelperFares: req.body?.tataAceHelperFares,
+      vaygoOutstation: req.body?.vaygoOutstation,
+      packersMovers: req.body?.packersMovers,
+      ecommerceShipping: req.body?.ecommerceShipping,
       maxAutoAssignRadiusKm: req.body?.maxAutoAssignRadiusKm,
       updatedBy: req.user?.email || 'Admin',
     });
@@ -1192,9 +1359,15 @@ export async function adminUpdateCarrierSettings(
       success: true,
       data: {
         carrierRates: updated.carrierRates,
+        tataAceHelperFares: updated.tataAceHelperFares,
+        vaygoOutstation: updated.vaygoOutstation,
+        packersMovers: updated.packersMovers,
+        ecommerceShipping: updated.ecommerceShipping,
         maxAutoAssignRadiusKm: updated.maxAutoAssignRadiusKm,
+        updatedBy: updated.updatedBy,
+        updatedAt: updated.updatedAt,
       },
-      message: 'Carrier vehicle rates updated.',
+      message: 'VayGo pricing & fare settings updated.',
     });
   } catch (err) {
     next(err);

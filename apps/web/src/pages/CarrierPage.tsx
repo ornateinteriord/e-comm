@@ -84,11 +84,15 @@ const VEHICLE_META: Array<{
   baseHint: string;
   Icon: React.ComponentType<{ sx?: any }>;
 }> = [
-  { key: 'two_wheeler', label: 'Two-Wheeler', capacity: 'Up to 20 kg', baseHint: 'Bike / Scooter', Icon: BikeIcon },
-  { key: 'three_wheeler', label: 'Auto (3-Wheeler)', capacity: 'Up to 250 kg', baseHint: '3-Wheeler', Icon: AutoIcon },
-  { key: 'car', label: 'Car', capacity: 'Up to 150 kg', baseHint: 'Sedan / Hatch', Icon: CarIcon },
-  { key: 'van', label: 'Van', capacity: 'Up to 500 kg', baseHint: 'Delivery Van', Icon: VanIcon },
-  { key: 'mini_truck', label: 'Mini Truck', capacity: 'Up to 1000 kg', baseHint: 'Cargo Truck', Icon: MiniTruckIcon },
+  { key: 'auto', label: 'Auto (Mini 3W)', capacity: 'Up to 500 kg', baseHint: '3-Wheeler Cargo', Icon: AutoIcon },
+  { key: 'tata_ace', label: 'Tata Ace', capacity: '750 kg', baseHint: 'Helper option (max 5)', Icon: MiniTruckIcon },
+  { key: 'pickup_8ft', label: 'Pickup 8ft', capacity: '1200 kg', baseHint: '8ft Truck', Icon: MiniTruckIcon },
+  { key: 'pickup_9ft', label: 'Pickup 9ft', capacity: '1700 kg', baseHint: '9ft Truck', Icon: MiniTruckIcon },
+  { key: 'tata_407', label: 'Tata 407', capacity: '2500 kg', baseHint: 'Medium Truck', Icon: MiniTruckIcon },
+  { key: 'truck_14ft', label: '14ft Truck', capacity: '3500 kg', baseHint: 'Heavy Truck', Icon: MiniTruckIcon },
+  { key: 'truck_17ft', label: '17ft Truck', capacity: '4500 kg', baseHint: 'Heavy Truck', Icon: MiniTruckIcon },
+  { key: 'truck_19ft', label: '19ft Truck', capacity: '6000 kg', baseHint: 'Heavy Truck', Icon: MiniTruckIcon },
+  { key: 'truck_22ft', label: '22ft Truck', capacity: '7000 kg', baseHint: 'Full-Load Truck', Icon: MiniTruckIcon },
 ];
 
 const PACKAGE_CATEGORIES: Array<{ value: CarrierPackageCategory; label: string }> = [
@@ -170,7 +174,7 @@ export default function CarrierPage() {
     phone: (user as { mobileNumber?: string; phone?: string } | null)?.mobileNumber || '',
   }));
   const [drop, setDrop] = useState<DeliveryStopLocation>({ ...EMPTY_STOP });
-  const [selectedVehicle, setSelectedVehicle] = useState<CarrierVehicleOptionKey>('two_wheeler');
+  const [selectedVehicle, setSelectedVehicle] = useState<CarrierVehicleOptionKey>('tata_ace');
   const [category, setCategory] = useState<CarrierPackageCategory>('gift');
   const [description, setDescription] = useState('');
   const [weightLabel, setWeightLabel] = useState(WEIGHT_OPTIONS[0]);
@@ -1521,6 +1525,42 @@ export default function CarrierPage() {
                 {formatRupees(selectedQuoteOption.distanceFarePaise)}
               </Typography>
             </Stack>
+          )}
+          {(selectedQuoteOption.outstationChargePaise ?? 0) > 0 && (
+            <Stack direction="row" justifyContent="space-between">
+              <Typography variant="body2" color="text.secondary">
+                Outstation Charge
+              </Typography>
+              <Typography variant="body2" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                {formatRupees(selectedQuoteOption.outstationChargePaise || 0)}
+              </Typography>
+            </Stack>
+          )}
+          {(selectedQuoteOption.helperFarePaise ?? 0) > 0 && (
+            <Stack direction="row" justifyContent="space-between">
+              <Typography variant="body2" color="text.secondary">
+                Tata Ace Helper Charge
+              </Typography>
+              <Typography variant="body2" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                {formatRupees(selectedQuoteOption.helperFarePaise || 0)}
+              </Typography>
+            </Stack>
+          )}
+          {selectedQuoteOption.noExactMatch && (
+            <Alert severity="info" sx={{ py: 0.5, borderRadius: 2 }}>
+              <Typography variant="caption" fontWeight={700} display="block">
+                {selectedQuoteOption.noMatchMessage || 'No exact match found nearby.'}
+              </Typography>
+              {selectedQuoteOption.nearbyAlternatives && selectedQuoteOption.nearbyAlternatives.length > 0 && (
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>
+                  Nearby available:{' '}
+                  {selectedQuoteOption.nearbyAlternatives
+                    .slice(0, 3)
+                    .map((a) => `${a.name} (${a.truckSubType || a.vehicleType}${typeof a.distanceKm === 'number' ? `, ${a.distanceKm} km` : ''})`)
+                    .join(' · ')}
+                </Typography>
+              )}
+            </Alert>
           )}
           <Stack direction="row" justifyContent="space-between">
             <Typography variant="body2" color="text.secondary">

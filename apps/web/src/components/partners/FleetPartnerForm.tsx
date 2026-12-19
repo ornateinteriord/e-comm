@@ -26,7 +26,13 @@ import {
   Visibility,
   VisibilityOff,
 } from '@mui/icons-material';
-import type { DeliveryAppReleaseInfo } from '@ornate/types';
+import type {
+  DeliveryAppReleaseInfo,
+  HelperServiceType,
+  PackersMoversScope,
+  ServiceAreaScope,
+  VayGoTruckSubType,
+} from '@ornate/types';
 
 export type FleetPartnerKind = 'rider' | 'vaygo' | 'taxi';
 
@@ -74,27 +80,33 @@ interface FleetMeta {
   showRiderAppLinks: boolean;
 }
 
+const TRUCK_SIZE_OPTIONS: Array<{ value: VayGoTruckSubType; label: string }> = [
+  { value: 'pickup_8ft', label: 'Pickup 8ft (1200 kg)' },
+  { value: 'pickup_9ft', label: 'Pickup 9ft (1700 kg)' },
+  { value: 'tata_407', label: 'Tata 407 (2500 kg)' },
+  { value: 'truck_14ft', label: '14ft Truck (3500 kg)' },
+  { value: 'truck_17ft', label: '17ft Truck (4500 kg)' },
+  { value: 'truck_19ft', label: '19ft Truck (6000 kg)' },
+  { value: 'truck_22ft', label: '22ft Truck (7000 kg)' },
+];
+
 const FLEET_CONFIG: Record<FleetPartnerKind, FleetMeta> = {
   rider: {
     title: 'E-Shopy Rider Registration',
-    subtitle: 'Deliver local storefront orders across your city on Bike, Scooter, Bicycle, or Auto.',
+    subtitle: 'Deliver local storefront orders across your city on Two-Wheeler (Gear or Non-Gear).',
     badgeText: 'E-COMMERCE FLEET',
     accentColor: '#0F766E',
     registerEndpoint: '/delivery/register',
     uploadEndpoint: '/delivery/me/documents',
     partnerProgram: 'rider',
     vehicleOptions: [
-      { value: 'bike', label: 'Motorbike (Two-Wheeler)' },
-      { value: 'scooter', label: 'Scooter / EV' },
-      { value: 'bicycle', label: 'Bicycle' },
-      { value: 'three_wheeler', label: 'Auto (3-Wheeler)' },
-      { value: 'car', label: 'Car' },
-      { value: 'van', label: 'Delivery Van' },
+      { value: 'two_wheeler_gear', label: 'Two-Wheeler (Gear)' },
+      { value: 'two_wheeler_non_gear', label: 'Two-Wheeler (Non-Gear / Scooter / EV)' },
     ],
-    defaultVehicle: 'bike',
+    defaultVehicle: 'two_wheeler_gear',
     showModelField: false,
     showPermitField: false,
-    requireDl: false,
+    requireDl: true,
     areaLabel: 'Preferred Delivery Pincodes (comma separated)',
     areaPlaceholder: '560001, 560002, 560034',
     postTitle: 'E-Shopy Rider Application Submitted',
@@ -103,21 +115,18 @@ const FLEET_CONFIG: Record<FleetPartnerKind, FleetMeta> = {
   },
   vaygo: {
     title: 'E-Shopy VayGo Partner Registration',
-    subtitle: 'On-demand parcel, gift, and commercial goods transport — Two-Wheeler to Mini Truck.',
+    subtitle: 'Commercial goods transport — Auto (Mini 3W), Tata Ace (with helper options), and Trucks up to 22ft.',
     badgeText: 'VAYGO LOGISTICS',
     accentColor: '#FF7900',
     registerEndpoint: '/delivery/register',
     uploadEndpoint: '/delivery/me/documents',
     partnerProgram: 'vaygo',
     vehicleOptions: [
-      { value: 'bike', label: 'Two-Wheeler (Bike / Express)' },
-      { value: 'scooter', label: 'Scooter / EV Two-Wheeler' },
-      { value: 'three_wheeler', label: 'Auto (3-Wheeler Cargo)' },
-      { value: 'car', label: 'Car (Sedan / Hatchback)' },
-      { value: 'van', label: 'Delivery Van (Up to 500 kg)' },
-      { value: 'mini_truck', label: 'Mini Truck / Tempo (Up to 1000 kg)' },
+      { value: 'auto', label: 'Auto (3-Wheeler / Mini 3W)' },
+      { value: 'tata_ace', label: 'Tata Ace (750 kg)' },
+      { value: 'truck', label: 'Truck (Pickup 8ft – 22ft)' },
     ],
-    defaultVehicle: 'three_wheeler',
+    defaultVehicle: 'tata_ace',
     showModelField: true,
     showPermitField: true,
     requireDl: true,
@@ -125,8 +134,8 @@ const FLEET_CONFIG: Record<FleetPartnerKind, FleetMeta> = {
     areaPlaceholder: '560001, 560034, 560100',
     postTitle: 'E-Shopy VayGo Partner Application Submitted',
     postNote:
-      'Upload KYC docs below. Once activated in Admin Partner Accounts, sign in on E-Shopy Rider App to accept VayGo trips.',
-    showRiderAppLinks: true,
+      'Upload your KYC documents below. Admin will activate and verify your VayGo partner account (separate VayGo partner app/domain launching next).',
+    showRiderAppLinks: false,
   },
   taxi: {
     title: 'ODOO Taxi Partner Registration',
@@ -199,6 +208,13 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [vehicleType, setVehicleType] = useState(cfg.defaultVehicle);
+  const [truckSubType, setTruckSubType] = useState<VayGoTruckSubType>('pickup_8ft');
+  const [serviceScope, setServiceScope] = useState<ServiceAreaScope>('within_city');
+  const [withHelper, setWithHelper] = useState(false);
+  const [maxHelpers, setMaxHelpers] = useState(1);
+  const [helperServiceType, setHelperServiceType] = useState<HelperServiceType>('both');
+  const [packersMoversEnabled, setPackersMoversEnabled] = useState(false);
+  const [packersMoversScope, setPackersMoversScope] = useState<PackersMoversScope>('both');
   const [vehicleModel, setVehicleModel] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [drivingLicenseNumber, setDrivingLicenseNumber] = useState('');
@@ -307,6 +323,22 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
         payload.serviceAreas = serviceZones;
       }
 
+      if (kind === 'vaygo') {
+        payload.vaygoPreferences = {
+          ...(vehicleType === 'truck' ? { truckSubType } : {}),
+          serviceScope,
+          ...(vehicleType === 'tata_ace'
+            ? {
+                helperConfig: withHelper
+                  ? { withHelper: true, maxHelpers, serviceType: helperServiceType }
+                  : { withHelper: false, maxHelpers: 0 },
+              }
+            : {}),
+          packersMoversEnabled,
+          ...(packersMoversEnabled ? { packersMoversScope } : {}),
+        };
+      }
+
       if (vehicleModel.trim()) payload.vehicleModel = vehicleModel.trim();
       if (commercialPermitNumber.trim()) {
         payload.commercialPermitNumber = commercialPermitNumber.trim().toUpperCase();
@@ -365,6 +397,13 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
     setPassword('');
     setVehicleModel('');
     setVehicleNumber('');
+    setWithHelper(false);
+    setMaxHelpers(1);
+    setHelperServiceType('both');
+    setServiceScope('within_city');
+    setPackersMoversEnabled(false);
+    setPackersMoversScope('both');
+    setTruckSubType('pickup_8ft');
     setDrivingLicenseNumber('');
     setCommercialPermitNumber('');
     setCity('');
@@ -786,7 +825,157 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
               />
             </Grid>
           )}
+
+          {kind === 'vaygo' && vehicleType === 'truck' && (
+            <Grid item xs={12} sm={6}>
+              <TextField
+                select
+                fullWidth
+                required
+                size="small"
+                label="Truck Size & Capacity"
+                value={truckSubType}
+                onChange={(e) => setTruckSubType(e.target.value as VayGoTruckSubType)}
+              >
+                {TRUCK_SIZE_OPTIONS.map((opt) => (
+                  <MenuItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Grid>
+          )}
         </Grid>
+
+        {kind === 'vaygo' && (
+          <>
+            <Divider sx={{ my: 2.5 }} />
+            <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1.5 }}>
+              Service &amp; Helper Preferences
+            </Typography>
+            <Grid container spacing={2} sx={{ mb: 3 }}>
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  select
+                  fullWidth
+                  required
+                  size="small"
+                  label="Where do you want to provide service?"
+                  value={serviceScope}
+                  onChange={(e) => setServiceScope(e.target.value as ServiceAreaScope)}
+                >
+                  <MenuItem value="within_city">Within City Only</MenuItem>
+                  <MenuItem value="outstation">Outstation Only (Different Cities)</MenuItem>
+                  <MenuItem value="both">Both / Any (Within City &amp; Outstation)</MenuItem>
+                </TextField>
+              </Grid>
+
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  select
+                  fullWidth
+                  size="small"
+                  label="Enable Packers & Movers?"
+                  value={packersMoversEnabled ? 'yes' : 'no'}
+                  onChange={(e) => setPackersMoversEnabled(e.target.value === 'yes')}
+                >
+                  <MenuItem value="no">No (Default)</MenuItem>
+                  <MenuItem value="yes">Yes — Accept Packers &amp; Movers</MenuItem>
+                </TextField>
+              </Grid>
+
+              {packersMoversEnabled && (
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    select
+                    fullWidth
+                    required
+                    size="small"
+                    label="Packers & Movers Preferred Scope"
+                    value={packersMoversScope}
+                    onChange={(e) => setPackersMoversScope(e.target.value as PackersMoversScope)}
+                  >
+                    <MenuItem value="within_city">Within City</MenuItem>
+                    <MenuItem value="between_city">Between Cities</MenuItem>
+                    <MenuItem value="both">Both / Any</MenuItem>
+                  </TextField>
+                </Grid>
+              )}
+
+              {vehicleType === 'tata_ace' && (
+                <>
+                  <Grid item xs={12}>
+                    <Paper
+                      elevation={0}
+                      sx={{
+                        p: 2,
+                        borderRadius: '8px',
+                        border: '1px solid #fed7aa',
+                        bgcolor: isLight ? '#fff7ed' : 'rgba(255,121,0,0.08)',
+                      }}
+                    >
+                      <Typography variant="caption" fontWeight={800} sx={{ color: '#ea580c', display: 'block', mb: 1.5 }}>
+                        TATA ACE HELPER OPTIONS (MAX 5 HELPERS)
+                      </Typography>
+                      <Grid container spacing={2}>
+                        <Grid item xs={12} sm={4}>
+                          <TextField
+                            select
+                            fullWidth
+                            size="small"
+                            label="Helper Availability"
+                            value={withHelper ? 'yes' : 'no'}
+                            onChange={(e) => setWithHelper(e.target.value === 'yes')}
+                          >
+                            <MenuItem value="no">Without Helper</MenuItem>
+                            <MenuItem value="yes">With Helper</MenuItem>
+                          </TextField>
+                        </Grid>
+
+                        {withHelper && (
+                          <>
+                            <Grid item xs={12} sm={4}>
+                              <TextField
+                                select
+                                fullWidth
+                                required
+                                size="small"
+                                label="Number of Helpers (Max 5)"
+                                value={maxHelpers}
+                                onChange={(e) => setMaxHelpers(Number(e.target.value))}
+                              >
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <MenuItem key={n} value={n}>
+                                    {n} {n === 1 ? 'Helper' : 'Helpers'}
+                                  </MenuItem>
+                                ))}
+                              </TextField>
+                            </Grid>
+                            <Grid item xs={12} sm={4}>
+                              <TextField
+                                select
+                                fullWidth
+                                required
+                                size="small"
+                                label="Helper Service Type"
+                                value={helperServiceType}
+                                onChange={(e) => setHelperServiceType(e.target.value as HelperServiceType)}
+                              >
+                                <MenuItem value="loading">Loading Only</MenuItem>
+                                <MenuItem value="unloading">Unloading Only</MenuItem>
+                                <MenuItem value="both">Both (Loading + Unloading)</MenuItem>
+                              </TextField>
+                            </Grid>
+                          </>
+                        )}
+                      </Grid>
+                    </Paper>
+                  </Grid>
+                </>
+              )}
+            </Grid>
+          </>
+        )}
 
         <Divider sx={{ my: 2.5 }} />
 

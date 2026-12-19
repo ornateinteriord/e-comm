@@ -682,7 +682,25 @@ export type StoreType = SellerType;
 export type StoreProfile = SellerProfile;
 
 // ---- Delivery Partner & Last-Mile Logistics ----
-export type DeliveryVehicleType =
+export type RiderVehicleType =
+  | 'two_wheeler_gear'
+  | 'two_wheeler_non_gear';
+
+export type VayGoVehicleType =
+  | 'auto'
+  | 'tata_ace'
+  | 'truck';
+
+export type VayGoTruckSubType =
+  | 'pickup_8ft'
+  | 'pickup_9ft'
+  | 'tata_407'
+  | 'truck_14ft'
+  | 'truck_17ft'
+  | 'truck_19ft'
+  | 'truck_22ft';
+
+export type LegacyDeliveryVehicleType =
   | 'bike'
   | 'scooter'
   | 'bicycle'
@@ -690,6 +708,64 @@ export type DeliveryVehicleType =
   | 'car'
   | 'van'
   | 'mini_truck';
+
+export type DeliveryVehicleType =
+  | RiderVehicleType
+  | VayGoVehicleType
+  | VayGoTruckSubType
+  | LegacyDeliveryVehicleType;
+
+export type ServiceAreaScope = 'within_city' | 'outstation' | 'both';
+export type PackersMoversScope = 'within_city' | 'between_city' | 'both';
+export type HelperServiceType = 'loading' | 'unloading' | 'both';
+
+export interface VayGoHelperPreference {
+  withHelper: boolean;
+  maxHelpers: number; // 0 when without helper, 1..5 when with helper (Tata Ace only)
+  serviceType?: HelperServiceType;
+}
+
+export interface VayGoPartnerPreferences {
+  truckSubType?: VayGoTruckSubType;
+  serviceScope: ServiceAreaScope;
+  helperConfig?: VayGoHelperPreference; // Tata Ace only
+  packersMoversEnabled: boolean; // default false
+  packersMoversScope?: PackersMoversScope;
+}
+
+export interface TataAceHelperFareConfig {
+  enabled: boolean;
+  maxHelpers: number; // max 5
+  loadingOrUnloadingFarePaise: number; // single fare for Loading OR Unloading
+  bothFarePaise: number; // single fare for Both (Loading + Unloading)
+  chargeMode: 'per_helper' | 'flat';
+  riderSharePercent: number;
+}
+
+export interface VayGoOutstationFareConfig {
+  perKmMultiplier: number; // e.g., 1.35x for outstation trips
+  minOutstationKm: number; // minimum billable km for outstation
+  driverBataPaise: number; // optional daily driver allowance
+  returnChargePercent: number; // optional empty-return leg %
+}
+
+export interface PackersMoversFareConfig {
+  enabled: boolean;
+  withinCityBaseFarePaise: number;
+  withinCityPerKmPaise: number;
+  betweenCityBaseFarePaise: number;
+  betweenCityPerKmPaise: number;
+  packingMaterialFeePaise: number;
+  floorChargePerFloorPaise: number;
+  gstPercent: number;
+  riderSharePercent: number;
+}
+
+export interface EcommerceShippingConfig {
+  freeShippingThresholdPaise: number; // 0 = no free shipping threshold
+  flatShippingFeePaise: number;
+  codConvenienceFeePaise: number;
+}
 
 export type DeliveryDistanceBasis = 'drop_only' | 'total_route' | 'pickup_only';
 
@@ -824,6 +900,7 @@ export interface DeliveryPartnerProfile {
   vehicleModel?: string;
   vehicleNumber: string;
   commercialPermitNumber?: string;
+  vaygoPreferences?: VayGoPartnerPreferences;
   city: string;
   state: string;
   pincode: string;
@@ -993,6 +1070,10 @@ export interface DeliverySettingsConfig {
   maxAutoAssignRadiusKm: number;
   payoutRules?: DeliveryPayoutRulesConfig;
   carrierRates?: Partial<Record<CarrierVehicleOptionKey, CarrierVehicleRateConfig>>;
+  tataAceHelperFares?: TataAceHelperFareConfig;
+  vaygoOutstation?: VayGoOutstationFareConfig;
+  packersMovers?: PackersMoversFareConfig;
+  ecommerceShipping?: EcommerceShippingConfig;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -1527,11 +1608,37 @@ export interface TaxiPartnerProfile {
 
 // ---- E-Shopy VayGo (On-Demand Parcel & Goods Logistics) ----
 export type CarrierVehicleOptionKey =
-  | 'two_wheeler'
-  | 'three_wheeler'
-  | 'car'
-  | 'van'
-  | 'mini_truck';
+  | 'auto'
+  | 'tata_ace'
+  | 'pickup_8ft'
+  | 'pickup_9ft'
+  | 'tata_407'
+  | 'truck_14ft'
+  | 'truck_17ft'
+  | 'truck_19ft'
+  | 'truck_22ft';
+
+export interface CarrierHelperBooking {
+  withHelper: boolean;
+  helperCount: number; // 0..5
+  serviceType?: HelperServiceType;
+  helperFarePaise: number;
+}
+
+export interface CarrierNearbyAlternative {
+  partnerId: string;
+  name: string;
+  vehicleType: string;
+  truckSubType?: string;
+  distanceKm?: number;
+  isOnline: boolean;
+  serviceScope?: ServiceAreaScope;
+  maxHelpers?: number;
+  helperServiceType?: HelperServiceType;
+  packersMoversEnabled?: boolean;
+  packersMoversScope?: PackersMoversScope;
+  mismatchReasons: string[];
+}
 
 export type CarrierOrderStatus =
   | 'payment_pending'
@@ -1593,11 +1700,17 @@ export interface CarrierQuoteOption {
   nearestRiderKm?: number;
   baseFarePaise: number;
   distanceFarePaise: number;
+  outstationChargePaise?: number;
+  helperFarePaise?: number;
   gstPaise: number;
   totalFarePaise: number;
+  noExactMatch?: boolean;
+  noMatchMessage?: string;
+  nearbyAlternatives?: CarrierNearbyAlternative[];
 }
 
 export interface CarrierQuoteResponse {
+  tripScope: 'within_city' | 'outstation';
   distanceKm: number;
   estimatedDurationMin: number;
   vehicles: CarrierQuoteOption[];
@@ -1606,6 +1719,8 @@ export interface CarrierQuoteResponse {
 export interface CarrierPricingSummary {
   baseFarePaise: number;
   distanceFarePaise: number;
+  outstationChargePaise?: number;
+  helperFarePaise?: number;
   gstPaise: number;
   grandTotalPaise: number;
   walletAmountPaidPaise: number;
@@ -1654,6 +1769,10 @@ export interface CarrierOrder {
   matchedPartnerVehicles: DeliveryVehicleType[];
   pickupLocation: DeliveryStopLocation;
   dropLocation: DeliveryStopLocation;
+  tripScope?: 'within_city' | 'outstation';
+  isPackersMovers?: boolean;
+  packersMoversScope?: PackersMoversScope;
+  helperBooking?: CarrierHelperBooking;
   packageInfo: CarrierPackageInfo;
   distanceKm: number;
   estimatedDurationMin: number;
