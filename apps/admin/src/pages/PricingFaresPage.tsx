@@ -42,6 +42,7 @@ import RiderPricingPanel from '../components/delivery/RiderPricingPanel';
 type PricingTabKey = 'rider' | 'vaygo' | 'packers-movers' | 'shipping';
 
 const VAYGO_VEHICLE_ORDER: CarrierVehicleOptionKey[] = [
+  'mini_3w',
   'auto',
   'tata_ace',
   'pickup_8ft',

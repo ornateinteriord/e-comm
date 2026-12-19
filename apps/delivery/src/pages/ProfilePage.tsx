@@ -453,21 +453,44 @@ export default function ProfilePage() {
               />
             </Grid>
             <Grid item xs={12} sm={6}>
-              <TextField
-                select
-                fullWidth
-                label="Vehicle Type"
-                value={vehicleType}
-                disabled={isVehicleTypeLocked}
-                onChange={(e) => setVehicleType(e.target.value as DeliveryVehicleType)}
-                sx={lockedFieldSx(isVehicleTypeLocked)}
-              >
-                <MenuItem value="two_wheeler_gear">Two-Wheeler (Gear)</MenuItem>
-                <MenuItem value="two_wheeler_non_gear">Two-Wheeler (Non-Gear / Scooter / EV)</MenuItem>
-                {vehicleType && vehicleType !== 'two_wheeler_gear' && vehicleType !== 'two_wheeler_non_gear' && (
-                  <MenuItem value={vehicleType}>{vehicleType.replace(/_/g, ' ')} (Legacy)</MenuItem>
+              <Stack direction="row" spacing={1.25} alignItems="center">
+                {(vehicleType === 'two_wheeler_gear' || vehicleType === 'two_wheeler_non_gear' || vehicleType === 'bike' || vehicleType === 'scooter') && (
+                  <Box
+                    component="img"
+                    src={
+                      vehicleType === 'two_wheeler_non_gear' || vehicleType === 'scooter'
+                        ? '/vehicles/rider-non-gear.jpg'
+                        : '/vehicles/rider-gear.jpg'
+                    }
+                    alt={vehicleType}
+                    sx={{
+                      width: 52,
+                      height: 46,
+                      objectFit: 'contain',
+                      bgcolor: '#FFFFFF',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: 1.5,
+                      p: 0.25,
+                      flexShrink: 0,
+                    }}
+                  />
                 )}
-              </TextField>
+                <TextField
+                  select
+                  fullWidth
+                  label="Vehicle Type"
+                  value={vehicleType}
+                  disabled={isVehicleTypeLocked}
+                  onChange={(e) => setVehicleType(e.target.value as DeliveryVehicleType)}
+                  sx={lockedFieldSx(isVehicleTypeLocked)}
+                >
+                  <MenuItem value="two_wheeler_gear">Two-Wheeler (Gear)</MenuItem>
+                  <MenuItem value="two_wheeler_non_gear">Two-Wheeler (Non-Gear / Scooter / EV)</MenuItem>
+                  {vehicleType && vehicleType !== 'two_wheeler_gear' && vehicleType !== 'two_wheeler_non_gear' && (
+                    <MenuItem value={vehicleType}>{vehicleType.replace(/_/g, ' ')} (Legacy)</MenuItem>
+                  )}
+                </TextField>
+              </Stack>
             </Grid>
             <Grid item xs={12} sm={6}>
               <TextField

@@ -14,6 +14,7 @@ import type {
 } from '@ornate/types';
 
 export const CARRIER_VEHICLE_KEYS: readonly CarrierVehicleOptionKey[] = [
+  'mini_3w',
   'auto',
   'tata_ace',
   'pickup_8ft',
@@ -155,9 +156,24 @@ export const DEFAULT_CARRIER_VEHICLE_RATES: Record<
   CarrierVehicleOptionKey,
   CarrierVehicleRateConfig
 > = {
+  mini_3w: {
+    vehicleKey: 'mini_3w',
+    label: 'Mini 3W',
+    subtitle: 'Mini 3-Wheeler · Small parcels, boxes & quick city drops',
+    capacityKg: 90,
+    dimensionsLabel: '95 × 70 × 65 cm',
+    matchedPartnerVehicles: ['mini_3w'],
+    enabled: true,
+    baseFarePaise: 9900,
+    baseDistanceKm: 2,
+    perKmPaise: 1600,
+    minFarePaise: 9900,
+    gstPercent: 5,
+    riderSharePercent: 80,
+  },
   auto: {
     vehicleKey: 'auto',
-    label: 'Auto (Mini 3W)',
+    label: '3 Wheeler',
     subtitle: '3-Wheeler Cargo · Appliances, cartons & medium loads',
     capacityKg: 500,
     dimensionsLabel: '165 × 125 × 115 cm',

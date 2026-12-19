@@ -219,7 +219,7 @@ export async function getCarrierQuote(
       }
 
       const nearestKm = exactOnline[0]?.distanceKm;
-      const etaAdjustment = vehicleKey === 'auto' ? 2 : vehicleKey === 'tata_ace' ? 5 : 8;
+      const etaAdjustment = vehicleKey === 'mini_3w' ? 1 : vehicleKey === 'auto' ? 3 : vehicleKey === 'tata_ace' ? 5 : 8;
       const noExactMatch = exactOnline.length === 0;
 
       return {
