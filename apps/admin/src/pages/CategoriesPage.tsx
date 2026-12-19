@@ -255,6 +255,7 @@ export default function CategoriesPage() {
       queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
       queryClient.invalidateQueries({ queryKey: ['admin-categories-tree'] });
       queryClient.invalidateQueries({ queryKey: ['admin-products'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-products-archived'] });
       queryClient.invalidateQueries({ queryKey: ['categories'] });
       handleCloseDialog();
       showToast(wasEditing ? 'Category updated successfully!' : 'Category created successfully!', 'success');

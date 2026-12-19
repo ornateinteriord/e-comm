@@ -494,7 +494,18 @@ export default function ProductCard({ product }: ProductCardProps) {
               },
             }}
           >
-            {isOutOfStock ? 'Out of Stock' : 'Add to Cart'}
+            {isOutOfStock ? (
+              'Out of Stock'
+            ) : (
+              <>
+                <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>
+                  Add
+                </Box>
+                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                  Add to Cart
+                </Box>
+              </>
+            )}
           </Button>
         )}
       </CardContent>
