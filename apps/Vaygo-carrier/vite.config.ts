@@ -15,8 +15,26 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:4012',
+        target: 'http://localhost:4000',
         changeOrigin: true,
+      },
+    },
+  },
+  build: {
+    sourcemap: process.env.GENERATE_SOURCEMAP === 'true',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (
+              id.includes('react') ||
+              id.includes('@emotion') ||
+              id.includes('@mui')
+            ) {
+              return 'ui-vendor';
+            }
+          }
+        },
       },
     },
   },

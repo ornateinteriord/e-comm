@@ -11,6 +11,7 @@ import orderRoutes from './routes/order.routes.js';
 import cartRoutes from './routes/cart.routes.js';
 import deliveryRoutes from './routes/delivery.routes.js';
 import carrierRoutes from './routes/carrier.routes.js';
+import mobilityBookingRoutes from './routes/mobility-booking.routes.js';
 import { triggerThrottledDispatchSweep } from './controllers/delivery.controller.js';
 import { Coupon } from './models/coupon.model.js';
 import {
@@ -62,13 +63,17 @@ const staticAllowed = [
   'https://vendor.eshopy.biz',
   'https://www.eshopy.biz',
   'https://eshopy.biz',
+  'https://www.vaygo.biz',
+  'https://vaygo.biz',
+  'https://www.odootaxi.com',
+  'https://odootaxi.com',
 ];
 const envAllowed = (process.env.ALLOWED_ORIGINS ?? '')
   .split(',')
   .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
-const ESHOPY_SUBDOMAIN_REGEX = /^https?:\/\/(?:[a-zA-Z0-9-]+\.)*eshopy\.biz(?::\d+)?$/i;
+const ESHOPY_SUBDOMAIN_REGEX = /^https?:\/\/(?:[a-zA-Z0-9-]+\.)*(?:eshopy\.biz|vaygo\.biz|odootaxi\.com)(?::\d+)?$/i;
 const VERCEL_SUBDOMAIN_REGEX = /^https?:\/\/(?:[a-zA-Z0-9-]+\.)*vercel\.app(?::\d+)?$/i;
 const LOCALHOST_REGEX = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
 
@@ -81,7 +86,15 @@ const isOriginAllowed = (origin?: string): boolean => {
   if (LOCALHOST_REGEX.test(cleanOrigin)) return true;
   try {
     const { hostname } = new URL(cleanOrigin);
-    if (hostname.endsWith('.eshopy.biz') || hostname === 'eshopy.biz') return true;
+    if (
+      hostname.endsWith('.eshopy.biz') ||
+      hostname === 'eshopy.biz' ||
+      hostname.endsWith('.vaygo.biz') ||
+      hostname === 'vaygo.biz' ||
+      hostname.endsWith('.odootaxi.com') ||
+      hostname === 'odootaxi.com'
+    )
+      return true;
     if (hostname.endsWith('.vercel.app')) return true;
     if (hostname === 'localhost' || hostname === '127.0.0.1') return true;
   } catch {}
@@ -199,6 +212,7 @@ app.use('/api/v1', deliveryRoutes);
 app.use(deliveryRoutes);
 app.use('/api/v1', carrierRoutes);
 app.use(carrierRoutes);
+app.use(mobilityBookingRoutes);
 app.use('/api/v1', orderRoutes);
 app.use('/api/v1/cart', cartRoutes);
 app.use('/cart', cartRoutes);

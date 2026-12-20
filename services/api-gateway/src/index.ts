@@ -72,6 +72,10 @@ const staticAllowedOrigins = [
   'https://vendor.eshopy.biz',
   'https://www.eshopy.biz',
   'https://eshopy.biz',
+  'https://www.vaygo.biz',
+  'https://vaygo.biz',
+  'https://www.odootaxi.com',
+  'https://odootaxi.com',
 ];
 
 const envAllowedOrigins = (process.env.ALLOWED_ORIGINS ?? '')
@@ -79,7 +83,7 @@ const envAllowedOrigins = (process.env.ALLOWED_ORIGINS ?? '')
   .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
-const ESHOPY_SUBDOMAIN_REGEX = /^https?:\/\/(?:[a-zA-Z0-9-]+\.)*eshopy\.biz(?::\d+)?$/i;
+const ESHOPY_SUBDOMAIN_REGEX = /^https?:\/\/(?:[a-zA-Z0-9-]+\.)*(?:eshopy\.biz|vaygo\.biz|odootaxi\.com)(?::\d+)?$/i;
 const VERCEL_SUBDOMAIN_REGEX = /^https?:\/\/(?:[a-zA-Z0-9-]+\.)*vercel\.app(?::\d+)?$/i;
 const LOCALHOST_REGEX = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
 
@@ -95,7 +99,15 @@ export const isOriginAllowed = (origin?: string): boolean => {
   try {
     const { hostname } = new URL(cleanOrigin);
     if (hostname.endsWith('.vercel.app')) return true;
-    if (hostname.endsWith('.eshopy.biz') || hostname === 'eshopy.biz') return true;
+    if (
+      hostname.endsWith('.eshopy.biz') ||
+      hostname === 'eshopy.biz' ||
+      hostname.endsWith('.vaygo.biz') ||
+      hostname === 'vaygo.biz' ||
+      hostname.endsWith('.odootaxi.com') ||
+      hostname === 'odootaxi.com'
+    )
+      return true;
     if (hostname === 'localhost' || hostname === '127.0.0.1') return true;
   } catch {
     // Malformed origin
@@ -369,6 +381,28 @@ const serviceRoutes: Array<{ path: string; target: string }> = [
   // 5. Notification Service
   { path: '/api/v1/notifications', target: notificationTarget },
   { path: '/api/v1/admin/notifications', target: notificationTarget },
+
+  // 6. ODOO TAXI routes (migrated into core 5 services)
+  { path: '/api/odotaxi/auth', target: authTarget },
+  { path: '/api/odotaxi/contact', target: authTarget },
+  { path: '/api/odotaxi/support', target: authTarget },
+  { path: '/api/odotaxi/locations', target: productTarget },
+  { path: '/api/odotaxi/vehicles', target: productTarget },
+  { path: '/api/odotaxi/fares', target: orderTarget },
+  { path: '/api/odotaxi/bookings', target: orderTarget },
+  { path: '/api/odotaxi/payments', target: paymentTarget },
+
+  // 7. Vaygo Carrier routes (migrated into core 5 services)
+  { path: '/api/vaygo/auth', target: authTarget },
+  { path: '/api/vaygo/contact', target: authTarget },
+  { path: '/api/vaygo/support', target: authTarget },
+  { path: '/api/vaygo/enterprise', target: authTarget },
+  { path: '/api/vaygo/locations', target: productTarget },
+  { path: '/api/vaygo/vehicles', target: productTarget },
+  { path: '/api/vaygo/fares', target: orderTarget },
+  { path: '/api/vaygo/bookings', target: orderTarget },
+  { path: '/api/vaygo/packers-quote', target: orderTarget },
+  { path: '/api/vaygo/payments', target: paymentTarget },
 ];
 
 // Sort routes so more specific paths match first if needed

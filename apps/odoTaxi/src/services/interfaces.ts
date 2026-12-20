@@ -27,6 +27,7 @@ export interface IBookingService {
 export interface IAuthService {
   requestOtp(input: LoginInput | RegisterInput): Promise<{ sent: boolean; demoHint: string }>;
   verifyOtp(input: VerifyOtpInput, pendingProfile?: Partial<UserProfile>): Promise<UserProfile>;
+  registerPartner(input: RegisterInput): Promise<UserProfile>;
 }
 
 export interface ISupportService {

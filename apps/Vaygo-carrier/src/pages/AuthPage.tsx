@@ -189,35 +189,51 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({
 
     setLoading(true);
     try {
+      // Skip OTP for VayGo partner registration — save directly to delivery_partners (same as Become a Partner)
+      if (tab === 'register' && role === 'partner') {
+        const res = await vaygoAuthService.registerPartner({
+          phone: digits,
+          name: name.trim(),
+          email: email.trim() || undefined,
+          password,
+          vehicleType,
+          vehicleModel: vehicleModel.trim(),
+          plateNumber: plateNumber.trim().toUpperCase(),
+          drivingLicenseNumber: drivingLicenseNumber.trim().toUpperCase(),
+          commercialPermitNumber: commercialPermitNumber.trim()
+            ? commercialPermitNumber.trim().toUpperCase()
+            : undefined,
+          city: city.trim(),
+          state: stateName.trim(),
+          pincode: pincode.trim(),
+          servicePincodes: servicePincodes.trim(),
+          lat: coords?.lat,
+          lng: coords?.lng,
+          vaygoPreferences: buildVaygoPreferences(),
+        });
+        setUser(res.data);
+        navigate('/profile');
+        return;
+      }
+
       const res = await vaygoAuthService.requestOtp({
         phone: digits,
         role,
         mode: tab,
         name: name.trim(),
         email: email.trim() || undefined,
-        password: role === 'partner' && tab === 'register' ? password : undefined,
-        vehicleType: role === 'partner' ? vehicleType : undefined,
-        vehicleModel: role === 'partner' ? vehicleModel.trim() : undefined,
-        plateNumber: role === 'partner' ? plateNumber.trim().toUpperCase() : undefined,
-        drivingLicenseNumber:
-          role === 'partner' ? drivingLicenseNumber.trim().toUpperCase() : undefined,
-        commercialPermitNumber:
-          role === 'partner' && commercialPermitNumber.trim()
-            ? commercialPermitNumber.trim().toUpperCase()
-            : undefined,
-        city: role === 'partner' ? city.trim() : undefined,
-        state: role === 'partner' ? stateName.trim() : undefined,
-        pincode: role === 'partner' ? pincode.trim() : undefined,
-        servicePincodes: role === 'partner' ? servicePincodes.trim() : undefined,
-        lat: coords?.lat,
-        lng: coords?.lng,
-        vaygoPreferences: role === 'partner' ? buildVaygoPreferences() : undefined,
       });
       setDemoHint(res.data.demoHint);
       setStep('otp');
       setCountdown(30);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not request simulated OTP.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : tab === 'register' && role === 'partner'
+            ? 'Partner registration failed. Please review your details.'
+            : 'Could not request simulated OTP.',
+      );
     } finally {
       setLoading(false);
     }
@@ -237,7 +253,10 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({
         mode: tab,
         name: name.trim(),
         email: email.trim() || undefined,
+        password: role === 'partner' && tab === 'register' ? password : undefined,
         vehicleType: role === 'partner' ? vehicleType : undefined,
+        lat: coords?.lat,
+        lng: coords?.lng,
         vehicleModel: role === 'partner' ? vehicleModel.trim() : undefined,
         plateNumber: role === 'partner' ? plateNumber.trim().toUpperCase() : undefined,
         drivingLicenseNumber:
@@ -637,8 +656,12 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({
 
                   <Button type="submit" variant="contained" color="secondary" size="large" disabled={loading}>
                     {loading
-                      ? 'Sending Simulated OTP...'
-                      : `Continue as ${role === 'partner' ? 'VayGo Partner' : 'Customer'}`}
+                      ? isPartnerRegister
+                        ? 'Registering Partner...'
+                        : 'Sending Simulated OTP...'
+                      : isPartnerRegister
+                        ? 'Register as VayGo Partner'
+                        : `Continue as ${role === 'partner' ? 'VayGo Partner' : 'Customer'}`}
                   </Button>
                 </Stack>
               </Box>

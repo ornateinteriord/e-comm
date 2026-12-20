@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
-export type PaymentGatewayType = 'razorpay' | 'cashfree' | 'paytm' | 'wallet';
+export type PaymentGatewayType = 'razorpay' | 'cashfree' | 'paytm' | 'wallet' | 'simulated';
 
 export interface IPaymentTransaction extends Document {
   transactionId: string;
@@ -49,7 +49,7 @@ const paymentTransactionSchema = new Schema<IPaymentTransaction>(
     method: { type: String, default: 'cashfree' },
     gateway: {
       type: String,
-      enum: ['razorpay', 'cashfree', 'paytm', 'wallet'],
+      enum: ['razorpay', 'cashfree', 'paytm', 'wallet', 'simulated'],
       default: 'razorpay',
       index: true,
     },
