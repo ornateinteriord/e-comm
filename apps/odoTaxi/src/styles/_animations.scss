@@ -1,0 +1,39 @@
+@keyframes odo-pulse {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(255, 133, 9, 0.7);
+  }
+  70% {
+    transform: scale(1);
+    box-shadow: 0 0 0 12px rgba(255, 133, 9, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(255, 133, 9, 0);
+  }
+}
+
+@keyframes odo-dash {
+  to {
+    stroke-dashoffset: -48;
+  }
+}
+
+@keyframes odo-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.odo-animate-fade-up {
+  animation: odo-fade-up 0.28s ease-out both;
+}
+
+.odo-pulse-dot {
+  animation: odo-pulse 2s infinite;
+}

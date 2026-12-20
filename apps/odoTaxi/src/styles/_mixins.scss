@@ -1,0 +1,26 @@
+@use './variables' as *;
+
+@mixin respond-sm {
+  @media (min-width: 600px) {
+    @content;
+  }
+}
+
+@mixin respond-md {
+  @media (min-width: 900px) {
+    @content;
+  }
+}
+
+@mixin respond-lg {
+  @media (min-width: 1200px) {
+    @content;
+  }
+}
+
+@mixin odo-card {
+  background: $odo-white;
+  border: 1px solid $odo-border;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-sm;
+}

@@ -1,0 +1,25 @@
+@keyframes vaygo-dash {
+  to {
+    stroke-dashoffset: -48;
+  }
+}
+
+@keyframes vaygo-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.vaygo-animate-fade-up {
+  animation: vaygo-fade-up 0.28s ease-out both;
+}
+
+.vaygo-route-line {
+  stroke-dasharray: 8 6;
+  animation: vaygo-dash 1.4s linear infinite;
+}
