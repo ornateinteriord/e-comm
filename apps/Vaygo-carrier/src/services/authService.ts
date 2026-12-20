@@ -1,5 +1,5 @@
 import { RequestOtpInput, UserProfile, VerifyOtpInput } from '@/types/auth';
-import { apiRequest } from './apiClient';
+import { ApiError, apiRequest } from './apiClient';
 import { IVaygoAuthService, ServiceResult } from './interfaces';
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -18,7 +18,10 @@ export class VaygoAuthService implements IVaygoAuthService {
       );
       return { data: res, offlineFallback: false };
     } catch (err) {
-      if (err instanceof Error && !err.message.toLowerCase().includes('failed to fetch')) {
+      const isMissingBackend =
+        (err instanceof ApiError && (err.status === 404 || err.status === 405)) ||
+        (err instanceof Error && err.message.toLowerCase().includes('failed to fetch'));
+      if (!isMissingBackend) {
         throw err;
       }
       await delay(300);

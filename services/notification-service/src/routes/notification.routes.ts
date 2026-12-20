@@ -6,6 +6,7 @@ import {
   notifyOrderDelivered,
   notifyOrderCancelled,
   notifyDeliveryOtp,
+  notifyMobilityEvent,
   downloadInvoicePdf,
   sendEmail,
   sendOrderConfirmation,
@@ -25,6 +26,7 @@ router.post('/order-dispatched', notifyOrderDispatched);
 router.post('/order-delivered', notifyOrderDelivered);
 router.post('/order-cancelled', notifyOrderCancelled);
 router.post('/delivery-otp', notifyDeliveryOtp);
+router.post('/mobility-event', notifyMobilityEvent);
 
 // Tax Invoice PDF Generation & Download
 router.get('/invoice/:orderNumber/pdf', downloadInvoicePdf);

@@ -750,3 +750,43 @@ export async function notifyDeliveryOtp(req: Request, res: Response, next: NextF
     next(err);
   }
 }
+
+/**
+ * Mobility (ODOO TAXI / Vaygo Carrier) Lifecycle Notification Log
+ * POST /api/v1/notifications/mobility-event
+ */
+export async function notifyMobilityEvent(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { brand, eventType, email, phone, name, referenceId, metadata } = req.body ?? {};
+    if (!brand || !eventType) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'MISSING_FIELDS', message: 'brand and eventType are required.' },
+      });
+      return;
+    }
+
+    const recipient = String(email || phone || referenceId || brand).trim();
+    const channel: 'email' | 'whatsapp' = email ? 'email' : 'whatsapp';
+    const label = brand === 'odotaxi' ? 'ODOO TAXI' : 'Vaygo Carrier';
+    const subject = `${label}: ${String(eventType).replace(/_/g, ' ')}${referenceId ? ` (${referenceId})` : ''}`;
+
+    const record = await NotificationLog.create({
+      recipient,
+      subject,
+      type: `${brand}_${eventType}`,
+      channel,
+      status: 'simulated',
+      deliveryStatus: 'sent',
+      body: `${label} event "${eventType}" recorded${name ? ` for ${name}` : ''}.`,
+      metadata: { brand, eventType, referenceId, ...(metadata || {}) },
+    });
+
+    res.status(201).json({
+      success: true,
+      data: record,
+    });
+  } catch (err) {
+    next(err);
+  }
+}

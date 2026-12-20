@@ -12,6 +12,7 @@ import { connectDB, mongoose } from '@ornate/db';
 import { createLogger } from '@ornate/logger';
 import paymentRoutes from './routes/payment.routes.js';
 import invoiceRoutes from './routes/invoice.routes.js';
+import mobilityPaymentRoutes from './routes/mobility-payment.routes.js';
 import {
   createPaymentIntent,
   verifyPayment,
@@ -205,6 +206,7 @@ app.use('/api/v1', paymentRoutes);
 app.use('/api/v1', invoiceRoutes);
 app.use('/api/v1/invoices', invoiceRoutes);
 app.use('/invoices', invoiceRoutes);
+app.use(mobilityPaymentRoutes);
 
 // Webhook endpoints — must be registered BEFORE attachUser to preserve rawBody and avoid auth overhead
 app.post('/api/v1/webhooks/cashfree', cashfreeWebhook);

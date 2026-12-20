@@ -369,6 +369,28 @@ const serviceRoutes: Array<{ path: string; target: string }> = [
   // 5. Notification Service
   { path: '/api/v1/notifications', target: notificationTarget },
   { path: '/api/v1/admin/notifications', target: notificationTarget },
+
+  // 6. ODOO TAXI routes (migrated into core 5 services)
+  { path: '/api/odotaxi/auth', target: authTarget },
+  { path: '/api/odotaxi/contact', target: authTarget },
+  { path: '/api/odotaxi/support', target: authTarget },
+  { path: '/api/odotaxi/locations', target: productTarget },
+  { path: '/api/odotaxi/vehicles', target: productTarget },
+  { path: '/api/odotaxi/fares', target: orderTarget },
+  { path: '/api/odotaxi/bookings', target: orderTarget },
+  { path: '/api/odotaxi/payments', target: paymentTarget },
+
+  // 7. Vaygo Carrier routes (migrated into core 5 services)
+  { path: '/api/vaygo/auth', target: authTarget },
+  { path: '/api/vaygo/contact', target: authTarget },
+  { path: '/api/vaygo/support', target: authTarget },
+  { path: '/api/vaygo/enterprise', target: authTarget },
+  { path: '/api/vaygo/locations', target: productTarget },
+  { path: '/api/vaygo/vehicles', target: productTarget },
+  { path: '/api/vaygo/fares', target: orderTarget },
+  { path: '/api/vaygo/bookings', target: orderTarget },
+  { path: '/api/vaygo/packers-quote', target: orderTarget },
+  { path: '/api/vaygo/payments', target: paymentTarget },
 ];
 
 // Sort routes so more specific paths match first if needed

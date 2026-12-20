@@ -9,6 +9,7 @@ import { createLogger } from '@ornate/logger';
 import productRoutes from './routes/product.routes.js';
 import inventoryRoutes from './routes/inventory.routes.js';
 import searchRoutes from './routes/search.routes.js';
+import mobilityCatalogRoutes from './routes/mobility-catalog.routes.js';
 import {
   checkStock,
   reserveStock,
@@ -161,6 +162,9 @@ app.use(async (req: Request, _res: Response, next: NextFunction) => {
 
 // Core product & category routes
 app.use(productRoutes);
+
+// ODOO TAXI & Vaygo Carrier locations and vehicle catalog
+app.use(mobilityCatalogRoutes);
 
 // Search routes
 app.use('/api/v1/search', searchRoutes);

@@ -362,7 +362,7 @@ export const BookPage: React.FC = () => {
             {
               icon: <Check size={20} />,
               title: 'Connected Backend API',
-              desc: 'Backed by odotaxi-service with automatic local mock fallback if offline.',
+              desc: 'Backed by api-gateway and core services with automatic local mock fallback if offline.',
             },
           ].map((item) => (
             <Box

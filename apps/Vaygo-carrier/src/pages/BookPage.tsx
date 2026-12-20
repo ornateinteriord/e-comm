@@ -205,7 +205,7 @@ export const BookPage: React.FC = () => {
 
         {offlineFallback && (
           <Alert severity="info" sx={{ mb: 2 }}>
-            Offline/Demo Fallback Active: backend API (`localhost:4012`) is unreachable, so local mock estimates are shown.
+            Offline/Demo Fallback Active: backend API gateway (`localhost:4000`) is unreachable, so local mock estimates are shown.
           </Alert>
         )}
 

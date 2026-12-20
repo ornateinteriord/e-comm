@@ -11,6 +11,7 @@ import orderRoutes from './routes/order.routes.js';
 import cartRoutes from './routes/cart.routes.js';
 import deliveryRoutes from './routes/delivery.routes.js';
 import carrierRoutes from './routes/carrier.routes.js';
+import mobilityBookingRoutes from './routes/mobility-booking.routes.js';
 import { triggerThrottledDispatchSweep } from './controllers/delivery.controller.js';
 import { Coupon } from './models/coupon.model.js';
 import {
@@ -199,6 +200,7 @@ app.use('/api/v1', deliveryRoutes);
 app.use(deliveryRoutes);
 app.use('/api/v1', carrierRoutes);
 app.use(carrierRoutes);
+app.use(mobilityBookingRoutes);
 app.use('/api/v1', orderRoutes);
 app.use('/api/v1/cart', cartRoutes);
 app.use('/cart', cartRoutes);
