@@ -42,6 +42,7 @@ export interface IVaygoBookingService {
 export interface IVaygoAuthService {
   requestOtp(input: RequestOtpInput): Promise<ServiceResult<{ sent: boolean; demoHint: string; role: string }>>;
   verifyOtp(input: VerifyOtpInput): Promise<ServiceResult<UserProfile>>;
+  registerPartner(input: Omit<RequestOtpInput, 'mode' | 'role'>): Promise<ServiceResult<UserProfile>>;
 }
 
 export interface IVaygoSupportService {

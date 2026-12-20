@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port 5181",
     "build": "tsc --noEmit && vite build",
+    "deploy": "npx --yes wrangler deploy",
     "preview": "vite preview --port 5181",
     "typecheck": "tsc --noEmit"
   },

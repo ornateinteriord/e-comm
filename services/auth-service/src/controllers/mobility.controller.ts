@@ -1,6 +1,17 @@
 import { Request, Response } from 'express';
+import bcrypt from 'bcryptjs';
 import { createLogger } from '@ornate/logger';
 import { ContactMessage } from '../models/contact.model.js';
+import {
+  DeliveryPartner,
+  generateNextPartnerId,
+  type IDeliveryPartner,
+} from '../models/delivery-partner.model.js';
+import {
+  TaxiPartner,
+  generateNextTaxiPartnerId,
+  type ITaxiPartner,
+} from '../models/taxi-partner.model.js';
 import {
   MobilityBrand,
   MobilitySupportTicket,
@@ -9,6 +20,106 @@ import {
 } from '../models/mobility.model.js';
 
 const log = createLogger('mobility-auth-controller');
+const BCRYPT_ROUNDS = Number(process.env.BCRYPT_ROUNDS ?? 12);
+
+function mapDeliveryPartnerToVaygoProfile(partner: IDeliveryPartner) {
+  return {
+    id: partner.partnerId,
+    partnerId: partner.partnerId,
+    role: 'partner' as const,
+    name: partner.name,
+    phone: partner.mobileNumber,
+    email: partner.email,
+    memberSince: (partner.createdAt ? new Date(partner.createdAt) : new Date()).toISOString().slice(0, 10),
+    preferredPayment: 'upi' as const,
+    savedAddresses: [
+      {
+        id: 'va-1',
+        label: 'Warehouse' as const,
+        locationId: 'vloc-peenya',
+        address: 'Peenya 2nd Stage, Tumkur Road, Bengaluru',
+      },
+      {
+        id: 'va-2',
+        label: 'Office' as const,
+        locationId: 'vloc-koramangala',
+        address: '80 Feet Road, Koramangala, Bengaluru',
+      },
+    ],
+    partnerDetails: {
+      vehicleType: partner.vehicleType,
+      vehicleModel: partner.vehicleModel || partner.vehicleType,
+      plateNumber: partner.vehicleNumber,
+      drivingLicenseNumber: partner.kycDocuments?.drivingLicenseNumber || '',
+      commercialPermitNumber: partner.commercialPermitNumber || undefined,
+      city: partner.city,
+      state: partner.state,
+      pincode: partner.pincode,
+      servicePincodes: Array.isArray(partner.servicePincodes)
+        ? partner.servicePincodes.join(', ')
+        : '',
+      vaygoPreferences: partner.vaygoPreferences ?? {
+        serviceScope: 'within_city',
+        packersMoversEnabled: false,
+      },
+      licenseStatus:
+        partner.kycStatus === 'verified' ? 'Verified (Demo)' : 'Pending KYC Review (Demo)',
+    },
+  };
+}
+
+function mapTaxiPartnerToOdoProfile(partner: ITaxiPartner) {
+  return {
+    id: partner.partnerId,
+    partnerId: partner.partnerId,
+    role: 'partner' as const,
+    name: partner.name,
+    phone: partner.mobileNumber,
+    email: partner.email,
+    memberSince: (partner.createdAt ? new Date(partner.createdAt) : new Date()).toISOString().slice(0, 10),
+    preferredPayment: 'upi' as const,
+    savedPlaces: [
+      {
+        id: 'sp-home',
+        label: 'Home' as const,
+        locationId: 'loc-indiranagar',
+        address: '100 Feet Road, Indiranagar, Bengaluru',
+      },
+      {
+        id: 'sp-work',
+        label: 'Work' as const,
+        locationId: 'loc-mgroad',
+        address: 'Mahatma Gandhi Road, Shivajinagar, Bengaluru',
+      },
+    ],
+    partnerDetails: {
+      vehicleType: partner.vehicleType,
+      vehicleModel: partner.vehicleModel || partner.vehicleType,
+      plateNumber: partner.vehicleNumber,
+      drivingLicenseNumber: partner.kycDocuments?.drivingLicenseNumber || '',
+      commercialPermitNumber: partner.commercialPermitNumber || undefined,
+      city: partner.city,
+      state: partner.state,
+      pincode: partner.pincode,
+      serviceAreas: Array.isArray(partner.serviceAreas) ? partner.serviceAreas.join(', ') : '',
+      licenseStatus:
+        partner.kycStatus === 'verified' ? 'Verified (Demo)' : 'Pending KYC Review (Demo)',
+    },
+  };
+}
+
+function parseList(raw: unknown, fallbackPincode: string, splitRegex: RegExp): string[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(splitRegex)
+      : [];
+  const cleaned = list.map((s) => String(s).trim()).filter(Boolean);
+  if (fallbackPincode && !cleaned.includes(fallbackPincode)) {
+    cleaned.unshift(fallbackPincode);
+  }
+  return Array.from(new Set(cleaned));
+}
 
 const NOTIFICATION_SERVICE_URL = (
   process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:4010'
@@ -150,74 +261,179 @@ export function createMobilityVerifyOtpHandler(brand: MobilityBrand) {
       }
 
       const normalizedRole: 'user' | 'partner' = body.role === 'partner' ? 'partner' : 'user';
+      const digits = phone.replace(/\D/g, '').slice(-10);
+
+      // Partner accounts are unified in ornate_auth.delivery_partners (vaygo) & ornate_auth.taxi_partners (odotaxi)
+      if (normalizedRole === 'partner') {
+        const mode = String(body.mode ?? 'login');
+        if (digits.length !== 10) {
+          res.status(400).json({ error: 'Enter a valid 10-digit mobile number.' });
+          return;
+        }
+
+        if (brand === 'vaygo') {
+          const existing = await DeliveryPartner.findOne({ mobileNumber: digits });
+          if (mode === 'register') {
+            if (existing) {
+              res.status(409).json({
+                error: 'A delivery partner with this mobile number already exists.',
+              });
+              return;
+            }
+            const cleanEmail = (
+              String(body.email ?? '').trim() || `${digits}@delivery.eshopy.biz`
+            ).toLowerCase();
+            const emailExists = await DeliveryPartner.findOne({ email: cleanEmail }).select('_id');
+            if (emailExists) {
+              res.status(409).json({
+                error: 'A delivery partner with this email already exists.',
+              });
+              return;
+            }
+            const password = String(body.password ?? '');
+            if (password.length < 6) {
+              res.status(400).json({ error: 'Password must be at least 6 characters.' });
+              return;
+            }
+            const [partnerId, passwordHash] = await Promise.all([
+              generateNextPartnerId(),
+              bcrypt.hash(password, BCRYPT_ROUNDS),
+            ]);
+            const pincode = String(body.pincode ?? '').trim();
+            const latNum = Number(body.lat);
+            const lngNum = Number(body.lng);
+            const partner = await DeliveryPartner.create({
+              partnerId,
+              partnerProgram: 'vaygo',
+              name: String(body.name ?? '').trim(),
+              email: cleanEmail,
+              mobileNumber: digits,
+              passwordHash,
+              role: 'delivery_partner',
+              vehicleType: String(body.vehicleType ?? 'tata_ace').trim(),
+              vehicleModel: String(body.vehicleModel ?? '').trim() || undefined,
+              vehicleNumber: String(body.plateNumber ?? body.vehicleNumber ?? '').trim().toUpperCase(),
+              commercialPermitNumber: String(body.commercialPermitNumber ?? '').trim().toUpperCase() || undefined,
+              vaygoPreferences: body.vaygoPreferences ?? {
+                serviceScope: 'within_city',
+                packersMoversEnabled: false,
+              },
+              city: String(body.city ?? '').trim(),
+              state: String(body.state ?? '').trim(),
+              pincode,
+              servicePincodes: parseList(body.servicePincodes, pincode, /[,\s]+/),
+              status: 'pending_approval',
+              isActive: false,
+              kycStatus: 'unverified',
+              currentLocation:
+                Number.isFinite(latNum) && Number.isFinite(lngNum) && body.lat !== undefined && body.lng !== undefined
+                  ? { lat: latNum, lng: lngNum, updatedAt: new Date().toISOString() }
+                  : undefined,
+              kycDocuments: {
+                drivingLicenseNumber: String(body.drivingLicenseNumber ?? '').trim().toUpperCase(),
+              },
+            });
+            res.status(201).json({ user: mapDeliveryPartnerToVaygoProfile(partner) });
+            return;
+          }
+
+          if (!existing || existing.partnerProgram !== 'vaygo') {
+            res.status(404).json({
+              error: 'No VayGo partner account found for this mobile number. Please register first.',
+            });
+            return;
+          }
+          res.json({ user: mapDeliveryPartnerToVaygoProfile(existing) });
+          return;
+        }
+
+        // ODOO Taxi partner
+        const existingTaxi = await TaxiPartner.findOne({ mobileNumber: digits });
+        if (mode === 'register') {
+          if (existingTaxi) {
+            res.status(409).json({
+              error: 'An ODOO Taxi account with this mobile number already exists.',
+            });
+            return;
+          }
+          const cleanEmail = (
+            String(body.email ?? '').trim() || `${digits}@taxi.eshopy.biz`
+          ).toLowerCase();
+          const emailExists = await TaxiPartner.findOne({ email: cleanEmail }).select('_id');
+          if (emailExists) {
+            res.status(409).json({
+              error: 'An ODOO Taxi account with this email already exists.',
+            });
+            return;
+          }
+          const password = String(body.password ?? '');
+          if (password.length < 6) {
+            res.status(400).json({ error: 'Password must be at least 6 characters.' });
+            return;
+          }
+          const [partnerId, passwordHash] = await Promise.all([
+            generateNextTaxiPartnerId(),
+            bcrypt.hash(password, BCRYPT_ROUNDS),
+          ]);
+          const pincode = String(body.pincode ?? '').trim();
+          const latNum = Number(body.lat);
+          const lngNum = Number(body.lng);
+          const partner = await TaxiPartner.create({
+            partnerId,
+            name: String(body.name ?? '').trim(),
+            email: cleanEmail,
+            mobileNumber: digits,
+            passwordHash,
+            role: 'taxi_partner',
+            vehicleType: String(body.vehicleType ?? 'sedan').trim(),
+            vehicleModel: String(body.vehicleModel ?? '').trim() || undefined,
+            vehicleNumber: String(body.plateNumber ?? body.vehicleNumber ?? '').trim().toUpperCase(),
+            commercialPermitNumber: String(body.commercialPermitNumber ?? '').trim().toUpperCase() || undefined,
+            city: String(body.city ?? '').trim(),
+            state: String(body.state ?? '').trim(),
+            pincode,
+            serviceAreas: parseList(body.serviceAreas, pincode, /[,\n]+/),
+            status: 'pending_approval',
+            isActive: false,
+            kycStatus: 'unverified',
+            currentLocation:
+              Number.isFinite(latNum) && Number.isFinite(lngNum) && body.lat !== undefined && body.lng !== undefined
+                ? { lat: latNum, lng: lngNum, updatedAt: new Date().toISOString() }
+                : undefined,
+            kycDocuments: {
+              drivingLicenseNumber: String(body.drivingLicenseNumber ?? '').trim().toUpperCase(),
+            },
+          });
+          res.status(201).json({ user: mapTaxiPartnerToOdoProfile(partner) });
+          return;
+        }
+
+        if (!existingTaxi) {
+          res.status(404).json({
+            error: 'No ODOO Taxi partner account found for this mobile number. Please register first.',
+          });
+          return;
+        }
+        res.json({ user: mapTaxiPartnerToOdoProfile(existingTaxi) });
+        return;
+      }
+
       const accountKey = `${normalizedRole}:${phone}`;
 
       let userDoc = await MobilityUser.findOne({ brand, accountKey });
 
       if (!userDoc) {
         const isOdo = brand === 'odotaxi';
-        const defaultName = isOdo
-          ? normalizedRole === 'partner'
-            ? 'Raghavendra K. (Partner)'
-            : 'Aarav Sharma'
-          : normalizedRole === 'partner'
-            ? 'Mahesh Yadav (Partner)'
-            : 'Rohan Verma';
+        const defaultName = isOdo ? 'Aarav Sharma' : 'Rohan Verma';
         const defaultEmail = isOdo
-          ? normalizedRole === 'partner'
-            ? 'partner.demo@odotaxi.demo'
-            : 'aarav.sharma@odotaxi.demo'
-          : normalizedRole === 'partner'
-            ? 'partner.demo@vaygo.carrier'
-            : 'rohan.verma@vaygo.carrier';
-
-        const partnerDetails =
-          normalizedRole === 'partner'
-            ? isOdo
-              ? {
-                  vehicleType: String(body.vehicleType ?? '').trim() || 'sedan',
-                  vehicleModel: String(body.vehicleModel ?? '').trim() || 'White Suzuki Swift Dzire',
-                  plateNumber:
-                    String(body.plateNumber ?? '').trim().toUpperCase() || 'KA-03-MZ-4821',
-                  drivingLicenseNumber:
-                    String(body.drivingLicenseNumber ?? '').trim().toUpperCase() ||
-                    'KA03-2020-0099112',
-                  commercialPermitNumber:
-                    String(body.commercialPermitNumber ?? '').trim().toUpperCase() || undefined,
-                  city: String(body.city ?? '').trim() || 'Bengaluru',
-                  state: String(body.state ?? '').trim() || 'Karnataka',
-                  pincode: String(body.pincode ?? '').trim() || '560001',
-                  serviceAreas:
-                    String(body.serviceAreas ?? '').trim() || 'Airport, MG Road, Indiranagar',
-                  licenseStatus: 'Pending KYC Review (Demo)',
-                }
-              : {
-                  vehicleType: String(body.vehicleType ?? '').trim() || 'tata_ace',
-                  vehicleModel: String(body.vehicleModel ?? '').trim() || 'Tata Ace Gold Diesel',
-                  plateNumber:
-                    String(body.plateNumber ?? '').trim().toUpperCase() || 'KA-02-C-8841',
-                  drivingLicenseNumber:
-                    String(body.drivingLicenseNumber ?? '').trim().toUpperCase() ||
-                    'KA01-2020-0011223',
-                  commercialPermitNumber:
-                    String(body.commercialPermitNumber ?? '').trim().toUpperCase() || undefined,
-                  city: String(body.city ?? '').trim() || 'Bengaluru',
-                  state: String(body.state ?? '').trim() || 'Karnataka',
-                  pincode: String(body.pincode ?? '').trim() || '560001',
-                  servicePincodes: String(body.servicePincodes ?? '').trim() || '560001, 560034',
-                  vaygoPreferences: body.vaygoPreferences ?? {
-                    serviceScope: 'within_city',
-                    packersMoversEnabled: false,
-                  },
-                  licenseStatus: 'Pending KYC Review (Demo)',
-                }
-            : undefined;
+          ? 'aarav.sharma@odotaxi.demo'
+          : 'rohan.verma@vaygo.carrier';
 
         userDoc = await MobilityUser.create({
           brand,
           accountKey,
-          externalId: `${isOdo ? 'usr' : 'vgo'}-${normalizedRole}-${Date.now()}`,
-          role: normalizedRole,
+          externalId: `${isOdo ? 'usr' : 'vgo'}-user-${Date.now()}`,
+          role: 'user',
           name: String(body.name ?? '').trim() || defaultName,
           phone,
           email: String(body.email ?? '').trim() || defaultEmail,
@@ -256,7 +472,6 @@ export function createMobilityVerifyOtpHandler(brand: MobilityBrand) {
                   },
                 ],
               }),
-          partnerDetails,
         });
       }
 

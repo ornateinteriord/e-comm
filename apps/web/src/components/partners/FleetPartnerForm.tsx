@@ -44,6 +44,14 @@ const DELIVERY_PORTAL_URL = (
   import.meta.env.VITE_DELIVERY_PORTAL_URL || 'https://delivery.eshopy.biz'
 ).replace(/\/+$/, '');
 
+const VAYGO_PORTAL_URL = (
+  import.meta.env.VITE_VAYGO_PORTAL_URL || 'https://www.vaygo.biz'
+).replace(/\/+$/, '');
+
+const ODOTAXI_PORTAL_URL = (
+  import.meta.env.VITE_ODOTAXI_PORTAL_URL || 'https://odootaxi.com'
+).replace(/\/+$/, '');
+
 const DEFAULT_R2_APK_URL = 'https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev/E-Shopy-Rider.apk';
 
 const partnerApi = axios.create({
@@ -82,6 +90,8 @@ interface FleetMeta {
   postTitle: string;
   postNote: string;
   showRiderAppLinks: boolean;
+  loginPortalUrl?: string;
+  loginPortalLabel?: string;
 }
 
 const FLEET_CONFIG: Record<FleetPartnerKind, FleetMeta> = {
@@ -147,8 +157,10 @@ const FLEET_CONFIG: Record<FleetPartnerKind, FleetMeta> = {
     areaPlaceholder: '560001, 560034, 560100',
     postTitle: 'E-Shopy VayGo Partner Application Submitted',
     postNote:
-      'Upload your KYC documents below. Admin will activate and verify your VayGo partner account (separate VayGo partner app/domain launching next).',
+      'Upload your KYC documents below. Admin will activate and verify your VayGo partner account.',
     showRiderAppLinks: false,
+    loginPortalUrl: VAYGO_PORTAL_URL,
+    loginPortalLabel: 'Login to VayGo (www.vaygo.biz)',
   },
   taxi: {
     title: 'ODOO Taxi Partner Registration',
@@ -174,6 +186,8 @@ const FLEET_CONFIG: Record<FleetPartnerKind, FleetMeta> = {
     postTitle: 'ODOO Taxi Partner Application Submitted',
     postNote: 'Upload your driving license, RC, and ID proof below for Admin verification & activation.',
     showRiderAppLinks: false,
+    loginPortalUrl: ODOTAXI_PORTAL_URL,
+    loginPortalLabel: 'Login to ODOO Taxi (odootaxi.com)',
   },
 };
 
@@ -564,7 +578,7 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
           <Divider />
 
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} justifyContent="space-between">
-            {cfg.showRiderAppLinks && (
+            {cfg.showRiderAppLinks ? (
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
                 <Button
                   variant="contained"
@@ -586,7 +600,24 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
                   Rider Portal (delivery.eshopy.biz)
                 </Button>
               </Stack>
-            )}
+            ) : cfg.loginPortalUrl ? (
+              <Button
+                variant="contained"
+                component="a"
+                href={cfg.loginPortalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                endIcon={<OpenIcon fontSize="small" />}
+                sx={{
+                  bgcolor: cfg.accentColor,
+                  fontWeight: 700,
+                  textTransform: 'none',
+                  '&:hover': { bgcolor: cfg.accentColor, opacity: 0.92 },
+                }}
+              >
+                {cfg.loginPortalLabel || 'Login'}
+              </Button>
+            ) : null}
             <Button variant="text" onClick={handleReset} sx={{ fontWeight: 700, textTransform: 'none' }}>
               Register Another Partner
             </Button>
@@ -641,7 +672,7 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
               {cfg.subtitle}
             </Typography>
           </Box>
-          {cfg.showRiderAppLinks && (
+          {cfg.showRiderAppLinks ? (
             <Typography variant="caption" color="text.secondary">
               Already active?{' '}
               <Box
@@ -654,7 +685,20 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
                 Sign in at delivery.eshopy.biz
               </Box>
             </Typography>
-          )}
+          ) : cfg.loginPortalUrl ? (
+            <Typography variant="caption" color="text.secondary">
+              Already active?{' '}
+              <Box
+                component="a"
+                href={cfg.loginPortalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                sx={{ color: cfg.accentColor, fontWeight: 700, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+              >
+                {cfg.loginPortalLabel || 'Sign in'}
+              </Box>
+            </Typography>
+          ) : null}
         </Box>
         )}
 

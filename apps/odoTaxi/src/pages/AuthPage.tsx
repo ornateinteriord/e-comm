@@ -152,30 +152,42 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({
 
     setLoading(true);
     try {
+      // Skip OTP for ODOO Taxi partner registration — save directly to taxi_partners (same as Become a Partner)
+      if (tab === 'register' && role === 'partner') {
+        const profile = await authService.registerPartner({
+          name: name.trim(),
+          phone: digits,
+          email: email.trim() || undefined,
+          password,
+          role,
+          mode: tab,
+          vehicleType,
+          vehicleModel: vehicleModel.trim(),
+          plateNumber: plateNumber.trim().toUpperCase(),
+          drivingLicenseNumber: drivingLicenseNumber.trim().toUpperCase(),
+          commercialPermitNumber: commercialPermitNumber.trim()
+            ? commercialPermitNumber.trim().toUpperCase()
+            : undefined,
+          city: city.trim(),
+          state: stateName.trim(),
+          pincode: pincode.trim(),
+          serviceAreas: serviceAreas.trim(),
+          lat: coords?.lat,
+          lng: coords?.lng,
+        });
+        setUser(profile);
+        navigate('/profile');
+        return;
+      }
+
       const res = await authService.requestOtp(
         tab === 'register'
           ? {
               name: name.trim(),
               phone: digits,
               email: email.trim() || undefined,
-              password: role === 'partner' ? password : undefined,
               role,
               mode: tab,
-              vehicleType: role === 'partner' ? vehicleType : undefined,
-              vehicleModel: role === 'partner' ? vehicleModel.trim() : undefined,
-              plateNumber: role === 'partner' ? plateNumber.trim().toUpperCase() : undefined,
-              drivingLicenseNumber:
-                role === 'partner' ? drivingLicenseNumber.trim().toUpperCase() : undefined,
-              commercialPermitNumber:
-                role === 'partner' && commercialPermitNumber.trim()
-                  ? commercialPermitNumber.trim().toUpperCase()
-                  : undefined,
-              city: role === 'partner' ? city.trim() : undefined,
-              state: role === 'partner' ? stateName.trim() : undefined,
-              pincode: role === 'partner' ? pincode.trim() : undefined,
-              serviceAreas: role === 'partner' ? serviceAreas.trim() : undefined,
-              lat: coords?.lat,
-              lng: coords?.lng,
             }
           : { phone: digits, role, mode: tab },
       );
@@ -183,7 +195,13 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({
       setStep('otp');
       setCountdown(30);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not initiate simulated OTP.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : tab === 'register' && role === 'partner'
+            ? 'Partner registration failed. Please review your details.'
+            : 'Could not initiate simulated OTP.',
+      );
     } finally {
       setLoading(false);
     }
@@ -477,8 +495,12 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({
                     disabled={loading}
                   >
                     {loading
-                      ? 'Sending Simulated OTP...'
-                      : `Continue as ${role === 'partner' ? 'ODOO Taxi Partner' : 'Customer'}`}
+                      ? isPartnerRegister
+                        ? 'Registering Partner...'
+                        : 'Sending Simulated OTP...'
+                      : isPartnerRegister
+                        ? 'Register as ODOO Taxi Partner'
+                        : `Continue as ${role === 'partner' ? 'ODOO Taxi Partner' : 'Customer'}`}
                   </Button>
                 </Stack>
               </Box>

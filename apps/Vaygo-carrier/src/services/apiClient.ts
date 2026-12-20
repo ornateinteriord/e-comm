@@ -21,7 +21,11 @@ export async function apiRequest<T>(path: string, options?: RequestInit): Promis
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(body.error || `Request failed (${res.status})`, res.status);
+    const errorMsg =
+      typeof body?.error === 'string'
+        ? body.error
+        : body?.error?.message || body?.message || `Request failed (${res.status})`;
+    throw new ApiError(errorMsg, res.status);
   }
 
   return res.json() as Promise<T>;
