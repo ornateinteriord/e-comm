@@ -10,6 +10,7 @@ import {
   Divider,
   FormControlLabel,
   MenuItem,
+  Paper,
   Stack,
   Switch,
   Tab,
@@ -32,20 +33,26 @@ import {
   VayGoTruckSubType,
 } from '@/types/auth';
 
-const VAYGO_VEHICLE_OPTIONS: Array<{ value: VayGoPartnerVehicleType; label: string }> = [
-  { value: 'auto', label: 'Auto (3-Wheeler / Mini 3W)' },
-  { value: 'tata_ace', label: 'Tata Ace (750 kg)' },
-  { value: 'truck', label: 'Truck (Pickup 8ft – 22ft)' },
-];
+interface VayGoVehicleCardOption {
+  value: string;
+  label: string;
+  subtitle: string;
+  image: string;
+  apiVehicleType: VayGoPartnerVehicleType;
+  truckSubType?: VayGoTruckSubType;
+}
 
-const TRUCK_SIZE_OPTIONS: Array<{ value: VayGoTruckSubType; label: string }> = [
-  { value: 'pickup_8ft', label: 'Pickup 8ft (1200 kg)' },
-  { value: 'pickup_9ft', label: 'Pickup 9ft (1700 kg)' },
-  { value: 'tata_407', label: 'Tata 407 (2500 kg)' },
-  { value: 'truck_14ft', label: '14ft Truck (3500 kg)' },
-  { value: 'truck_17ft', label: '17ft Truck (4500 kg)' },
-  { value: 'truck_19ft', label: '19ft Truck (6000 kg)' },
-  { value: 'truck_22ft', label: '22ft Truck (7000 kg)' },
+const VAYGO_VEHICLE_OPTIONS: VayGoVehicleCardOption[] = [
+  { value: 'mini_3w', label: 'Mini 3W', subtitle: '90 kg', image: '/vehicles/vaygo-mini-3w.jpg', apiVehicleType: 'mini_3w' },
+  { value: 'auto', label: '3 Wheeler', subtitle: '500 kg', image: '/vehicles/vaygo-auto.jpg', apiVehicleType: 'auto' },
+  { value: 'tata_ace', label: 'Tata Ace', subtitle: '750 kg · Helper option', image: '/vehicles/vaygo-tata-ace.jpg', apiVehicleType: 'tata_ace' },
+  { value: 'pickup_8ft', label: 'Pickup 8ft', subtitle: '1200 kg', image: '/vehicles/vaygo-pickup-8ft.jpg', apiVehicleType: 'truck', truckSubType: 'pickup_8ft' },
+  { value: 'pickup_9ft', label: 'Pickup 9ft', subtitle: '1700 kg', image: '/vehicles/vaygo-pickup-9ft.jpg', apiVehicleType: 'truck', truckSubType: 'pickup_9ft' },
+  { value: 'tata_407', label: 'Tata 407', subtitle: '2500 kg', image: '/vehicles/vaygo-tata-407.jpg', apiVehicleType: 'truck', truckSubType: 'tata_407' },
+  { value: 'truck_14ft', label: '14ft Truck', subtitle: '3500 kg', image: '/vehicles/vaygo-truck-14ft.jpg', apiVehicleType: 'truck', truckSubType: 'truck_14ft' },
+  { value: 'truck_17ft', label: '17ft Truck', subtitle: '4500 kg', image: '/vehicles/vaygo-truck-17ft.jpg', apiVehicleType: 'truck', truckSubType: 'truck_17ft' },
+  { value: 'truck_19ft', label: '19ft Truck', subtitle: '6000 kg', image: '/vehicles/vaygo-truck-19ft.jpg', apiVehicleType: 'truck', truckSubType: 'truck_19ft' },
+  { value: 'truck_22ft', label: '22ft Truck', subtitle: '7000 kg', image: '/vehicles/vaygo-truck-22ft.jpg', apiVehicleType: 'truck', truckSubType: 'truck_22ft' },
 ];
 
 export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({
@@ -65,8 +72,11 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({
   const [password, setPassword] = useState('');
 
   // VayGo Partner registration fields (matching /partners?type=vaygo)
-  const [vehicleType, setVehicleType] = useState<VayGoPartnerVehicleType>('tata_ace');
-  const [truckSubType, setTruckSubType] = useState<VayGoTruckSubType>('pickup_8ft');
+  const [selectedVehicleKey, setSelectedVehicleKey] = useState<string>('tata_ace');
+  const selectedVehicleOpt =
+    VAYGO_VEHICLE_OPTIONS.find((opt) => opt.value === selectedVehicleKey) ?? VAYGO_VEHICLE_OPTIONS[2];
+  const vehicleType: VayGoPartnerVehicleType = selectedVehicleOpt.apiVehicleType;
+  const truckSubType: VayGoTruckSubType | undefined = selectedVehicleOpt.truckSubType;
   const [serviceScope, setServiceScope] = useState<ServiceAreaScope>('within_city');
   const [withHelper, setWithHelper] = useState(false);
   const [maxHelpers, setMaxHelpers] = useState(1);
@@ -127,7 +137,7 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({
   };
 
   const buildVaygoPreferences = () => ({
-    ...(vehicleType === 'truck' ? { truckSubType } : {}),
+    ...(vehicleType === 'truck' && truckSubType ? { truckSubType } : {}),
     serviceScope,
     ...(vehicleType === 'tata_ace'
       ? {
@@ -466,49 +476,109 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({
                         <Chip size="small" label="Vehicle & Service Scope (VayGo)" />
                       </Divider>
 
-                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                        <TextField
-                          select
-                          fullWidth
-                          label="Vehicle Type"
-                          value={vehicleType}
-                          onChange={(e) => setVehicleType(e.target.value as VayGoPartnerVehicleType)}
+                      <Box>
+                        <Typography
+                          variant="caption"
+                          fontWeight={800}
+                          sx={{ color: 'text.secondary', display: 'block', mb: 1 }}
                         >
-                          {VAYGO_VEHICLE_OPTIONS.map((v) => (
-                            <MenuItem key={v.value} value={v.value}>
-                              {v.label}
-                            </MenuItem>
-                          ))}
-                        </TextField>
-
-                        {vehicleType === 'truck' && (
-                          <TextField
-                            select
-                            fullWidth
-                            label="Truck Size"
-                            value={truckSubType}
-                            onChange={(e) => setTruckSubType(e.target.value as VayGoTruckSubType)}
-                          >
-                            {TRUCK_SIZE_OPTIONS.map((t) => (
-                              <MenuItem key={t.value} value={t.value}>
-                                {t.label}
-                              </MenuItem>
-                            ))}
-                          </TextField>
-                        )}
-
-                        <TextField
-                          select
-                          fullWidth
-                          label="Service Scope"
-                          value={serviceScope}
-                          onChange={(e) => setServiceScope(e.target.value as ServiceAreaScope)}
+                          Select Vehicle Type *
+                        </Typography>
+                        <Box
+                          sx={{
+                            display: 'grid',
+                            gridTemplateColumns: {
+                              xs: 'repeat(2, minmax(0, 1fr))',
+                              sm: 'repeat(3, minmax(0, 1fr))',
+                            },
+                            gap: 1.25,
+                          }}
                         >
-                          <MenuItem value="within_city">Within City</MenuItem>
-                          <MenuItem value="outstation">Outstation</MenuItem>
-                          <MenuItem value="both">Both (City &amp; Outstation)</MenuItem>
-                        </TextField>
-                      </Stack>
+                          {VAYGO_VEHICLE_OPTIONS.map((opt) => {
+                            const selected = selectedVehicleKey === opt.value;
+                            return (
+                              <Paper
+                                key={opt.value}
+                                elevation={0}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => setSelectedVehicleKey(opt.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    setSelectedVehicleKey(opt.value);
+                                  }
+                                }}
+                                sx={{
+                                  p: 1.25,
+                                  cursor: 'pointer',
+                                  textAlign: 'center',
+                                  borderRadius: '10px',
+                                  border: selected ? '2px solid #DC2626' : '1px solid #E5E7EB',
+                                  bgcolor: selected ? 'rgba(220, 38, 38, 0.06)' : '#FFFFFF',
+                                  boxShadow: selected ? '0 4px 14px rgba(220, 38, 38, 0.16)' : 'none',
+                                  transition: 'all 0.15s ease',
+                                  '&:hover': {
+                                    borderColor: '#DC2626',
+                                  },
+                                }}
+                              >
+                                <Box
+                                  sx={{
+                                    bgcolor: '#FFFFFF',
+                                    borderRadius: '8px',
+                                    p: 0.5,
+                                    mb: 0.75,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <Box
+                                    component="img"
+                                    src={opt.image}
+                                    alt={opt.label}
+                                    sx={{
+                                      width: '100%',
+                                      maxWidth: 96,
+                                      height: 68,
+                                      objectFit: 'contain',
+                                      display: 'block',
+                                    }}
+                                  />
+                                </Box>
+                                <Typography
+                                  variant="body2"
+                                  fontWeight={800}
+                                  sx={{ fontSize: '0.82rem', lineHeight: 1.2 }}
+                                >
+                                  {opt.label}
+                                </Typography>
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                  display="block"
+                                  sx={{ fontSize: '0.69rem', mt: 0.2 }}
+                                >
+                                  {opt.subtitle}
+                                </Typography>
+                              </Paper>
+                            );
+                          })}
+                        </Box>
+                      </Box>
+
+                      <TextField
+                        select
+                        fullWidth
+                        label="Service Scope"
+                        value={serviceScope}
+                        onChange={(e) => setServiceScope(e.target.value as ServiceAreaScope)}
+                      >
+                        <MenuItem value="within_city">Within City</MenuItem>
+                        <MenuItem value="outstation">Outstation</MenuItem>
+                        <MenuItem value="both">Both (City &amp; Outstation)</MenuItem>
+                      </TextField>
 
                       {vehicleType === 'tata_ace' && (
                         <Box sx={{ p: 2, borderRadius: 2.5, bgcolor: '#FEF2F2', border: '1px solid #FECACA' }}>
