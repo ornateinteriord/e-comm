@@ -1,6 +1,6 @@
 export type UserRole = 'user' | 'partner';
 
-export type VayGoPartnerVehicleType = 'auto' | 'tata_ace' | 'truck';
+export type VayGoPartnerVehicleType = 'mini_3w' | 'auto' | 'tata_ace' | 'truck';
 export type VayGoTruckSubType =
   | 'pickup_8ft'
   | 'pickup_9ft'
