@@ -1,225 +1,110 @@
-import React, { useState } from 'react';
-import {
-  AppBar,
-  Avatar,
-  Box,
-  Button,
-  Container,
-  Drawer,
-  IconButton,
-  List,
-  ListItemButton,
-  ListItemIcon,
-  ListItemText,
-  Stack,
-  Toolbar,
-  Typography,
-} from '@mui/material';
-import { Car, HelpCircle, History, Home, Info, LogIn, LogOut, Mail, Menu, UserPlus, X } from 'lucide-react';
+import React from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router';
+import { AppBar, Avatar, Box, Button, Chip, Container, Stack, Toolbar } from '@mui/material';
+import { Logout as LogoutIcon } from '@mui/icons-material';
 import { useAuthStore } from '@/store/useAuthStore';
 
-const NAV_ITEMS = [
-  { label: 'Home', path: '/', icon: <Home size={17} /> },
-  { label: 'Book Ride', path: '/book', icon: <Car size={17} /> },
-  { label: 'About Us', path: '/about', icon: <Info size={17} /> },
-  { label: 'Contact', path: '/contact', icon: <Mail size={17} /> },
-  { label: 'My Rides', path: '/rides', icon: <History size={17} /> },
-  { label: 'Support', path: '/support', icon: <HelpCircle size={17} /> },
-];
-
 export const Navbar: React.FC = () => {
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const { role, user, partner, clearAuth } = useAuthStore();
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout } = useAuthStore();
+
+  const isAuthPage = location.pathname === '/login' || location.pathname === '/register';
+  const displayName = role === 'partner' ? partner?.name : user?.name;
 
   const handleLogout = () => {
-    logout();
-    setDrawerOpen(false);
+    clearAuth();
     navigate('/login');
   };
 
   return (
-    <>
-      <AppBar
-        position="sticky"
-        elevation={0}
-        sx={{
-          bgcolor: '#FFFFFF',
-          color: '#0B0D0E',
-          borderBottom: '1px solid #E5E7EB',
-        }}
-      >
-        <Container maxWidth="xl">
-          <Toolbar disableGutters sx={{ justifyContent: 'space-between', minHeight: 64 }}>
-            <Box
-              component={RouterLink}
-              to="/"
-              sx={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Box
-                component="img"
-                src="/odootaxi-logo.png"
-                alt="ODOO TAXI"
-                sx={{
-                  height: { xs: 34, sm: 40, md: 46 },
-                  width: 'auto',
-                  maxWidth: { xs: 160, sm: 200, md: 230 },
-                  objectFit: 'contain',
-                  display: 'block',
-                }}
-              />
-            </Box>
-
-            <Stack direction="row" spacing={0.5} sx={{ display: { xs: 'none', lg: 'flex' } }} alignItems="center">
-              {NAV_ITEMS.map((item) => {
-                const active = location.pathname === item.path;
-                return (
-                  <Button
-                    key={item.path}
-                    component={RouterLink}
-                    to={item.path}
-                    startIcon={item.icon}
-                    sx={{
-                      px: 1.5,
-                      color: active ? '#0B0D0E' : '#4B5563',
-                      bgcolor: active ? '#FFF4E6' : 'transparent',
-                      fontWeight: active ? 700 : 500,
-                      '&:hover': { bgcolor: active ? '#FFE8CC' : '#F3F4F6' },
-                    }}
-                  >
-                    {item.label}
-                  </Button>
-                );
-              })}
-
-              {user ? (
-                <Stack direction="row" alignItems="center" spacing={1} ml={1}>
-                  <Button
-                    component={RouterLink}
-                    to="/profile"
-                    sx={{
-                      bgcolor: '#F3F4F6',
-                      color: '#0B0D0E',
-                      px: 1.5,
-                      borderRadius: 99,
-                    }}
-                    startIcon={
-                      <Avatar sx={{ width: 24, height: 24, bgcolor: '#0B0D0E', color: '#FF8509', fontSize: 12 }}>
-                        {user.name.charAt(0).toUpperCase()}
-                      </Avatar>
-                    }
-                  >
-                    {user.name.split(' ')[0]}
-                  </Button>
-                  <IconButton aria-label="Sign out" onClick={handleLogout} size="small">
-                    <LogOut size={18} />
-                  </IconButton>
-                </Stack>
-              ) : (
-                <Stack direction="row" spacing={1} ml={1}>
-                  <Button
-                    component={RouterLink}
-                    to="/login"
-                    variant="outlined"
-                    size="small"
-                    startIcon={<LogIn size={15} />}
-                  >
-                    Login
-                  </Button>
-                  <Button
-                    component={RouterLink}
-                    to="/register"
-                    variant="contained"
-                    color="secondary"
-                    size="small"
-                    startIcon={<UserPlus size={15} />}
-                  >
-                    Register
-                  </Button>
-                </Stack>
-              )}
-            </Stack>
-
-            <IconButton
-              aria-label="Open navigation menu"
-              onClick={() => setDrawerOpen(true)}
-              sx={{ display: { xs: 'inline-flex', lg: 'none' }, color: '#0B0D0E' }}
-            >
-              <Menu size={22} />
-            </IconButton>
-          </Toolbar>
-        </Container>
-      </AppBar>
-
-      <Drawer anchor="right" open={drawerOpen} onClose={() => setDrawerOpen(false)}>
-        <Box sx={{ width: 280, p: 2 }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
+    <AppBar
+      position="sticky"
+      elevation={0}
+      sx={{
+        bgcolor: '#FFFFFF',
+        borderBottom: '1px solid #E5E7EB',
+        color: '#0B0D0E',
+      }}
+    >
+      <Container maxWidth="lg">
+        <Toolbar disableGutters sx={{ minHeight: { xs: 56, md: 64 }, justifyContent: 'space-between' }}>
+          <Box
+            component={RouterLink}
+            to={role === 'partner' ? '/partner' : '/'}
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              flexShrink: 0,
+              textDecoration: 'none',
+            }}
+          >
             <Box
               component="img"
               src="/odootaxi-logo.png"
               alt="ODOO TAXI"
-              sx={{ height: 34, width: 'auto', maxWidth: 170, objectFit: 'contain', display: 'block' }}
+              sx={{
+                height: { xs: 34, sm: 40, md: 46 },
+                width: 'auto',
+                maxWidth: { xs: 160, sm: 200, md: 230 },
+                objectFit: 'contain',
+                display: 'block',
+              }}
             />
-            <IconButton onClick={() => setDrawerOpen(false)} aria-label="Close menu">
-              <X size={20} />
-            </IconButton>
-          </Stack>
-          <List>
-            {NAV_ITEMS.map((item) => (
-              <ListItemButton
-                key={item.path}
-                component={RouterLink}
-                to={item.path}
-                selected={location.pathname === item.path}
-                onClick={() => setDrawerOpen(false)}
-                sx={{ borderRadius: 2, mb: 0.5 }}
-              >
-                <ListItemIcon sx={{ minWidth: 36 }}>{item.icon}</ListItemIcon>
-                <ListItemText primary={item.label} />
-              </ListItemButton>
-            ))}
-            {user ? (
-              <ListItemButton onClick={handleLogout} sx={{ borderRadius: 2, mt: 1, color: '#DC2626' }}>
-                <ListItemIcon sx={{ minWidth: 36, color: '#DC2626' }}>
-                  <LogOut size={18} />
-                </ListItemIcon>
-                <ListItemText primary="Sign Out" />
-              </ListItemButton>
+          </Box>
+
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ display: { xs: 'none', md: 'flex' } }}>
+            {role === 'partner' ? (
+              <>
+                <Button component={RouterLink} to="/partner" color="inherit" sx={{ fontWeight: 700 }}>Driver Deck</Button>
+                <Button component={RouterLink} to="/profile" color="inherit" sx={{ fontWeight: 700 }}>Profile</Button>
+              </>
             ) : (
               <>
-                <ListItemButton
-                  component={RouterLink}
-                  to="/login"
-                  onClick={() => setDrawerOpen(false)}
-                  sx={{ borderRadius: 2, mt: 1 }}
-                >
-                  <ListItemIcon sx={{ minWidth: 36 }}>
-                    <LogIn size={18} />
-                  </ListItemIcon>
-                  <ListItemText primary="Login" />
-                </ListItemButton>
-                <ListItemButton
-                  component={RouterLink}
-                  to="/register"
-                  onClick={() => setDrawerOpen(false)}
-                  sx={{ borderRadius: 2 }}
-                >
-                  <ListItemIcon sx={{ minWidth: 36 }}>
-                    <UserPlus size={18} />
-                  </ListItemIcon>
-                  <ListItemText primary="Register" />
-                </ListItemButton>
+                <Button component={RouterLink} to="/book" color="inherit" sx={{ fontWeight: 700 }}>Book Ride</Button>
+                {role === 'customer' && (
+                  <Button component={RouterLink} to="/rides" color="inherit" sx={{ fontWeight: 700 }}>My Rides</Button>
+                )}
               </>
             )}
-          </List>
-        </Box>
-      </Drawer>
-    </>
+          </Stack>
+
+          <Stack direction="row" spacing={1} alignItems="center">
+            {role ? (
+              <>
+                <Chip
+                  avatar={<Avatar sx={{ bgcolor: '#FF8509', color: '#FFFFFF', fontSize: '0.72rem' }}>{(displayName || 'U').charAt(0).toUpperCase()}</Avatar>}
+                  label={role === 'partner' ? partner?.partnerId || 'Driver' : (displayName || 'Account').split(' ')[0]}
+                  component={RouterLink}
+                  to="/profile"
+                  clickable
+                  sx={{ fontWeight: 700, bgcolor: '#F3F4F6', border: '1px solid #E5E7EB' }}
+                />
+                <Button
+                  size="small"
+                  color="inherit"
+                  onClick={handleLogout}
+                  sx={{ minWidth: 36, display: { xs: 'none', sm: 'inline-flex' } }}
+                  startIcon={<LogoutIcon fontSize="small" />}
+                >
+                  Exit
+                </Button>
+              </>
+            ) : (
+              !isAuthPage && (
+                <Stack direction="row" spacing={1}>
+                  <Button component={RouterLink} to="/login" variant="text" color="inherit" sx={{ fontWeight: 700, px: { xs: 1.25, sm: 2 } }}>
+                    Login
+                  </Button>
+                  <Button component={RouterLink} to="/register" variant="contained" color="secondary" size="small" sx={{ fontWeight: 700, borderRadius: '10px' }}>
+                    Sign Up
+                  </Button>
+                </Stack>
+              )
+            )}
+          </Stack>
+        </Toolbar>
+      </Container>
+    </AppBar>
   );
 };

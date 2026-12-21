@@ -1,66 +1,108 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { SavedAddress, UserProfile } from '@/types/auth';
+
+export type VayGoRole = 'customer' | 'partner';
+
+export interface CustomerProfile {
+  id: string;
+  customerId?: string;
+  referralSelfCode?: string;
+  authSource?: 'native' | 'eshopy';
+  linkedEshopyCustomerId?: string | null;
+  referralCode?: string | null;
+  referralName?: string | null;
+  referralType?: string | null;
+  name: string;
+  email?: string;
+  phone?: string;
+  mobileNumber?: string;
+  city?: string;
+  role: string;
+}
+
+export interface VayGoPartnerProfile {
+  id?: string;
+  _id?: string;
+  partnerId: string;
+  partnerProgram?: 'rider' | 'vaygo';
+  name: string;
+  email?: string;
+  mobileNumber: string;
+  vehicleType: string;
+  vehicleNumber: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  status: string;
+  isActive: boolean;
+  kycStatus: string;
+  isKycComplete?: boolean;
+  availabilityStatus?: 'offline' | 'online' | 'on_delivery';
+  rating?: number;
+  totalDeliveries?: number;
+  totalEarningsPaise?: number;
+  kycDocuments?: Record<string, string>;
+  vaygoPreferences?: {
+    truckSubType?: string;
+    serviceScope?: string;
+    packersMoversEnabled?: boolean;
+    packersMoversScope?: string;
+    helperConfig?: {
+      withHelper?: boolean;
+      maxHelpers?: number;
+      serviceType?: string;
+    };
+  };
+}
 
 interface AuthState {
-  user: UserProfile | null;
-  setUser: (user: UserProfile) => void;
-  updateProfile: (
-    patch: Partial<Pick<UserProfile, 'name' | 'email' | 'phone' | 'preferredPayment'>>,
-  ) => void;
-  addSavedAddress: (addr: SavedAddress) => void;
-  removeSavedAddress: (id: string) => void;
-  logout: () => void;
+  role: VayGoRole | null;
+  accessToken: string | null;
+  refreshToken: string | null;
+  user: CustomerProfile | null;
+  partner: VayGoPartnerProfile | null;
+  setCustomerSession: (payload: { accessToken: string; refreshToken?: string; user: CustomerProfile }) => void;
+  setPartnerSession: (payload: { accessToken: string; refreshToken?: string; partner: VayGoPartnerProfile }) => void;
+  updatePartner: (partner: VayGoPartnerProfile) => void;
+  clearAuth: () => void;
 }
 
 export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
-      user: {
-        id: 'vgo-usr-demo',
-        role: 'user',
-        name: 'Rohan Verma',
-        phone: '+91 98765 43210',
-        email: 'rohan.verma@vaygo.carrier',
-        memberSince: '2025-09-10',
-        preferredPayment: 'upi',
-        savedAddresses: [
-          {
-            id: 'va-1',
-            label: 'Warehouse',
-            locationId: 'vloc-peenya',
-            address: 'Peenya 2nd Stage, Tumkur Road, Bengaluru',
-          },
-          {
-            id: 'va-2',
-            label: 'Office',
-            locationId: 'vloc-koramangala',
-            address: '80 Feet Road, Koramangala, Bengaluru',
-          },
-        ],
-      },
-      setUser: (user) => set({ user }),
-      updateProfile: (patch) =>
-        set((state) => ({
-          user: state.user ? { ...state.user, ...patch } : null,
-        })),
-      addSavedAddress: (addr) =>
-        set((state) => ({
-          user: state.user
-            ? { ...state.user, savedAddresses: [...state.user.savedAddresses, addr] }
-            : null,
-        })),
-      removeSavedAddress: (id) =>
-        set((state) => ({
-          user: state.user
-            ? {
-                ...state.user,
-                savedAddresses: state.user.savedAddresses.filter((a) => a.id !== id),
-              }
-            : null,
-        })),
-      logout: () => set({ user: null }),
+      role: null,
+      accessToken: null,
+      refreshToken: null,
+      user: null,
+      partner: null,
+      setCustomerSession: ({ accessToken, refreshToken, user }) =>
+        set({
+          role: 'customer',
+          accessToken,
+          refreshToken: refreshToken || null,
+          user,
+          partner: null,
+        }),
+      setPartnerSession: ({ accessToken, refreshToken, partner }) =>
+        set({
+          role: 'partner',
+          accessToken,
+          refreshToken: refreshToken || null,
+          user: null,
+          partner,
+        }),
+      updatePartner: (partner) => set({ partner }),
+      clearAuth: () =>
+        set({
+          role: null,
+          accessToken: null,
+          refreshToken: null,
+          user: null,
+          partner: null,
+        }),
     }),
-    { name: 'vaygo-carrier-auth-demo' },
+    {
+      name: 'vaygo-auth-v2',
+    },
   ),
 );

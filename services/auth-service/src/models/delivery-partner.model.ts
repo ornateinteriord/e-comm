@@ -67,6 +67,9 @@ export interface IDeliveryPartner extends Document {
   totalDeliveries: number;
   totalEarningsPaise: number;
   cashInHandPaise: number;
+  referralCode?: string;
+  referralName?: string;
+  referralType?: string;
   activeSessionId?: string;
   activeDeviceId?: string;
   activeDeviceLabel?: string;
@@ -197,6 +200,9 @@ const deliveryPartnerSchema = new Schema<IDeliveryPartner>(
     totalDeliveries: { type: Number, default: 0, min: 0 },
     totalEarningsPaise: { type: Number, default: 0, min: 0 },
     cashInHandPaise: { type: Number, default: 0, min: 0 },
+    referralCode: { type: String, trim: true, index: true },
+    referralName: { type: String, trim: true },
+    referralType: { type: String, trim: true },
     activeSessionId: { type: String, trim: true, default: undefined },
     activeDeviceId: { type: String, trim: true, default: undefined },
     activeDeviceLabel: { type: String, trim: true, default: undefined },

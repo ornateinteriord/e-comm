@@ -29,8 +29,14 @@ export interface ITaxiPartner extends Document {
   kycVerifiedAt?: Date;
   currentLocation?: DeliveryGeoPoint;
   kycDocuments?: TaxiPartnerKycDocuments;
+  availabilityStatus: 'offline' | 'online' | 'on_ride';
+  totalEarningsPaise: number;
+  lastActiveAt?: Date;
   rating: number;
   totalTrips: number;
+  referralCode?: string;
+  referralName?: string;
+  referralType?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -94,8 +100,19 @@ const taxiPartnerSchema = new Schema<ITaxiPartner>(
     kycVerifiedAt: { type: Date },
     currentLocation: { type: geoPointSchema, default: undefined },
     kycDocuments: { type: taxiKycSchema, default: {} },
+    availabilityStatus: {
+      type: String,
+      enum: ['offline', 'online', 'on_ride'],
+      default: 'offline',
+      index: true,
+    },
+    totalEarningsPaise: { type: Number, default: 0, min: 0 },
+    lastActiveAt: { type: Date, default: null },
     rating: { type: Number, default: 5.0, min: 0, max: 5 },
     totalTrips: { type: Number, default: 0, min: 0 },
+    referralCode: { type: String, trim: true, index: true },
+    referralName: { type: String, trim: true },
+    referralType: { type: String, trim: true },
   },
   {
     timestamps: true,

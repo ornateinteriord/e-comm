@@ -16,6 +16,7 @@ import storeRoutes from './routes/store.routes.js';
 import deliveryPartnerRoutes from './routes/delivery-partner.routes.js';
 import taxiPartnerRoutes from './routes/taxi-partner.routes.js';
 import mobilityRoutes from './routes/mobility.routes.js';
+import brandAuthRoutes from './routes/brand-auth.routes.js';
 import { ensureDefaultDeliveryAppRelease } from './models/app-release.model.js';
 import privacyRoutes from './routes/privacy.routes.js';
 import { requireAuth, requireRole } from './middleware/auth.middleware.js';
@@ -242,6 +243,10 @@ app.use(deliveryPartnerRoutes);
 // ODOO Taxi partner routes (registration, KYC, admin management)
 app.use('/api/v1', taxiPartnerRoutes);
 app.use(taxiPartnerRoutes);
+
+// ODOO Taxi & Vaygo Carrier brand customer auth & referral routes (separate DBs)
+app.use('/api/v1', brandAuthRoutes);
+app.use(brandAuthRoutes);
 
 // ODOO Taxi & Vaygo Carrier auth, contact, support, enterprise routes
 app.use(mobilityRoutes);

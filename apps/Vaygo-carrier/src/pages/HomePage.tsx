@@ -1,296 +1,132 @@
 import React from 'react';
+import { Link as RouterLink, Navigate } from 'react-router';
+import { Box, Button, Card, Chip, Container, Grid, Stack, Typography } from '@mui/material';
 import {
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  Container,
-  MenuItem,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
-import {
-  ArrowRight,
-  Box as BoxIcon,
-  Building2,
-  MapPin,
-  Navigation,
-  Package,
-  ShieldCheck,
-  Sparkles,
-  Truck,
-} from 'lucide-react';
-import { Link as RouterLink, useNavigate } from 'react-router';
-import { CITIES } from '@/data/locations';
-import { CARRIER_VEHICLES } from '@/data/vehicles';
-import { useBookingStore } from '@/store/useBookingStore';
+  ArrowForward as ArrowIcon,
+  HomeWork as MoversIcon,
+  LocalShipping as TruckIcon,
+  VerifiedUser as SafeIcon,
+} from '@mui/icons-material';
+import { useAuthStore } from '@/store/useAuthStore';
+import { VAYGO_VEHICLES } from '@/data/vehicles';
+import { LegalFooter } from '@/components/layout/LegalFooter';
 
 export const HomePage: React.FC = () => {
-  const navigate = useNavigate();
-  const { selectedCity, setSelectedCity, setServiceType, setSelectedVehicleId } = useBookingStore();
-
-  const handleQuickTile = (
-    route: string,
-    service: 'intracity' | 'intercity' | 'packers',
-    vehicleId?: 'three_wheeler' | 'mini_truck',
-  ) => {
-    setServiceType(service);
-    if (vehicleId) setSelectedVehicleId(vehicleId);
-    navigate(route);
-  };
+  const { role } = useAuthStore();
+  if (role === 'partner') return <Navigate to="/partner" replace />;
 
   return (
-    <Box>
-      {/* Red & White Logistics Hero + Floating Service Selector Card */}
-      <Box
-        sx={{
-          background: 'linear-gradient(135deg, #991B1B 0%, #DC2626 55%, #EF4444 100%)',
-          color: '#FFFFFF',
-          py: { xs: 5, md: 8 },
-        }}
-      >
+    <Box sx={{ bgcolor: '#F9FAFB' }}>
+      <Box sx={{ bgcolor: '#111827', color: '#FFFFFF', py: { xs: 5, md: 8 } }}>
         <Container maxWidth="lg">
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: { xs: '1fr', md: '1.15fr 0.85fr' },
-              gap: 4,
-              alignItems: 'center',
-            }}
-          >
-            <Stack spacing={2.5}>
+          <Grid container spacing={4} alignItems="center">
+            <Grid item xs={12} md={6}>
               <Chip
+                label="PREPAID · LIVE GPS · VERIFIED FLEET"
                 size="small"
-                icon={<Sparkles size={14} />}
-                label="Vaygo-carrier · E-Shopy Logistics Partner (Demo)"
-                sx={{
-                  alignSelf: 'flex-start',
-                  bgcolor: 'rgba(255, 255, 255, 0.16)',
-                  color: '#FFFFFF',
-                  border: '1px solid rgba(255, 255, 255, 0.35)',
-                  '& .MuiChip-icon': { color: '#FFFFFF' },
-                }}
+                sx={{ bgcolor: 'rgba(220,38,38,0.2)', color: '#FCA5A5', fontWeight: 800, mb: 2, letterSpacing: '0.06em' }}
               />
-
               <Typography
-                variant="h2"
-                sx={{ fontSize: { xs: '2rem', md: '3rem' }, lineHeight: 1.12, letterSpacing: '-0.03em' }}
+                variant="h3"
+                sx={{ fontSize: { xs: '2rem', md: '2.9rem' }, lineHeight: 1.12, fontWeight: 800, mb: 2 }}
               >
-                Delivery hai? <span style={{ color: '#FEE2E2', textDecoration: 'underline', textDecorationColor: '#FFFFFF' }}>Ho jayega.</span>
-                <br />
-                Goods transport made effortless.
+                Move goods across your city or outstation — fast.
               </Typography>
-
-              <Typography variant="body1" sx={{ color: '#FEE2E2', fontSize: '1.05rem', maxWidth: 560 }}>
-                Book 3-Wheelers, Tata Ace mini trucks, 8ft Pickups, 14ft/17ft Container Trucks, or
-                Packers &amp; Movers across {selectedCity} with transparent upfront fares.
+              <Typography variant="body1" sx={{ color: '#D1D5DB', mb: 3, maxWidth: 500 }}>
+                Mini 3W, 3-Wheeler cargo, Tata Ace with optional helpers (up to 5), heavy trucks up to 22ft, and full Packers &amp; Movers.
               </Typography>
-
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} pt={0.5}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                 <Button
                   component={RouterLink}
                   to="/book"
                   variant="contained"
+                  color="secondary"
                   size="large"
-                  endIcon={<ArrowRight size={18} />}
-                  sx={{
-                    bgcolor: '#FFFFFF',
-                    color: '#111827',
-                    fontWeight: 800,
-                    '&:hover': { bgcolor: '#FEF2F2' },
-                  }}
+                  endIcon={<ArrowIcon />}
+                  sx={{ py: 1.4, px: 3, fontWeight: 800 }}
                 >
-                  Get Instant Estimate
+                  Book a Truck
                 </Button>
                 <Button
                   component={RouterLink}
-                  to="/login"
+                  to="/book?service=packers"
                   variant="outlined"
                   size="large"
-                  sx={{
-                    color: '#FFFFFF',
-                    borderColor: 'rgba(255,255,255,0.45)',
-                    '&:hover': { borderColor: '#FFFFFF', bgcolor: 'rgba(255,255,255,0.08)' },
-                  }}
+                  startIcon={<MoversIcon />}
+                  sx={{ py: 1.4, px: 3, fontWeight: 700, borderColor: 'rgba(255,255,255,0.25)', color: '#FFFFFF' }}
                 >
-                  User / Partner Login
+                  Packers &amp; Movers
                 </Button>
               </Stack>
-            </Stack>
-
-            {/* Floating White Porter-Style Quick Action Card */}
-            <Card sx={{ borderRadius: 4, boxShadow: '0 24px 50px rgba(6, 23, 41, 0.35)' }}>
-              <CardContent sx={{ p: 3 }}>
-                <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2} gap={1}>
-                  <Typography variant="subtitle1" fontWeight={800} color="#111827">
-                    Select City &amp; Service
-                  </Typography>
-                  <TextField
-                    select
-                    size="small"
-                    value={selectedCity}
-                    onChange={(e) => setSelectedCity(e.target.value)}
-                    sx={{ minWidth: 145 }}
-                  >
-                    {CITIES.map((city) => (
-                      <MenuItem key={city} value={city}>
-                        {city}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                </Stack>
-
-                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1.5, mb: 2 }}>
-                  {[
-                    {
-                      title: '3-Wheeler / Ape',
-                      sub: 'Up to 500 kg',
-                      icon: <BoxIcon size={22} />,
-                      onClick: () => handleQuickTile('/book', 'intracity', 'three_wheeler'),
-                    },
-                    {
-                      title: 'Mini Trucks',
-                      sub: '500 – 3,500+ kg',
-                      icon: <Truck size={22} />,
-                      onClick: () => handleQuickTile('/book', 'intracity', 'mini_truck'),
-                    },
-                    {
-                      title: 'Packers & Movers',
-                      sub: 'Home & Office',
-                      icon: <Package size={22} />,
-                      onClick: () => handleQuickTile('/packers-movers', 'packers'),
-                    },
-                    {
-                      title: 'Intercity Freight',
-                      sub: 'All-India Hubs',
-                      icon: <Navigation size={22} />,
-                      onClick: () => handleQuickTile('/book', 'intercity', 'mini_truck'),
-                    },
-                  ].map((tile) => (
-                    <Box
-                      key={tile.title}
-                      role="button"
-                      tabIndex={0}
-                      onClick={tile.onClick}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          tile.onClick();
-                        }
-                      }}
+            </Grid>
+            <Grid item xs={12} md={6}>
+              <Grid container spacing={1.5}>
+                {[
+                  { icon: <TruckIcon sx={{ color: '#DC2626' }} />, title: 'Trucks & Cargo', desc: '10 commercial vehicles from 90 kg to 7,000 kg', to: '/book' },
+                  { icon: <MoversIcon sx={{ color: '#DC2626' }} />, title: 'Packers & Movers', desc: 'Within city & between cities home/office shifting', to: '/book?service=packers' },
+                ].map((c) => (
+                  <Grid item xs={12} sm={6} key={c.title}>
+                    <Card
+                      component={RouterLink}
+                      to={c.to}
                       sx={{
-                        p: 1.75,
-                        borderRadius: 2.5,
-                        bgcolor: '#F9FAFB',
-                        border: '1px solid #E5E7EB',
-                        cursor: 'pointer',
-                        transition: 'all 0.16s ease',
-                        '&:hover': {
-                          bgcolor: '#FEF2F2',
-                          borderColor: '#DC2626',
-                          transform: 'translateY(-2px)',
-                        },
+                        p: 2.5,
+                        textDecoration: 'none',
+                        bgcolor: 'rgba(255,255,255,0.06)',
+                        border: '1px solid rgba(255,255,255,0.12)',
+                        color: '#FFFFFF',
+                        display: 'block',
+                        '&:hover': { bgcolor: 'rgba(255,255,255,0.1)' },
                       }}
                     >
-                      <Box sx={{ color: '#DC2626', mb: 0.75 }}>{tile.icon}</Box>
-                      <Typography variant="subtitle2" fontWeight={800} color="#111827">
-                        {tile.title}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {tile.sub}
-                      </Typography>
-                    </Box>
-                  ))}
-                </Box>
-
-                <Button
-                  fullWidth
-                  variant="contained"
-                  color="secondary"
-                  size="large"
-                  endIcon={<ArrowRight size={17} />}
-                  onClick={() => navigate('/book')}
-                >
-                  Check Fares in {selectedCity}
-                </Button>
-              </CardContent>
-            </Card>
-          </Box>
+                      {c.icon}
+                      <Typography fontWeight={800} sx={{ mt: 1.5 }}>{c.title}</Typography>
+                      <Typography variant="caption" sx={{ color: '#D1D5DB', display: 'block', mt: 0.5 }}>{c.desc}</Typography>
+                    </Card>
+                  </Grid>
+                ))}
+              </Grid>
+            </Grid>
+          </Grid>
         </Container>
       </Box>
 
-      {/* Fleet Showcase */}
-      <Container maxWidth="lg" sx={{ py: 7 }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'flex-end' }} mb={4} gap={1}>
-          <Box>
-            <Typography variant="h4" fontWeight={800} mb={0.5}>
-              Vehicles for Every Load Size
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Compare payload capacities, cargo dimensions, and upfront base rates.
-            </Typography>
-          </Box>
-          <Button component={RouterLink} to="/book" endIcon={<ArrowRight size={16} />}>
-            Book Now
+      <Container maxWidth="lg" sx={{ mt: 5 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2.5 }}>
+          <Typography variant="h5" fontWeight={800}>Our Fleet</Typography>
+          <Button component={RouterLink} to="/book" color="secondary" sx={{ fontWeight: 700 }}>
+            Get Live Fare →
           </Button>
         </Stack>
-
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 2 }}>
-          {CARRIER_VEHICLES.map((v) => (
-            <Card key={v.id} sx={{ bgcolor: '#FFFFFF', borderColor: '#FEE2E2' }}>
-              <CardContent sx={{ p: 2.25 }}>
-                <Typography variant="subtitle1" fontWeight={800} color="#111827">
-                  {v.name}
-                </Typography>
-                <Chip
-                  size="small"
-                  label={v.payloadLabel}
-                  sx={{ mt: 0.75, mb: 1, bgcolor: '#FEF2F2', color: '#DC2626', fontWeight: 700 }}
-                />
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                  Box: {v.dimensions}
-                </Typography>
-                <Typography variant="body2" fontWeight={800} color="#DC2626" mt={1.25}>
-                  Starts at ₹{v.baseFare}
-                </Typography>
-              </CardContent>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(5, 1fr)' }, gap: 1.5 }}>
+          {VAYGO_VEHICLES.map((v) => (
+            <Card
+              key={v.key}
+              component={RouterLink}
+              to={`/book?vehicle=${v.key}`}
+              sx={{ p: 1.5, textAlign: 'center', textDecoration: 'none', color: 'inherit', transition: 'transform .15s', '&:hover': { transform: 'translateY(-2px)', borderColor: '#DC2626' } }}
+            >
+              <Box component="img" src={v.image} alt={v.label} sx={{ width: '100%', height: 76, objectFit: 'contain', mb: 1 }} />
+              <Typography variant="subtitle2" fontWeight={800}>{v.label}</Typography>
+              <Typography variant="caption" color="text.secondary">{v.capacityLabel} · {v.dimensionsLabel}</Typography>
             </Card>
           ))}
         </Box>
-      </Container>
 
-      {/* Enterprise & Trust Highlights */}
-      <Box sx={{ bgcolor: '#FFFFFF', borderTop: '1px solid #E5E7EB', borderBottom: '1px solid #E5E7EB', py: 6 }}>
-        <Container maxWidth="lg">
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 3 }}>
-            {[
-              {
-                icon: <ShieldCheck size={22} />,
-                title: 'PIN-Verified Pickup',
-                body: 'Every simulated shipment generates a 4-digit Pickup PIN for safe partner handoff.',
-              },
-              {
-                icon: <MapPin size={22} />,
-                title: 'Multi-Stop Routing',
-                body: 'Add optional intermediate hubs and watch simulated route progress live on the map.',
-              },
-              {
-                icon: <Building2 size={22} />,
-                title: 'For Enterprises & Sellers',
-                body: 'Dedicated E-Shopy fulfillment, bulk dispatch, and promo code VAYGO15 (15% off sim).',
-              },
-            ].map((item) => (
-              <Box key={item.title} sx={{ p: 2.5, bgcolor: '#F9FAFB', borderRadius: 3, border: '1px solid #E5E7EB' }}>
-                <Box sx={{ color: '#DC2626', mb: 1 }}>{item.icon}</Box>
-                <Typography variant="subtitle1" fontWeight={700}>{item.title}</Typography>
-                <Typography variant="body2" color="text.secondary" mt={0.5}>{item.body}</Typography>
-              </Box>
-            ))}
-          </Box>
-        </Container>
-      </Box>
+        <Card sx={{ mt: 4, p: 2.5, display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' }, gap: 2 }}>
+          <Stack direction="row" spacing={1.5} alignItems="center">
+            <SafeIcon sx={{ color: '#DC2626', fontSize: 30 }} />
+            <Box>
+              <Typography fontWeight={800}>Own a Mini 3W, Auto, Tata Ace or Truck?</Typography>
+              <Typography variant="body2" color="text.secondary">Register as a VayGo Partner and start receiving prepaid bookings.</Typography>
+            </Box>
+          </Stack>
+          <Button component={RouterLink} to="/register?role=partner" variant="contained" sx={{ fontWeight: 800, whiteSpace: 'nowrap' }}>
+            Become a Partner
+          </Button>
+        </Card>
+      </Container>
+      <LegalFooter />
     </Box>
   );
 };

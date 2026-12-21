@@ -44,6 +44,9 @@ importers:
       lucide-react:
         specifier: ^0.447.0
         version: 0.447.0(react@19.3.1)
+      qrcode:
+        specifier: ^1.5.4
+        version: 1.5.4
       react:
         specifier: ^19.2.8
         version: 19.3.1
@@ -60,6 +63,9 @@ importers:
       '@ornate/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@types/qrcode':
+        specifier: ^1.5.6
+        version: 1.5.6
       '@types/react':
         specifier: ^19.2.18
         version: 19.3.0
@@ -293,6 +299,9 @@ importers:
       lucide-react:
         specifier: ^0.447.0
         version: 0.447.0(react@19.3.1)
+      qrcode:
+        specifier: ^1.5.4
+        version: 1.5.4
       react:
         specifier: ^19.2.8
         version: 19.3.1
@@ -309,6 +318,9 @@ importers:
       '@ornate/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@types/qrcode':
+        specifier: ^1.5.6
+        version: 1.5.6
       '@types/react':
         specifier: ^19.2.18
         version: 19.3.0
@@ -822,37 +834,6 @@ importers:
         specifier: ^2.1.1
         version: 2.1.9(@types/node@22.20.5)(sass@1.109.0)
 
-  services/odotaxi-service:
-    dependencies:
-      cors:
-        specifier: ^2.8.5
-        version: 2.8.6
-      dotenv:
-        specifier: ^16.4.5
-        version: 16.6.1
-      express:
-        specifier: ^4.21.0
-        version: 4.22.3
-    devDependencies:
-      '@ornate/tsconfig':
-        specifier: workspace:*
-        version: link:../../packages/tsconfig
-      '@types/cors':
-        specifier: ^2.8.17
-        version: 2.8.19
-      '@types/express':
-        specifier: ^5.0.0
-        version: 5.0.6
-      '@types/node':
-        specifier: ^22.7.4
-        version: 22.20.5
-      tsx:
-        specifier: ^4.19.1
-        version: 4.23.15
-      typescript:
-        specifier: ^5.6.2
-        version: 5.9.3
-
   services/order-service:
     dependencies:
       '@ornate/db':
@@ -1077,37 +1058,6 @@ importers:
       vitest:
         specifier: ^2.1.1
         version: 2.1.9(@types/node@22.20.5)(sass@1.109.0)
-
-  services/vaygo-carrier-service:
-    dependencies:
-      cors:
-        specifier: ^2.8.5
-        version: 2.8.6
-      dotenv:
-        specifier: ^16.4.5
-        version: 16.6.1
-      express:
-        specifier: ^4.21.0
-        version: 4.22.3
-    devDependencies:
-      '@ornate/tsconfig':
-        specifier: workspace:*
-        version: link:../../packages/tsconfig
-      '@types/cors':
-        specifier: ^2.8.17
-        version: 2.8.19
-      '@types/express':
-        specifier: ^5.0.0
-        version: 5.0.6
-      '@types/node':
-        specifier: ^22.7.4
-        version: 22.20.5
-      tsx:
-        specifier: ^4.19.1
-        version: 4.23.15
-      typescript:
-        specifier: ^5.6.2
-        version: 5.9.3
 
 packages:
 

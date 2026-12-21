@@ -1,198 +1,95 @@
-import React, { useState } from 'react';
-import {
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  Container,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Divider,
-  Stack,
-  Tab,
-  Tabs,
-  Typography,
-} from '@mui/material';
-import { Calendar, Receipt, RotateCcw } from 'lucide-react';
-import { useNavigate } from 'react-router';
-import { StateFeedback } from '@/components/common/StateFeedback';
-import { StatusChip } from '@/components/common/StatusChip';
-import { useBookingStore } from '@/store/useBookingStore';
-import { BookingRecord } from '@/types/booking';
-
-type FilterTab = 'all' | 'upcoming' | 'completed' | 'cancelled';
+import React, { useEffect, useState } from 'react';
+import { Link as RouterLink, Navigate } from 'react-router';
+import { Alert, Box, Button, Card, Chip, CircularProgress, Container, Stack, Typography } from '@mui/material';
+import { LocalTaxi as TaxiIcon, Refresh as RefreshIcon } from '@mui/icons-material';
+import { api, getApiErrorMessage } from '@/services/api';
+import { useAuthStore } from '@/store/useAuthStore';
 
 export const RidesPage: React.FC = () => {
-  const navigate = useNavigate();
-  const { rideHistory, rebookFromHistory, cancelBooking } = useBookingStore();
-  const [filter, setFilter] = useState<FilterTab>('all');
-  const [selectedReceipt, setSelectedReceipt] = useState<BookingRecord | null>(null);
+  const { role } = useAuthStore();
+  const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const filtered = rideHistory.filter((r) => {
-    if (filter === 'all') return true;
-    if (filter === 'upcoming') {
-      return r.status !== 'completed' && r.status !== 'cancelled';
+  const load = async () => {
+    setLoading(true);
+    try {
+      const resp = await api.get('/taxi/rides');
+      setItems(resp.data?.data?.items || []);
+      setError('');
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+    } finally {
+      setLoading(false);
     }
-    return r.status === filter;
-  });
-
-  const handleRebook = (record: BookingRecord) => {
-    rebookFromHistory(record);
-    navigate('/book');
   };
 
+  useEffect(() => {
+    if (role === 'customer') void load();
+  }, [role]);
+
+  if (role !== 'customer') return <Navigate to="/login" replace />;
+
   return (
-    <Box className="odo-page-shell">
+    <Box sx={{ bgcolor: '#F7F8FA', minHeight: 'calc(100vh - 64px)', py: 3, pb: { xs: 10, md: 6 } }}>
       <Container maxWidth="md">
-        <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2.5} flexWrap="wrap" gap={1}>
-          <Typography variant="h4" fontWeight={800}>
-            My Rides
-          </Typography>
-          <Button variant="contained" color="secondary" onClick={() => navigate('/book')}>
-            Book New Ride
-          </Button>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2.5 }}>
+          <Typography variant="h5" fontWeight={800}>My Rides</Typography>
+          <Stack direction="row" spacing={1}>
+            <Button size="small" variant="outlined" onClick={() => void load()} startIcon={<RefreshIcon />}>Refresh</Button>
+            <Button size="small" variant="contained" color="secondary" component={RouterLink} to="/book">Book Ride</Button>
+          </Stack>
         </Stack>
 
-        <Tabs
-          value={filter}
-          onChange={(_, v) => setFilter(v as FilterTab)}
-          sx={{ mb: 3, borderBottom: '1px solid #E5E7EB' }}
-        >
-          <Tab value="all" label={`All (${rideHistory.length})`} />
-          <Tab value="upcoming" label="Active / Upcoming" />
-          <Tab value="completed" label="Completed" />
-          <Tab value="cancelled" label="Cancelled" />
-        </Tabs>
+        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-        {filtered.length === 0 ? (
-          <StateFeedback
-            type="empty"
-            title="No rides in this category"
-            description="Your simulated bookings and scheduled rides will appear here."
-            actionLabel="Book a Ride"
-            onAction={() => navigate('/book')}
-          />
+        {loading ? (
+          <Box sx={{ py: 8, textAlign: 'center' }}><CircularProgress color="secondary" /></Box>
+        ) : items.length === 0 ? (
+          <Card sx={{ p: 4, textAlign: 'center' }}>
+            <TaxiIcon sx={{ fontSize: 40, color: '#9CA3AF', mb: 1 }} />
+            <Typography fontWeight={800}>No rides yet</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              Book a Bike Taxi, Auto, Mini, Sedan, SUV or Luxury cab.
+            </Typography>
+            <Button component={RouterLink} to="/book" variant="contained" color="secondary">Book Now</Button>
+          </Card>
         ) : (
-          <Stack spacing={2}>
-            {filtered.map((ride) => (
-              <Card key={ride.id}>
-                <CardContent sx={{ p: 2.5 }}>
-                  <Stack
-                    direction={{ xs: 'column', sm: 'row' }}
-                    justifyContent="space-between"
-                    alignItems={{ xs: 'flex-start', sm: 'center' }}
-                    spacing={1.5}
-                    mb={1.5}
-                  >
-                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                      <Typography variant="subtitle1" fontWeight={800}>
-                        #{ride.id}
+          <Stack spacing={1.5}>
+            {items.map((r) => {
+              const rid = r.id || r._id || r.rideCode;
+              return (
+                <Card
+                  key={rid}
+                  component={RouterLink}
+                  to={`/rides/${rid}`}
+                  sx={{ p: 2, textDecoration: 'none', color: 'inherit', display: 'block', '&:hover': { borderColor: '#FF8509' } }}
+                >
+                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography fontWeight={800}>#{r.rideCode} · {r.vehicleLabel}</Typography>
+                      <Typography variant="caption" color="text.secondary" display="block" noWrap>
+                        From: {r.pickupLocation?.line1}
                       </Typography>
-                      <Chip size="small" label={ride.tripType.toUpperCase()} />
-                      <StatusChip status={ride.status} />
-                    </Stack>
-                    <Typography variant="h6" fontWeight={800}>
-                      ₹{ride.fare.totalFare}
-                    </Typography>
-                  </Stack>
-
-                  <Typography variant="body2" mb={0.5}>
-                    <strong>From:</strong> {ride.pickup.name}
-                  </Typography>
-                  <Typography variant="body2" mb={1}>
-                    <strong>To:</strong> {ride.drop.name}
-                  </Typography>
-
-                  <Stack direction="row" spacing={2} alignItems="center" color="text.secondary" flexWrap="wrap">
-                    <Stack direction="row" spacing={0.5} alignItems="center">
-                      <Calendar size={14} />
-                      <Typography variant="caption">
-                        {new Date(ride.createdAt).toLocaleString()}
+                      <Typography variant="caption" color="text.secondary" display="block" noWrap>
+                        To: {r.dropLocation?.line1}
                       </Typography>
-                    </Stack>
-                    <Typography variant="caption">
-                      {ride.vehicle.name} · {ride.fare.distanceKm} km · {ride.paymentMethod.toUpperCase()}
-                    </Typography>
-                  </Stack>
-
-                  <Divider sx={{ my: 1.5 }} />
-
-                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      startIcon={<Receipt size={15} />}
-                      onClick={() => setSelectedReceipt(ride)}
-                    >
-                      Fare Receipt
-                    </Button>
-                    <Button
-                      size="small"
-                      variant="contained"
-                      color="secondary"
-                      startIcon={<RotateCcw size={15} />}
-                      onClick={() => handleRebook(ride)}
-                    >
-                      Rebook
-                    </Button>
-                    {ride.status !== 'completed' && ride.status !== 'cancelled' && (
-                      <Button
+                    </Box>
+                    <Stack alignItems="flex-end" spacing={0.5} flexShrink={0}>
+                      <Typography fontWeight={900}>₹{Math.round((r.pricing?.grandTotalPaise || 0) / 100)}</Typography>
+                      <Chip
                         size="small"
-                        color="error"
-                        onClick={() => cancelBooking(ride.id)}
-                      >
-                        Cancel
-                      </Button>
-                    )}
+                        color={r.status === 'completed' ? 'success' : r.status === 'cancelled' ? 'error' : 'secondary'}
+                        label={String(r.status || '').replace(/_/g, ' ')}
+                        sx={{ fontWeight: 700, textTransform: 'capitalize', height: 22 }}
+                      />
+                    </Stack>
                   </Stack>
-                </CardContent>
-              </Card>
-            ))}
+                </Card>
+              );
+            })}
           </Stack>
         )}
-
-        <Dialog open={Boolean(selectedReceipt)} onClose={() => setSelectedReceipt(null)} fullWidth maxWidth="xs">
-          {selectedReceipt && (
-            <>
-              <DialogTitle fontWeight={800}>
-                Simulated Receipt #{selectedReceipt.id}
-              </DialogTitle>
-              <DialogContent dividers>
-                <Stack spacing={1}>
-                  <Stack direction="row" justifyContent="space-between">
-                    <Typography variant="body2" color="text.secondary">Base Fare</Typography>
-                    <Typography variant="body2">₹{selectedReceipt.fare.baseFare}</Typography>
-                  </Stack>
-                  <Stack direction="row" justifyContent="space-between">
-                    <Typography variant="body2" color="text.secondary">Distance &amp; Time</Typography>
-                    <Typography variant="body2">₹{selectedReceipt.fare.distanceFare}</Typography>
-                  </Stack>
-                  <Stack direction="row" justifyContent="space-between">
-                    <Typography variant="body2" color="text.secondary">Platform Fee</Typography>
-                    <Typography variant="body2">₹{selectedReceipt.fare.platformFee}</Typography>
-                  </Stack>
-                  {selectedReceipt.fare.discount > 0 && (
-                    <Stack direction="row" justifyContent="space-between">
-                      <Typography variant="body2" color="success.main">Promo Discount</Typography>
-                      <Typography variant="body2" color="success.main">-₹{selectedReceipt.fare.discount}</Typography>
-                    </Stack>
-                  )}
-                  <Divider />
-                  <Stack direction="row" justifyContent="space-between">
-                    <Typography variant="subtitle1" fontWeight={800}>Total (Simulated)</Typography>
-                    <Typography variant="subtitle1" fontWeight={800}>₹{selectedReceipt.fare.totalFare}</Typography>
-                  </Stack>
-                </Stack>
-              </DialogContent>
-              <DialogActions>
-                <Button onClick={() => setSelectedReceipt(null)}>Close</Button>
-              </DialogActions>
-            </>
-          )}
-        </Dialog>
       </Container>
     </Box>
   );

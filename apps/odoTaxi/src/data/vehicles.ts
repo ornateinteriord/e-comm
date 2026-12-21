@@ -1,61 +1,49 @@
-import { VehicleOption } from '@/types/booking';
+export interface TaxiVehicleMeta {
+  type: 'auto' | 'hatchback' | 'sedan' | 'suv' | 'luxury';
+  label: string;
+  subtitle: string;
+  seats: number;
+  image: string;
+}
 
-export const VEHICLE_OPTIONS: VehicleOption[] = [
+export const TAXI_VEHICLES: TaxiVehicleMeta[] = [
   {
-    id: 'bike',
-    name: 'Odo Moto',
-    tagline: 'Zip through traffic solo',
-    capacity: 1,
-    baseFare: 25,
-    perKmRate: 7,
-    perMinRate: 1,
-    etaMins: 2,
-    features: ['Helmet included', 'Fastest in traffic'],
-    accentTag: 'Quickest',
+    type: 'auto',
+    label: 'Auto',
+    subtitle: '3-seater passenger',
+    seats: 3,
+    image: '/vehicles/taxi-auto.jpg',
   },
   {
-    id: 'auto',
-    name: 'Odo Auto',
-    tagline: 'Everyday open-air city rides',
-    capacity: 3,
-    baseFare: 35,
-    perKmRate: 11,
-    perMinRate: 1.2,
-    etaMins: 3,
-    features: ['Zero surge cap', 'Doorstep pickup'],
+    type: 'hatchback',
+    label: 'Mini (Hatchback)',
+    subtitle: 'Compact AC cab',
+    seats: 4,
+    image: '/vehicles/taxi-hatchback.jpg',
   },
   {
-    id: 'mini',
-    name: 'Odo Mini',
-    tagline: 'Compact AC hatchbacks',
-    capacity: 4,
-    baseFare: 55,
-    perKmRate: 14,
-    perMinRate: 1.5,
-    etaMins: 4,
-    features: ['Air conditioned', '2 cabin bags'],
-    accentTag: 'Best Value',
+    type: 'sedan',
+    label: 'Prime Sedan',
+    subtitle: '4-seater comfort',
+    seats: 4,
+    image: '/vehicles/taxi-sedan.jpg',
   },
   {
-    id: 'sedan',
-    name: 'Odo Prime Sedan',
-    tagline: 'Extra legroom & top-rated drivers',
-    capacity: 4,
-    baseFare: 75,
-    perKmRate: 17,
-    perMinRate: 2,
-    etaMins: 5,
-    features: ['Free Wi-Fi (demo)', 'Spacious boot', 'Top drivers'],
+    type: 'suv',
+    label: 'Prime SUV',
+    subtitle: '6–7 seater spacious',
+    seats: 6,
+    image: '/vehicles/taxi-suv.jpg',
   },
   {
-    id: 'suv',
-    name: 'Odo Prime SUV',
-    tagline: '6-seater comfort for groups & luggage',
-    capacity: 6,
-    baseFare: 115,
-    perKmRate: 23,
-    perMinRate: 2.5,
-    etaMins: 7,
-    features: ['6 passengers', '4 large suitcases', 'Dual-zone AC'],
+    type: 'luxury',
+    label: 'Executive Luxury',
+    subtitle: 'Premium saloon',
+    seats: 4,
+    image: '/vehicles/taxi-luxury.jpg',
   },
 ];
+
+export const TAXI_VEHICLE_MAP = Object.fromEntries(
+  TAXI_VEHICLES.map((v) => [v.type, v]),
+) as Record<string, TaxiVehicleMeta>;

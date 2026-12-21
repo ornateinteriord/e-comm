@@ -595,6 +595,58 @@ export function calculateCarrierFare(params: {
   };
 }
 
+export function calculatePackersMoversFare(params: {
+  config: PackersMoversFareConfig;
+  distanceKm: number;
+  tripScope: 'within_city' | 'outstation';
+  loadSize?: '1bhk' | '2bhk' | '3bhk' | 'office' | 'few_items';
+  floorsWithoutLift?: number;
+  packingMaterial?: boolean;
+}): {
+  baseFarePaise: number;
+  distanceFarePaise: number;
+  outstationChargePaise: number;
+  helperFarePaise: number;
+  gstPaise: number;
+  totalFarePaise: number;
+  riderPayoutPaise: number;
+} {
+  const cfg = mergePackersMoversFares(params.config);
+  const safeKm = Math.max(1, Number(params.distanceKm || 1));
+  const sizeMultiplierMap: Record<string, number> = {
+    few_items: 0.7,
+    '1bhk': 1,
+    '2bhk': 1.45,
+    '3bhk': 1.9,
+    office: 1.75,
+  };
+  const multiplier = sizeMultiplierMap[params.loadSize || '1bhk'] ?? 1;
+  const isOutstation = params.tripScope === 'outstation';
+  const rawBase = isOutstation ? cfg.betweenCityBaseFarePaise : cfg.withinCityBaseFarePaise;
+  const rawPerKm = isOutstation ? cfg.betweenCityPerKmPaise : cfg.withinCityPerKmPaise;
+
+  const baseFarePaise = Math.round(rawBase * multiplier);
+  const distanceFarePaise = Math.round(safeKm * rawPerKm * multiplier);
+  const floors = Math.max(0, Math.min(20, Math.round(Number(params.floorsWithoutLift || 0))));
+  const floorFee = floors * cfg.floorChargePerFloorPaise;
+  const packingFee = params.packingMaterial ? cfg.packingMaterialFeePaise : 0;
+  const helperFarePaise = floorFee + packingFee;
+  const preTaxSubtotal = baseFarePaise + distanceFarePaise + helperFarePaise;
+  const gstPaise = Math.round((preTaxSubtotal * cfg.gstPercent) / 100);
+  const totalFarePaise = preTaxSubtotal + gstPaise;
+  const riderPayoutPaise = Math.max(25000, Math.round((preTaxSubtotal * cfg.riderSharePercent) / 100));
+
+  return {
+    baseFarePaise,
+    distanceFarePaise,
+    outstationChargePaise: 0,
+    helperFarePaise,
+    gstPaise,
+    totalFarePaise,
+    riderPayoutPaise,
+  };
+}
+
 export function normalizeIndianPhoneDigits(phone?: string | null): string {
   const digits = String(phone || '').replace(/\D/g, '');
   return digits.length > 10 ? digits.slice(-10) : digits;

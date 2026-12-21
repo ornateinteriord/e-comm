@@ -340,6 +340,10 @@ const serviceRoutes: Array<{ path: string; target: string }> = [
   { path: '/api/v1/admin/delivery', target: orderTarget },
   { path: '/api/v1/carrier', target: orderTarget },
   { path: '/api/v1/admin/carrier', target: orderTarget },
+  { path: '/api/v1/taxi', target: orderTarget },
+  { path: '/api/v1/admin/taxi', target: orderTarget },
+  { path: '/api/v1/vaygo/auth', target: authTarget },
+  { path: '/api/v1/odotaxi/auth', target: authTarget },
 
   // Seller Routes
   { path: '/api/v1/seller/products', target: productTarget },

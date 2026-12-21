@@ -1,37 +1,36 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
-import { DemoNoticeBanner } from '@/components/layout/DemoNoticeBanner';
-import { Footer } from '@/components/layout/Footer';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { Navbar } from '@/components/layout/Navbar';
-import { AboutPage } from '@/pages/AboutPage';
 import { AuthPage } from '@/pages/AuthPage';
 import { BookPage } from '@/pages/BookPage';
-import { ContactPage } from '@/pages/ContactPage';
 import { HomePage } from '@/pages/HomePage';
+import { PartnerDashboardPage } from '@/pages/PartnerDashboardPage';
 import { ProfilePage } from '@/pages/ProfilePage';
 import { RidesPage } from '@/pages/RidesPage';
-import { SupportPage } from '@/pages/SupportPage';
+import { RideTrackPage } from '@/pages/RideTrackPage';
+import { PolicyPage } from '@/pages/PolicyPage';
 
 export const App: React.FC = () => {
   return (
     <BrowserRouter>
-      <DemoNoticeBanner />
       <Navbar />
       <Routes>
         <Route path="/" element={<HomePage />} />
-        <Route path="/book" element={<BookPage />} />
-        <Route path="/about" element={<AboutPage />} />
-        <Route path="/contact" element={<ContactPage />} />
         <Route path="/login" element={<AuthPage defaultTab="login" />} />
         <Route path="/register" element={<AuthPage defaultTab="register" />} />
-        <Route path="/auth" element={<AuthPage defaultTab="login" />} />
-        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/book" element={<BookPage />} />
         <Route path="/rides" element={<RidesPage />} />
-        <Route path="/support" element={<SupportPage />} />
+        <Route path="/rides/:id" element={<RideTrackPage />} />
+        <Route path="/partner" element={<PartnerDashboardPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/privacy-policy" element={<PolicyPage policy="privacy" />} />
+        <Route path="/terms" element={<PolicyPage policy="terms" />} />
+        <Route path="/refund-policy" element={<PolicyPage policy="refund" />} />
+        <Route path="/cookies-policy" element={<PolicyPage policy="cookies" />} />
+        <Route path="/safety-policy" element={<PolicyPage policy="safety" />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-      <Footer />
       <MobileBottomNav />
     </BrowserRouter>
   );

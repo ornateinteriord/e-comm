@@ -768,6 +768,30 @@ export interface EcommerceShippingConfig {
   codConvenienceFeePaise: number;
 }
 
+export interface TaxiVehicleRateConfig {
+  vehicleType: TaxiVehicleType;
+  label: string;
+  subtitle: string;
+  seats: number;
+  enabled: boolean;
+  baseFarePaise: number;
+  baseDistanceKm: number;
+  perKmPaise: number;
+  minFarePaise: number;
+  gstPercent: number;
+  driverSharePercent: number;
+}
+
+export type TaxiRideStatus =
+  | 'payment_pending'
+  | 'searching_driver'
+  | 'driver_assigned'
+  | 'driver_accepted'
+  | 'arrived_pickup'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled';
+
 export type DeliveryDistanceBasis = 'drop_only' | 'total_route' | 'pickup_only';
 
 export interface DeliveryDistanceSlab {
@@ -1075,6 +1099,7 @@ export interface DeliverySettingsConfig {
   vaygoOutstation?: VayGoOutstationFareConfig;
   packersMovers?: PackersMoversFareConfig;
   ecommerceShipping?: EcommerceShippingConfig;
+  taxiRates?: Partial<Record<TaxiVehicleType, TaxiVehicleRateConfig>>;
   updatedBy?: string;
   updatedAt?: string;
 }

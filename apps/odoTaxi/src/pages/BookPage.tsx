@@ -1,403 +1,407 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import {
+  Alert,
   Box,
   Button,
+  Card,
   Chip,
-  Divider,
+  CircularProgress,
+  Grid,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
-import { ArrowRight, Check, Shield, Sparkles, Tag, Timer } from 'lucide-react';
-import { BookingConfirmation } from '@/components/booking/BookingConfirmation';
-import { InteractiveMapMock } from '@/components/booking/InteractiveMapMock';
-import { LiveTrackingCard } from '@/components/booking/LiveTrackingCard';
-import { LocationSelector } from '@/components/booking/LocationSelector';
-import { PaymentSelector } from '@/components/booking/PaymentSelector';
-import { SchedulePicker } from '@/components/booking/SchedulePicker';
-import { TripTypeTabs } from '@/components/booking/TripTypeTabs';
-import { VehicleSelector } from '@/components/booking/VehicleSelector';
-import { StateFeedback } from '@/components/common/StateFeedback';
-import { VEHICLE_OPTIONS } from '@/data/vehicles';
-import { bookingService } from '@/services/mockBookingService';
-import { useBookingStore } from '@/store/useBookingStore';
-import { MockLocation, RideStatus } from '@/types/booking';
+import {
+  ArrowBack as BackIcon,
+  MyLocation as PinIcon,
+  Payments as PayIcon,
+  People as SeatIcon,
+} from '@mui/icons-material';
+import { MapLibreRouteMap, MapPinPickerDrawer, PickedMapAddress, StopLocation } from '@/components/map/MapLibreRouteMap';
+import { TAXI_VEHICLE_MAP } from '@/data/vehicles';
+import { api, getApiErrorMessage } from '@/services/api';
+import { useAuthStore } from '@/store/useAuthStore';
+import { launchTaxiRazorpayCheckout } from '@/utils/razorpay';
+
+const formatInr = (paise?: number) => `₹${Math.round((paise || 0) / 100).toLocaleString('en-IN')}`;
+
+interface TaxiQuoteOption {
+  vehicleType: string;
+  label: string;
+  subtitle: string;
+  seats: number;
+  etaMinutes: number;
+  estimatedTripMinutes: number;
+  nearbyDriversCount: number;
+  noExactMatch?: boolean;
+  noMatchMessage?: string;
+  totalFarePaise: number;
+}
 
 export const BookPage: React.FC = () => {
-  const {
-    tripType,
-    pickup,
-    drop,
-    scheduleMode,
-    scheduledAt,
-    rentalPackage,
-    outstationRoundTrip,
-    promoCode,
-    selectedVehicleId,
-    paymentMethod,
-    estimates,
-    activeBooking,
-    setTripType,
-    setPickup,
-    setDrop,
-    swapLocations,
-    setScheduleMode,
-    setScheduledAt,
-    setRentalPackage,
-    setOutstationRoundTrip,
-    setPromoCode,
-    setSelectedVehicleId,
-    setPaymentMethod,
-    setEstimates,
-    setActiveBooking,
-    addBookingToHistory,
-    updateActiveBookingStatus,
-    cancelBooking,
-    resetFlow,
-  } = useBookingStore();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { role, user } = useAuthStore();
 
-  const [locationError, setLocationError] = useState<string | null>(null);
-  const [scheduleError, setScheduleError] = useState<string | null>(null);
-  const [loadingFares, setLoadingFares] = useState(false);
-  const [bookingLoading, setBookingLoading] = useState(false);
-  const [apiError, setApiError] = useState<string | null>(null);
-  const [mapTarget, setMapTarget] = useState<'pickup' | 'drop'>('drop');
+  const [step, setStep] = useState<'locations' | 'vehicles'>('locations');
+  const [pickup, setPickup] = useState<StopLocation>({
+    name: user?.name || '',
+    phone: (user?.phone || user?.mobileNumber || '').replace(/\D/g, '').slice(-10),
+    line1: '',
+    city: '',
+    state: '',
+    pincode: '',
+  });
+  const [drop, setDrop] = useState<StopLocation>({
+    line1: '',
+    city: '',
+    state: '',
+    pincode: '',
+  });
 
-  const validateInputs = (): boolean => {
-    setLocationError(null);
-    setScheduleError(null);
+  const [pickerTarget, setPickerTarget] = useState<'pickup' | 'drop' | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [bookingBusy, setBookingBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [quoteMeta, setQuoteMeta] = useState<{ distanceKm: number; estimatedDurationMin: number } | null>(null);
+  const [vehicles, setVehicles] = useState<TaxiQuoteOption[]>([]);
+  const [selectedType, setSelectedType] = useState(searchParams.get('vehicle') || '');
 
-    if (!pickup) {
-      setLocationError('Please select a pickup location.');
-      return false;
-    }
-    if (tripType !== 'rental' && !drop) {
-      setLocationError('Please select a drop destination.');
-      return false;
-    }
-    if (tripType === 'city' && drop && pickup.id === drop.id) {
-      setLocationError('Pickup and drop locations cannot be the same.');
-      return false;
-    }
-    if (scheduleMode === 'later') {
-      if (!scheduledAt) {
-        setScheduleError('Please choose a pickup date and time.');
-        return false;
-      }
-      const chosen = new Date(scheduledAt).getTime();
-      if (Number.isNaN(chosen) || chosen < Date.now() + 10 * 60 * 1000) {
-        setScheduleError('Scheduled time must be at least 10 minutes in the future.');
-        return false;
-      }
-    }
-    return true;
+  const selectedVehicle = useMemo(
+    () => (selectedType ? vehicles.find((v) => v.vehicleType === selectedType) || null : null),
+    [vehicles, selectedType],
+  );
+
+  const applyPicked = (target: 'pickup' | 'drop', picked: PickedMapAddress) => {
+    const patch = {
+      line1: picked.line1 || picked.formattedAddress.split(',').slice(0, 2).join(', '),
+      city: picked.city || '',
+      state: picked.state || '',
+      pincode: picked.pincode || '560001',
+      lat: picked.lat,
+      lng: picked.lng,
+    };
+    if (target === 'pickup') setPickup((p) => ({ ...p, ...patch }));
+    else setDrop((d) => ({ ...d, ...patch }));
   };
 
-  const handleFetchFares = async () => {
-    if (!validateInputs() || !pickup) return;
-    setLoadingFares(true);
-    setApiError(null);
-    try {
-      const effectiveDrop = tripType === 'rental' ? pickup : (drop ?? pickup);
-      const data = await bookingService.estimateFares({
-        tripType,
-        pickup,
-        drop: effectiveDrop,
-        rentalPackage,
-        outstationRoundTrip,
-        promoCode,
-      });
-      setEstimates(data);
-    } catch {
-      setApiError('Unable to fetch simulated fare estimates. Please try again.');
-    } finally {
-      setLoadingFares(false);
-    }
-  };
-
-  useEffect(() => {
-    if (pickup && (tripType === 'rental' || (drop && pickup.id !== drop.id)) && estimates.length === 0 && !activeBooking) {
-      void handleFetchFares();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tripType]);
-
-  const handleConfirmBooking = async () => {
-    if (!validateInputs() || !pickup) return;
-    const effectiveDrop = tripType === 'rental' ? pickup : drop;
-    if (!effectiveDrop) return;
-
-    const vehicle = VEHICLE_OPTIONS.find((v) => v.id === selectedVehicleId) ?? VEHICLE_OPTIONS[2];
-    const fare = estimates.find((e) => e.vehicleId === selectedVehicleId);
-    if (!fare) {
-      await handleFetchFares();
+  const fetchQuote = async () => {
+    setError('');
+    if (!pickup.line1.trim() || !drop.line1.trim()) {
+      setError('Enter or pin both pickup and drop locations.');
       return;
     }
-
-    setBookingLoading(true);
-    setApiError(null);
+    setLoading(true);
     try {
-      const record = await bookingService.createBooking({
-        tripType,
-        pickup,
-        drop: effectiveDrop,
-        vehicle,
-        fare,
-        scheduleMode,
-        scheduledAt: scheduleMode === 'later' ? scheduledAt : undefined,
-        rentalPackage: tripType === 'rental' ? rentalPackage : undefined,
-        outstationRoundTrip: tripType === 'outstation' ? outstationRoundTrip : undefined,
-        paymentMethod,
+      const resp = await api.post('/taxi/quote', {
+        pickupLocation: { ...pickup, city: pickup.city || 'Local', pincode: pickup.pincode || '560001' },
+        dropLocation: { ...drop, city: drop.city || pickup.city || 'Local', pincode: drop.pincode || '560001' },
       });
-      setActiveBooking(record);
-      addBookingToHistory(record);
-    } catch {
-      setApiError('Simulated booking failed. Please retry.');
+      const data = resp.data?.data;
+      setQuoteMeta({ distanceKm: data.distanceKm, estimatedDurationMin: data.estimatedDurationMin });
+      if (data.pickupLocation?.lat) setPickup((p) => ({ ...p, lat: data.pickupLocation.lat, lng: data.pickupLocation.lng }));
+      if (data.dropLocation?.lat) setDrop((d) => ({ ...d, lat: data.dropLocation.lat, lng: data.dropLocation.lng }));
+      setVehicles((data.vehicles || []).filter((v: TaxiQuoteOption) => v.vehicleType !== 'bike_taxi'));
+      setStep('vehicles');
+    } catch (err) {
+      setError(getApiErrorMessage(err));
     } finally {
-      setBookingLoading(false);
+      setLoading(false);
     }
   };
 
-  const handleAdvanceStatus = (next: RideStatus) => {
-    if (activeBooking) {
-      void bookingService.updateRideStatus(activeBooking.id, next);
+  const handleBookAndPay = async () => {
+    if (role !== 'customer') {
+      navigate('/login');
+      return;
     }
-    updateActiveBookingStatus(next);
-  };
+    if (!selectedVehicle) return;
+    setError('');
+    setBookingBusy(true);
+    try {
+      const resp = await api.post('/taxi/rides', {
+        vehicleType: selectedVehicle.vehicleType,
+        pickupLocation: {
+          ...pickup,
+          name: pickup.name || user?.name || 'Passenger',
+          phone: pickup.phone || user?.phone || user?.mobileNumber || '9999999999',
+          city: pickup.city || 'Local',
+          pincode: pickup.pincode || '560001',
+        },
+        dropLocation: {
+          ...drop,
+          name: 'Drop',
+          phone: pickup.phone || user?.phone || user?.mobileNumber || '9999999999',
+          city: drop.city || pickup.city || 'Local',
+          pincode: drop.pincode || '560001',
+        },
+      });
+      const ride = resp.data?.data;
+      const rideId = ride?.id || ride?._id || ride?.rideCode;
 
-  const handleCancelActive = () => {
-    if (activeBooking) {
-      void bookingService.updateRideStatus(activeBooking.id, 'cancelled');
-      cancelBooking(activeBooking.id);
+      await launchTaxiRazorpayCheckout({
+        ride,
+        onSuccess: () => {
+          navigate(`/rides/${rideId}`, { replace: true });
+        },
+        onError: (msg) => {
+          setError(msg);
+          setBookingBusy(false);
+        },
+        onDismiss: () => {
+          void api
+            .post(`/taxi/rides/${rideId}/cancel`, { reason: 'Payment closed by user before completion.' })
+            .catch(() => undefined);
+          setError('Payment cancelled. You can try booking again anytime.');
+          setBookingBusy(false);
+        },
+      });
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+      setBookingBusy(false);
     }
   };
-
-  const handleMapSelectHub = (loc: MockLocation) => {
-    if (activeBooking) return;
-    if (mapTarget === 'pickup') {
-      setPickup(loc);
-      setMapTarget('drop');
-    } else {
-      setDrop(loc);
-      setMapTarget('pickup');
-    }
-  };
-
-  const selectedEstimate = estimates.find((e) => e.vehicleId === selectedVehicleId);
 
   return (
-    <Box className="odo-page-shell">
-      <Box maxWidth={1320} mx="auto" mb={3}>
-        <Stack direction="row" spacing={1} alignItems="center" mb={1}>
-          <Chip
-            size="small"
-            icon={<Sparkles size={13} />}
-            label="Instant City, Rental & Outstation"
-            sx={{ bgcolor: '#FFF4E6', color: '#9A3412', '& .MuiChip-icon': { color: '#C2410C' } }}
-          />
-        </Stack>
-        <Typography variant="h4" sx={{ fontSize: { xs: '1.6rem', md: '2.1rem' }, letterSpacing: '-0.02em' }}>
-          Book your <span className="odo-lime-highlight">ODOO TAXI</span> ride
-        </Typography>
-        <Typography variant="body2" color="text.secondary" mt={0.5}>
-          Compare Bike, Auto, Mini, Sedan &amp; SUV fares instantly. Connected to ODOO TAXI backend with mock fallback.
-        </Typography>
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', md: '440px 1fr' },
+        minHeight: 'calc(100vh - 64px)',
+        bgcolor: '#F7F8FA',
+        pb: { xs: 9, md: 0 },
+      }}
+    >
+      {/* Live Map */}
+      <Box sx={{ order: { xs: 1, md: 2 }, height: { xs: 280, md: 'calc(100vh - 64px)' }, position: { md: 'sticky' }, top: { md: 64 } }}>
+        <MapLibreRouteMap pickup={pickup} drop={drop} height="100%" />
       </Box>
 
-      <Box className="odo-split-layout">
-        <Box className="odo-booking-panel">
-          {activeBooking ? (
+      {/* Bottom Sheet / Left Panel */}
+      <Box
+        sx={{
+          order: { xs: 2, md: 1 },
+          bgcolor: '#FFFFFF',
+          borderRight: { md: '1px solid #E5E7EB' },
+          borderTopLeftRadius: { xs: 20, md: 0 },
+          borderTopRightRadius: { xs: 20, md: 0 },
+          mt: { xs: -2.5, md: 0 },
+          position: 'relative',
+          zIndex: 5,
+          p: { xs: 2, sm: 2.5 },
+          overflowY: { md: 'auto' },
+          maxHeight: { md: 'calc(100vh - 64px)' },
+        }}
+      >
+        <Box sx={{ width: 38, height: 4, bgcolor: '#D1D5DB', borderRadius: 99, mx: 'auto', mb: 1.5, display: { xs: 'block', md: 'none' } }} />
+
+        <Stack spacing={2}>
+          <Stack direction="row" alignItems="center" spacing={1}>
+            {step === 'vehicles' && (
+              <Button size="small" color="inherit" onClick={() => setStep('locations')} sx={{ minWidth: 32, px: 0.75 }}>
+                <BackIcon fontSize="small" />
+              </Button>
+            )}
+            <Typography variant="h6" fontWeight={800}>
+              {step === 'locations' ? 'Where are you going?' : 'Choose Your Ride'}
+            </Typography>
+          </Stack>
+
+          {error && <Alert severity="error" onClose={() => setError('')} sx={{ borderRadius: 2 }}>{error}</Alert>}
+
+          {step === 'locations' ? (
             <>
-              <BookingConfirmation
-                booking={activeBooking}
-                onCancel={handleCancelActive}
-                onNewRide={resetFlow}
-              />
-              <LiveTrackingCard
-                status={activeBooking.status}
-                etaMins={activeBooking.fare.etaMins}
-                onAdvanceStatus={handleAdvanceStatus}
-              />
-            </>
-          ) : (
-            <Stack spacing={2}>
-              <TripTypeTabs value={tripType} onChange={setTripType} />
-
-              <LocationSelector
-                tripType={tripType}
-                pickup={pickup}
-                drop={drop}
-                rentalPackage={rentalPackage}
-                outstationRoundTrip={outstationRoundTrip}
-                validationError={locationError}
-                onPickupChange={setPickup}
-                onDropChange={setDrop}
-                onSwap={swapLocations}
-                onRentalPackageChange={setRentalPackage}
-                onOutstationRoundTripChange={setOutstationRoundTrip}
-              />
-
-              <SchedulePicker
-                mode={scheduleMode}
-                scheduledAt={scheduledAt}
-                error={scheduleError}
-                onModeChange={setScheduleMode}
-                onScheduledAtChange={setScheduledAt}
-              />
-
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                <TextField
-                  size="small"
-                  label="Promo Code (try ODOLIME)"
-                  value={promoCode}
-                  onChange={(e) => setPromoCode(e.target.value)}
-                  InputProps={{
-                    startAdornment: (
-                      <Box sx={{ mr: 0.75, display: 'flex', color: '#6B7280' }}>
-                        <Tag size={15} />
-                      </Box>
-                    ),
-                  }}
-                  sx={{ flex: 1 }}
-                />
-                <Button
-                  variant="contained"
-                  color="primary"
-                  onClick={handleFetchFares}
-                  disabled={loadingFares}
-                >
-                  {loadingFares ? 'Checking...' : 'Check Fares'}
-                </Button>
-              </Stack>
-
-              {apiError && (
-                <StateFeedback
-                  type="error"
-                  title="Could not load fares"
-                  description={apiError}
-                  actionLabel="Retry"
-                  onAction={handleFetchFares}
-                />
-              )}
-
-              <Divider />
-
-              {loadingFares ? (
-                <StateFeedback
-                  type="loading"
-                  title="Calculating routes & fares..."
-                  description="Estimating distance, ETA, and vehicle availability (simulated)."
-                />
-              ) : estimates.length === 0 ? (
-                <StateFeedback
-                  type="empty"
-                  title="Ready to estimate"
-                  description="Choose pickup and drop locations above, then click Check Fares."
-                />
-              ) : (
-                <Stack spacing={2} className="odo-animate-fade-up">
-                  <Typography variant="subtitle2" fontWeight={800}>
-                    Choose a Ride ({estimates[0]?.distanceKm} km · ~{estimates[0]?.durationMins} mins)
-                  </Typography>
-
-                  <VehicleSelector
-                    estimates={estimates}
-                    selectedId={selectedVehicleId}
-                    onSelect={setSelectedVehicleId}
-                  />
-
-                  <PaymentSelector value={paymentMethod} onChange={setPaymentMethod} />
-
-                  <Button
-                    fullWidth
-                    size="large"
-                    variant="contained"
-                    color="secondary"
-                    endIcon={<ArrowRight size={18} />}
-                    onClick={handleConfirmBooking}
-                    disabled={bookingLoading}
-                    sx={{ py: 1.4, fontSize: '1rem' }}
-                  >
-                    {bookingLoading
-                      ? 'Confirming Simulated Ride...'
-                      : `${scheduleMode === 'later' ? 'Schedule' : 'Book'} ${
-                          VEHICLE_OPTIONS.find((v) => v.id === selectedVehicleId)?.name ?? 'Ride'
-                        } · ₹${selectedEstimate?.totalFare ?? 0}`}
+              <Box sx={{ p: 1.5, borderRadius: 3, border: '1px solid #E5E7EB', bgcolor: '#F9FAFB' }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                  <Chip size="small" label="PICKUP" sx={{ bgcolor: '#ECFDF5', color: '#047857', fontWeight: 800, height: 22 }} />
+                  <Button size="small" startIcon={<PinIcon />} onClick={() => setPickerTarget('pickup')} sx={{ fontWeight: 700 }}>
+                    Pick on Map
                   </Button>
                 </Stack>
-              )}
-            </Stack>
-          )}
-        </Box>
-
-        <Box className="odo-map-panel">
-          <InteractiveMapMock
-            pickup={pickup}
-            drop={tripType === 'rental' ? pickup : drop}
-            activeStatus={activeBooking?.status}
-            onSelectHub={handleMapSelectHub}
-          />
-        </Box>
-      </Box>
-
-      <Box maxWidth={1320} mx="auto" mt={5}>
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' },
-            gap: 2,
-          }}
-        >
-          {[
-            {
-              icon: <Timer size={20} />,
-              title: 'Upfront Simulated Fares',
-              desc: 'Transparent base, distance, and platform fees across Bike, Auto, Mini, Sedan & SUV.',
-            },
-            {
-              icon: <Shield size={20} />,
-              title: 'PIN-Verified Dispatch',
-              desc: 'Every simulated ride generates a 4-digit verification PIN and driver profile card.',
-            },
-            {
-              icon: <Check size={20} />,
-              title: 'Connected Backend API',
-              desc: 'Backed by api-gateway and core services with automatic local mock fallback if offline.',
-            },
-          ].map((item) => (
-            <Box
-              key={item.title}
-              sx={{
-                p: 2.5,
-                bgcolor: '#FFFFFF',
-                borderRadius: 3,
-                border: '1px solid #E5E7EB',
-              }}
-            >
-              <Box
-                sx={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 2,
-                  bgcolor: '#0B0D0E',
-                  color: '#FF8509',
-                  display: 'grid',
-                  placeItems: 'center',
-                  mb: 1.5,
-                }}
-              >
-                {item.icon}
+                <Stack spacing={1}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    placeholder="Pickup street address / landmark"
+                    value={pickup.line1}
+                    onChange={(e) => setPickup((p) => ({ ...p, line1: e.target.value }))}
+                  />
+                  <Grid container spacing={1}>
+                    <Grid item xs={7}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        placeholder="Pickup city"
+                        value={pickup.city}
+                        onChange={(e) => setPickup((p) => ({ ...p, city: e.target.value }))}
+                      />
+                    </Grid>
+                    <Grid item xs={5}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        placeholder="Pincode"
+                        value={pickup.pincode}
+                        onChange={(e) => setPickup((p) => ({ ...p, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
+                      />
+                    </Grid>
+                  </Grid>
+                </Stack>
               </Box>
-              <Typography variant="subtitle1" fontWeight={700}>
-                {item.title}
-              </Typography>
-              <Typography variant="body2" color="text.secondary" mt={0.5}>
-                {item.desc}
-              </Typography>
-            </Box>
-          ))}
-        </Box>
+
+              <Box sx={{ p: 1.5, borderRadius: 3, border: '1px solid #E5E7EB', bgcolor: '#F9FAFB' }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                  <Chip size="small" label="DROP" sx={{ bgcolor: '#FFF7ED', color: '#EA580C', fontWeight: 800, height: 22 }} />
+                  <Button size="small" color="secondary" startIcon={<PinIcon />} onClick={() => setPickerTarget('drop')} sx={{ fontWeight: 700 }}>
+                    Pick on Map
+                  </Button>
+                </Stack>
+                <Stack spacing={1}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    placeholder="Drop street address / landmark"
+                    value={drop.line1}
+                    onChange={(e) => setDrop((d) => ({ ...d, line1: e.target.value }))}
+                  />
+                  <Grid container spacing={1}>
+                    <Grid item xs={7}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        placeholder="Drop city"
+                        value={drop.city}
+                        onChange={(e) => setDrop((d) => ({ ...d, city: e.target.value }))}
+                      />
+                    </Grid>
+                    <Grid item xs={5}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        placeholder="Pincode"
+                        value={drop.pincode}
+                        onChange={(e) => setDrop((d) => ({ ...d, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
+                      />
+                    </Grid>
+                  </Grid>
+                </Stack>
+              </Box>
+
+              <Button
+                fullWidth
+                size="large"
+                variant="contained"
+                color="secondary"
+                disabled={loading}
+                onClick={() => void fetchQuote()}
+                sx={{ py: 1.4, fontWeight: 800 }}
+              >
+                {loading ? <CircularProgress size={22} color="inherit" /> : 'See Rides & Fares'}
+              </Button>
+            </>
+          ) : (
+            <>
+              {quoteMeta && (
+                <Stack direction="row" spacing={1}>
+                  <Chip size="small" label={`${quoteMeta.distanceKm} km`} sx={{ fontWeight: 800 }} />
+                  <Chip size="small" label={`~${quoteMeta.estimatedDurationMin} min trip`} sx={{ fontWeight: 800 }} />
+                </Stack>
+              )}
+
+              <Stack spacing={1.25}>
+                {vehicles.map((v) => {
+                  const meta = TAXI_VEHICLE_MAP[v.vehicleType];
+                  const active = selectedType === v.vehicleType;
+                  return (
+                    <Card
+                      key={v.vehicleType}
+                      onClick={() => setSelectedType(v.vehicleType)}
+                      sx={{
+                        p: 1.5,
+                        cursor: 'pointer',
+                        border: active ? '2px solid #FF8509' : '1px solid #E5E7EB',
+                        bgcolor: active ? '#FFF7ED' : '#FFFFFF',
+                      }}
+                    >
+                      <Stack direction="row" spacing={1.5} alignItems="center">
+                        <Box
+                          component="img"
+                          src={meta?.image || '/vehicles/taxi-sedan.jpg'}
+                          alt={v.label}
+                          sx={{ width: 68, height: 50, objectFit: 'contain', flexShrink: 0 }}
+                        />
+                        <Box sx={{ flex: 1, minWidth: 0 }}>
+                          <Stack direction="row" spacing={0.75} alignItems="center">
+                            <Typography fontWeight={800} fontSize="0.95rem">{v.label}</Typography>
+                            <Stack direction="row" spacing={0.25} alignItems="center" sx={{ color: 'text.secondary' }}>
+                              <SeatIcon sx={{ fontSize: 13 }} />
+                              <Typography variant="caption" fontWeight={700}>{v.seats}</Typography>
+                            </Stack>
+                          </Stack>
+                          <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                            {v.etaMinutes} min away · {v.subtitle}
+                          </Typography>
+                          {v.nearbyDriversCount > 0 ? (
+                            <Typography variant="caption" display="block" sx={{ color: '#059669', fontWeight: 700 }}>
+                              {v.nearbyDriversCount} driver{v.nearbyDriversCount > 1 ? 's' : ''} nearby
+                            </Typography>
+                          ) : (
+                            <Typography variant="caption" display="block" sx={{ color: '#D97706', fontWeight: 700 }}>
+                              No drivers online right now
+                            </Typography>
+                          )}
+                        </Box>
+                        <Typography fontWeight={900} fontSize="1.05rem" color="#0B0D0E">
+                          {formatInr(v.totalFarePaise)}
+                        </Typography>
+                      </Stack>
+                    </Card>
+                  );
+                })}
+              </Stack>
+
+              {selectedVehicle ? (
+                <Button
+                  fullWidth
+                  size="large"
+                  variant="contained"
+                  color="secondary"
+                  disabled={bookingBusy}
+                  startIcon={bookingBusy ? <CircularProgress size={18} color="inherit" /> : <PayIcon />}
+                  onClick={() => void handleBookAndPay()}
+                  sx={{ py: 1.5, fontWeight: 800, position: 'sticky', bottom: 8 }}
+                >
+                  {role !== 'customer'
+                    ? 'Login to Book Ride'
+                    : bookingBusy
+                      ? 'Opening Razorpay...'
+                      : `Pay ${formatInr(selectedVehicle.totalFarePaise)} & Book ${selectedVehicle.label}`}
+                </Button>
+              ) : (
+                <Button
+                  fullWidth
+                  size="large"
+                  variant="outlined"
+                  disabled
+                  sx={{ py: 1.4, fontWeight: 700, position: 'sticky', bottom: 8 }}
+                >
+                  Select a ride to continue
+                </Button>
+              )}
+            </>
+          )}
+        </Stack>
       </Box>
+
+      <MapPinPickerDrawer
+        open={pickerTarget !== null}
+        title={pickerTarget === 'pickup' ? 'Select Pickup Location' : 'Select Drop Location'}
+        initialLat={pickerTarget === 'pickup' ? pickup.lat : drop.lat}
+        initialLng={pickerTarget === 'pickup' ? pickup.lng : drop.lng}
+        onClose={() => setPickerTarget(null)}
+        onConfirm={(picked) => pickerTarget && applyPicked(pickerTarget, picked)}
+      />
     </Box>
   );
 };

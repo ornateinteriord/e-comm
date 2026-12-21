@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import type {
@@ -17,6 +18,7 @@ import {
   CARRIER_PACKAGE_CATEGORIES,
   CARRIER_VEHICLE_KEYS,
   calculateCarrierFare,
+  calculatePackersMoversFare,
   canTransitionCarrier,
   isCarrierOrderStatus,
   isCarrierVehicleKey,
@@ -31,6 +33,7 @@ import {
   getAuthDbForCarrier,
   getCarrierOrderQuery,
   syncCarrierOrderDeliveryDetails,
+  syncCarrierOrderFromAssignment,
   tryAutoAssignCarrierOrder,
 } from '../services/carrier-dispatch.service.js';
 import { geocodeStopLocation, isBroadCountryCentroid } from '../utils/geocode.js';
@@ -125,6 +128,11 @@ export async function getCarrierQuote(
     const rawPickup = (req.body?.pickupLocation || {}) as Partial<DeliveryStopLocation>;
     const rawDrop = (req.body?.dropLocation || {}) as Partial<DeliveryStopLocation>;
     const isPackersMovers = Boolean(req.body?.isPackersMovers);
+    const pmOptions = (req.body?.packersMoversOptions || {}) as {
+      loadSize?: '1bhk' | '2bhk' | '3bhk' | 'office' | 'few_items';
+      floorsWithoutLift?: number;
+      packingMaterial?: boolean;
+    };
     const rawHelper = req.body?.helperBooking as
       | { withHelper?: boolean; helperCount?: number; serviceType?: 'loading' | 'unloading' | 'both' }
       | undefined;
@@ -159,14 +167,23 @@ export async function getCarrierQuote(
               serviceType: rawHelper.serviceType || 'both',
             }
           : undefined;
-      const fare = calculateCarrierFare({
-        rate,
-        distanceKm,
-        tripScope,
-        outstationConfig: settings.vaygoOutstation,
-        helperConfig: settings.tataAceHelperFares,
-        helperBooking,
-      });
+      const fare = isPackersMovers
+        ? calculatePackersMoversFare({
+            config: settings.packersMovers,
+            distanceKm,
+            tripScope,
+            loadSize: pmOptions.loadSize,
+            floorsWithoutLift: pmOptions.floorsWithoutLift,
+            packingMaterial: Boolean(pmOptions.packingMaterial),
+          })
+        : calculateCarrierFare({
+            rate,
+            distanceKm,
+            tripScope,
+            outstationConfig: settings.vaygoOutstation,
+            helperConfig: settings.tataAceHelperFares,
+            helperBooking,
+          });
 
       const exactOnline: typeof combinedVayGoPool = [];
       const nearbyAlt: typeof combinedVayGoPool = [];
@@ -407,6 +424,7 @@ export async function createCarrierBooking(
       dropLocation: rawDrop,
       packageInfo: rawPackage,
       isPackersMovers: rawIsPackersMovers,
+      packersMoversOptions: rawPmOptions,
       helperBooking: rawHelperBooking,
       walletAmountToUse = 0,
       paymentMode = 'razorpay',
@@ -506,14 +524,28 @@ export async function createCarrierBooking(
         : undefined;
 
     const { distanceKm, estimatedDurationMin } = await computeRoadDistanceAndEta(pickup, drop);
-    const fare = calculateCarrierFare({
-      rate,
-      distanceKm,
-      tripScope,
-      outstationConfig: settings.vaygoOutstation,
-      helperConfig: settings.tataAceHelperFares,
-      helperBooking,
-    });
+    const pmOptions = (rawPmOptions || {}) as {
+      loadSize?: '1bhk' | '2bhk' | '3bhk' | 'office' | 'few_items';
+      floorsWithoutLift?: number;
+      packingMaterial?: boolean;
+    };
+    const fare = isPackersMovers
+      ? calculatePackersMoversFare({
+          config: settings.packersMovers,
+          distanceKm,
+          tripScope,
+          loadSize: pmOptions.loadSize,
+          floorsWithoutLift: pmOptions.floorsWithoutLift,
+          packingMaterial: Boolean(pmOptions.packingMaterial),
+        })
+      : calculateCarrierFare({
+          rate,
+          distanceKm,
+          tripScope,
+          outstationConfig: settings.vaygoOutstation,
+          helperConfig: settings.tataAceHelperFares,
+          helperBooking,
+        });
 
     const bookingCode = `CRR-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
     const pickupOtp = generateDeliveryOtp();
@@ -1369,6 +1401,437 @@ export async function adminUpdateCarrierSettings(
       },
       message: 'VayGo pricing & fare settings updated.',
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// ==========================================
+// RAZORPAY CONFIRMATION & VAYGO PARTNER ENDPOINTS
+// ==========================================
+
+function verifyCarrierRazorpaySignature(
+  orderId?: string,
+  paymentId?: string,
+  signature?: string,
+): { ok: boolean; paymentRef: string } {
+  const keyId = process.env.RAZORPAY_KEY_ID ?? '';
+  const keySecret = process.env.RAZORPAY_KEY_SECRET ?? '';
+  const isMock = !keySecret || keySecret.includes('mock') || keyId.includes('mock') || keyId.includes('XXXX');
+
+  if (isMock) {
+    return {
+      ok: true,
+      paymentRef: paymentId || `pay_test_${Date.now()}`,
+    };
+  }
+  if (!orderId || !paymentId || !signature) {
+    return { ok: false, paymentRef: '' };
+  }
+  const expected = crypto
+    .createHmac('sha256', keySecret)
+    .update(`${orderId}|${paymentId}`)
+    .digest('hex');
+  return { ok: expected === signature, paymentRef: paymentId };
+}
+
+/**
+ * POST /api/v1/carrier/orders/:id/confirm-payment
+ * Verifies Razorpay signature and auto-dispatches nearest matching VayGo partner.
+ */
+export async function confirmCarrierOrderPayment(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const userId = req.user?.userId;
+    const carrierOrder = await CarrierOrder.findOne(getCarrierOrderQuery(req.params.id));
+    if (!carrierOrder) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'VayGo booking not found.' } });
+      return;
+    }
+    if (carrierOrder.userId !== userId) {
+      res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Access denied.' } });
+      return;
+    }
+    if (carrierOrder.paymentStatus === 'paid') {
+      res.json({ success: true, data: carrierOrder, message: 'Payment already confirmed.' });
+      return;
+    }
+
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
+    const verification = verifyCarrierRazorpaySignature(
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+    );
+    if (!verification.ok) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_PAYMENT_SIGNATURE', message: 'Razorpay payment verification failed.' },
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    carrierOrder.paymentStatus = 'paid';
+    carrierOrder.paymentReference = verification.paymentRef;
+    carrierOrder.gatewayOrderId = razorpay_order_id;
+    carrierOrder.status = 'searching_rider';
+    carrierOrder.trackingHistory.push({
+      status: 'searching_rider',
+      note: `Prepaid payment confirmed (${verification.paymentRef}). Searching for nearest VayGo partner.`,
+      changedBy: 'Razorpay',
+      timestamp: nowIso,
+    });
+    carrierOrder.statusHistory.push({
+      status: 'searching_rider',
+      changedBy: 'Razorpay',
+      changedAt: nowIso,
+      note: 'Razorpay payment verified.',
+    });
+    await carrierOrder.save();
+
+    const assign = await tryAutoAssignCarrierOrder(carrierOrder, {
+      actorLabel: 'VayGo Auto-Assign (Razorpay Paid)',
+    }).catch((err) => {
+      log.warn({ err, bookingCode: carrierOrder.bookingCode }, 'VayGo auto-assign failed after payment');
+      return { assigned: false, reason: 'AUTO_ASSIGN_ERROR' };
+    });
+
+    const fresh = await CarrierOrder.findById(carrierOrder._id);
+    res.json({
+      success: true,
+      data: fresh || carrierOrder,
+      autoAssigned: Boolean(assign.assigned),
+      message: assign.assigned
+        ? 'Payment verified and closest VayGo partner assigned!'
+        : 'Payment verified! Searching for the nearest VayGo partner.',
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function resolveVayGoPartnerForRequest(req: Request, res: Response) {
+  if (!req.user || req.user.role !== 'delivery_partner') {
+    res.status(403).json({
+      success: false,
+      error: { code: 'VAYGO_PARTNER_REQUIRED', message: 'VayGo partner account required.' },
+    });
+    return null;
+  }
+  const authDb = getAuthDbForCarrier();
+  const lookupOr: Record<string, unknown>[] = [];
+  if (req.user.deliveryPartnerId) lookupOr.push({ partnerId: req.user.deliveryPartnerId });
+  if (mongoose.Types.ObjectId.isValid(req.user.userId)) {
+    lookupOr.push({ _id: new mongoose.Types.ObjectId(req.user.userId) });
+  }
+  const partner = await authDb.collection('delivery_partners').findOne(
+    lookupOr.length > 0 ? { $or: lookupOr } : { partnerId: req.user.userId },
+  );
+  if (!partner || partner.partnerProgram !== 'vaygo') {
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'PROGRAM_MISMATCH',
+        message: 'This endpoint is strictly restricted to VayGo fleet partners.',
+      },
+    });
+    return null;
+  }
+  return partner;
+}
+
+export async function listVayGoPartnerAssignments(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const partner = await resolveVayGoPartnerForRequest(req, res);
+    if (!partner) return;
+
+    const items = await DeliveryAssignment.find({
+      partnerId: partner.partnerId,
+      taskType: 'carrier',
+    })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+
+    res.json({
+      success: true,
+      data: {
+        items: items.map((d) => ({ ...d, id: String(d._id) })),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function acceptVayGoPartnerAssignment(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const partner = await resolveVayGoPartnerForRequest(req, res);
+    if (!partner) return;
+
+    const id = String(req.params.id || '');
+    const query = mongoose.Types.ObjectId.isValid(id)
+      ? { _id: new mongoose.Types.ObjectId(id), partnerId: partner.partnerId, taskType: 'carrier' }
+      : { assignmentCode: id, partnerId: partner.partnerId, taskType: 'carrier' };
+
+    const assignment = await DeliveryAssignment.findOne(query);
+    if (!assignment) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'VayGo assignment not found.' } });
+      return;
+    }
+    if (assignment.status !== 'assigned') {
+      res.status(409).json({ success: false, error: { code: 'INVALID_STATE', message: `Cannot accept in '${assignment.status}' state.` } });
+      return;
+    }
+
+    const now = new Date();
+    assignment.status = 'accepted';
+    assignment.acceptedAt = now;
+    assignment.trackingHistory.push({
+      status: 'accepted',
+      note: `Accepted by VayGo partner ${partner.name}`,
+      changedBy: partner.name,
+      timestamp: now.toISOString(),
+    });
+    await assignment.save();
+
+    await syncCarrierOrderFromAssignment({
+      assignment,
+      nextAssignmentStatus: 'accepted',
+      actor: partner.name,
+      note: `VayGo partner ${partner.name} accepted your booking.`,
+    });
+
+    const authDb = getAuthDbForCarrier();
+    await authDb
+      .collection('delivery_partners')
+      .updateOne(
+        { _id: partner._id },
+        { $set: { availabilityStatus: 'on_delivery', lastActiveAt: now } },
+      )
+      .catch(() => undefined);
+
+    res.json({ success: true, data: assignment, message: 'Booking accepted! Navigate to pickup.' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function rejectVayGoPartnerAssignment(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const partner = await resolveVayGoPartnerForRequest(req, res);
+    if (!partner) return;
+
+    const id = String(req.params.id || '');
+    const query = mongoose.Types.ObjectId.isValid(id)
+      ? { _id: new mongoose.Types.ObjectId(id), partnerId: partner.partnerId, taskType: 'carrier' }
+      : { assignmentCode: id, partnerId: partner.partnerId, taskType: 'carrier' };
+
+    const assignment = await DeliveryAssignment.findOne(query);
+    if (!assignment) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'VayGo assignment not found.' } });
+      return;
+    }
+    if (!['assigned', 'accepted'].includes(assignment.status)) {
+      res.status(409).json({ success: false, error: { code: 'INVALID_STATE', message: 'Cannot reject after pickup.' } });
+      return;
+    }
+
+    const now = new Date();
+    const reason = String(req.body?.reason || 'Declined by VayGo partner').trim();
+    assignment.status = 'cancelled';
+    assignment.cancelledAt = now;
+    assignment.failureReason = reason;
+    assignment.trackingHistory.push({
+      status: 'cancelled',
+      note: reason,
+      changedBy: partner.name,
+      timestamp: now.toISOString(),
+    });
+    await assignment.save();
+
+    const carrierOrder = await syncCarrierOrderFromAssignment({
+      assignment,
+      nextAssignmentStatus: 'cancelled',
+      actor: partner.name,
+      note: `Declined by ${partner.name}; searching next VayGo partner.`,
+    });
+
+    const authDb = getAuthDbForCarrier();
+    await authDb
+      .collection('delivery_partners')
+      .updateOne(
+        { _id: partner._id },
+        { $set: { availabilityStatus: 'online', lastActiveAt: now } },
+      )
+      .catch(() => undefined);
+
+    if (carrierOrder) {
+      await tryAutoAssignCarrierOrder(carrierOrder, { actorLabel: 'VayGo Re-Dispatch' }).catch(() => undefined);
+    }
+
+    res.json({ success: true, message: 'Booking declined and returned to dispatch.' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateVayGoPartnerAssignmentStatus(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const partner = await resolveVayGoPartnerForRequest(req, res);
+    if (!partner) return;
+
+    const { status, pickupOtp, note } = req.body || {};
+    const allowed: Array<'arrived_pickup' | 'picked_up' | 'in_transit' | 'arrived_customer' | 'delivered'> = [
+      'arrived_pickup',
+      'picked_up',
+      'in_transit',
+      'arrived_customer',
+      'delivered',
+    ];
+    if (!allowed.includes(status)) {
+      res.status(422).json({ success: false, error: { code: 'INVALID_STATUS', message: 'Invalid status update.' } });
+      return;
+    }
+
+    const id = String(req.params.id || '');
+    const query = mongoose.Types.ObjectId.isValid(id)
+      ? { _id: new mongoose.Types.ObjectId(id), partnerId: partner.partnerId, taskType: 'carrier' }
+      : { assignmentCode: id, partnerId: partner.partnerId, taskType: 'carrier' };
+
+    const assignment = await DeliveryAssignment.findOne(query);
+    if (!assignment) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'VayGo assignment not found.' } });
+      return;
+    }
+
+    if (status === 'picked_up' && !assignment.pickupOtpVerified) {
+      const code = String(pickupOtp || '').replace(/\D/g, '').trim();
+      const expected = String(assignment.pickupOtp || '').replace(/\D/g, '').trim();
+      if (expected && code && code !== expected) {
+        res.status(400).json({ success: false, error: { code: 'INVALID_PICKUP_OTP', message: 'Incorrect Pickup OTP.' } });
+        return;
+      }
+      if (expected && code === expected) {
+        assignment.pickupOtpVerified = true;
+        assignment.pickupOtpVerifiedAt = new Date();
+        assignment.pickupOtpVerifiedBy = partner.name;
+      }
+    }
+
+    const now = new Date();
+    assignment.status = status;
+    if (status === 'arrived_pickup') assignment.arrivedPickupAt = now;
+    if (status === 'picked_up') assignment.pickedUpAt = now;
+    if (status === 'arrived_customer') assignment.arrivedCustomerAt = now;
+    if (status === 'delivered') assignment.deliveredAt = now;
+
+    assignment.trackingHistory.push({
+      status,
+      note: String(note || `VayGo status: ${status.replace(/_/g, ' ')}`),
+      changedBy: partner.name,
+      timestamp: now.toISOString(),
+    });
+    await assignment.save();
+
+    await syncCarrierOrderFromAssignment({
+      assignment,
+      nextAssignmentStatus: status,
+      actor: partner.name,
+      note: String(note || `Trip updated to ${status.replace(/_/g, ' ')}`),
+    });
+
+    if (status === 'delivered') {
+      const authDb = getAuthDbForCarrier();
+      await authDb
+        .collection('delivery_partners')
+        .updateOne(
+          { _id: partner._id },
+          {
+            $inc: {
+              totalDeliveries: 1,
+              totalEarningsPaise: assignment.payoutPaise || 0,
+            },
+            $set: {
+              availabilityStatus: 'online',
+              lastActiveAt: now,
+            },
+          },
+        )
+        .catch(() => undefined);
+    }
+
+    res.json({ success: true, data: assignment, message: `Trip updated to ${status.replace(/_/g, ' ')}.` });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateVayGoPartnerAssignmentLocation(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const partner = await resolveVayGoPartnerForRequest(req, res);
+    if (!partner) return;
+
+    const { lat, lng, formattedAddress } = req.body || {};
+    if (typeof lat !== 'number' || typeof lng !== 'number') {
+      res.status(422).json({ success: false, error: { code: 'INVALID_COORDS', message: 'Valid lat and lng required.' } });
+      return;
+    }
+
+    const id = String(req.params.id || '');
+    const query = mongoose.Types.ObjectId.isValid(id)
+      ? { _id: new mongoose.Types.ObjectId(id), partnerId: partner.partnerId, taskType: 'carrier' }
+      : { assignmentCode: id, partnerId: partner.partnerId, taskType: 'carrier' };
+
+    const assignment = await DeliveryAssignment.findOne(query);
+    if (!assignment) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'VayGo assignment not found.' } });
+      return;
+    }
+
+    const loc = { lat, lng, formattedAddress, updatedAt: new Date().toISOString() };
+    assignment.lastKnownLocation = loc;
+    await assignment.save();
+
+    await CarrierOrder.updateOne(
+      { _id: mongoose.Types.ObjectId.isValid(assignment.orderId) ? new mongoose.Types.ObjectId(assignment.orderId) : undefined },
+      { $set: { 'deliveryDetails.lastKnownLocation': loc } },
+    ).catch(() => undefined);
+
+    const authDb = getAuthDbForCarrier();
+    await authDb
+      .collection('delivery_partners')
+      .updateOne(
+        { _id: partner._id },
+        { $set: { currentLocation: loc, lastActiveAt: new Date() } },
+      )
+      .catch(() => undefined);
+
+    res.json({ success: true, data: { location: loc } });
   } catch (err) {
     next(err);
   }

@@ -1,212 +1,98 @@
 import React from 'react';
-import { Box, Button, Card, CardContent, Chip, Container, Stack, Typography } from '@mui/material';
-import { ArrowRight, Car, Clock, MapPin, Navigation, ShieldCheck, Sparkles } from 'lucide-react';
-import { Link as RouterLink } from 'react-router';
+import { Link as RouterLink, Navigate } from 'react-router';
+import { Box, Button, Card, Chip, Container, Grid, Stack, Typography } from '@mui/material';
+import { ArrowForward as ArrowIcon, LocalTaxi as TaxiIcon, Shield as SafeIcon } from '@mui/icons-material';
+import { useAuthStore } from '@/store/useAuthStore';
+import { TAXI_VEHICLES } from '@/data/vehicles';
+import { LegalFooter } from '@/components/layout/LegalFooter';
 
 export const HomePage: React.FC = () => {
+  const { role } = useAuthStore();
+  if (role === 'partner') return <Navigate to="/partner" replace />;
+
   return (
-    <Box>
-      {/* Hero Section */}
-      <Box
-        sx={{
-          bgcolor: '#0B0D0E',
-          color: '#FFFFFF',
-          py: { xs: 6, md: 10 },
-          borderBottom: '1px solid #24292F',
-        }}
-      >
+    <Box sx={{ bgcolor: '#F7F8FA' }}>
+      <Box sx={{ bgcolor: '#0B0D0E', color: '#FFFFFF', py: { xs: 5, md: 8 } }}>
         <Container maxWidth="lg">
-          <Stack spacing={3} maxWidth={760}>
-            <Chip
-              size="small"
-              icon={<Sparkles size={14} />}
-              label="ODOO TAXI · Urban & Intercity Mobility (Demo)"
-              sx={{
-                alignSelf: 'flex-start',
-                bgcolor: 'rgba(255, 133, 9, 0.16)',
-                color: '#FF8509',
-                border: '1px solid rgba(255, 133, 9, 0.35)',
-                '& .MuiChip-icon': { color: '#FF8509' },
-              }}
-            />
-
-            <Typography
-              variant="h2"
-              sx={{
-                fontSize: { xs: '2.1rem', md: '3.25rem' },
-                lineHeight: 1.1,
-                letterSpacing: '-0.03em',
-              }}
-            >
-              Reliable rides across every corner of your city with{' '}
-              <span style={{ color: '#FF8509' }}>ODOO TAXI</span>.
-            </Typography>
-
-            <Typography variant="body1" sx={{ color: '#D1D5DB', fontSize: '1.08rem', maxWidth: 640 }}>
-              Book City cabs, Hourly Rentals, or Outstation trips in seconds. Compare Bike, Auto,
-              Mini, Sedan, and SUV fares upfront with PIN-verified simulated dispatch.
-            </Typography>
-
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} pt={1}>
-              <Button
-                component={RouterLink}
-                to="/book"
-                variant="contained"
-                color="secondary"
-                size="large"
-                endIcon={<ArrowRight size={18} />}
-                sx={{ px: 3.5, py: 1.5, fontSize: '1rem' }}
-              >
-                Book a Ride Now
-              </Button>
-              <Button
-                component={RouterLink}
-                to="/about"
-                variant="outlined"
-                size="large"
-                sx={{
-                  px: 3,
-                  py: 1.5,
-                  color: '#FFFFFF',
-                  borderColor: '#374151',
-                  '&:hover': { borderColor: '#FF8509', color: '#FF8509' },
-                }}
-              >
-                Learn About Us
-              </Button>
-            </Stack>
-          </Stack>
-        </Container>
-      </Box>
-
-      {/* Services Section */}
-      <Container maxWidth="lg" sx={{ py: 7 }}>
-        <Typography variant="h4" fontWeight={800} mb={1}>
-          Three Ways to Move
-        </Typography>
-        <Typography variant="body2" color="text.secondary" mb={4}>
-          Choose the trip mode that fits your schedule—every flow is interactive and backed by our demo API.
-        </Typography>
-
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' },
-            gap: 3,
-          }}
-        >
-          {[
-            {
-              icon: <MapPin size={22} />,
-              title: 'City Rides',
-              desc: 'Point-to-point urban trips across Bike, Auto, Mini, Prime Sedan, and SUV with instant ETA.',
-            },
-            {
-              icon: <Clock size={22} />,
-              title: 'Hourly Rentals',
-              desc: 'Keep a dedicated cab and driver for 2h, 4h, 8h, or 12h multi-stop errands and meetings.',
-            },
-            {
-              icon: <Navigation size={22} />,
-              title: 'Outstation Trips',
-              desc: 'Comfortable one-way and round-trip intercity rides to nearby weekend and business hubs.',
-            },
-          ].map((svc) => (
-            <Card key={svc.title}>
-              <CardContent sx={{ p: 3 }}>
-                <Box
-                  sx={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 2,
-                    bgcolor: '#0B0D0E',
-                    color: '#FF8509',
-                    display: 'grid',
-                    placeItems: 'center',
-                    mb: 2,
-                  }}
+          <Grid container spacing={4} alignItems="center">
+            <Grid item xs={12} md={6}>
+              <Chip
+                label="PREPAID · OTP START · LIVE TRACKING"
+                size="small"
+                sx={{ bgcolor: 'rgba(255,133,9,0.2)', color: '#FDBA74', fontWeight: 800, mb: 2, letterSpacing: '0.06em' }}
+              />
+              <Typography variant="h3" sx={{ fontSize: { xs: '2rem', md: '2.9rem' }, lineHeight: 1.12, fontWeight: 800, mb: 2 }}>
+                Reliable rides across your city in minutes.
+              </Typography>
+              <Typography variant="body1" sx={{ color: '#D1D5DB', mb: 3, maxWidth: 480 }}>
+                Auto, Mini, Prime Sedan, SUV, or Executive Luxury — transparent upfront fares paid securely via Razorpay.
+              </Typography>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <Button
+                  component={RouterLink}
+                  to="/book"
+                  variant="contained"
+                  color="secondary"
+                  size="large"
+                  endIcon={<ArrowIcon />}
+                  sx={{ py: 1.4, px: 3, fontWeight: 800 }}
                 >
-                  {svc.icon}
-                </Box>
-                <Typography variant="h6" mb={1}>
-                  {svc.title}
-                </Typography>
-                <Typography variant="body2" color="text.secondary" mb={2}>
-                  {svc.desc}
-                </Typography>
-                <Button component={RouterLink} to="/book" size="small" endIcon={<ArrowRight size={15} />}>
-                  Explore {svc.title}
+                  Book a Ride
                 </Button>
-              </CardContent>
-            </Card>
-          ))}
-        </Box>
-      </Container>
-
-      {/* Why ODOO TAXI */}
-      <Box sx={{ bgcolor: '#FFFFFF', borderTop: '1px solid #E5E7EB', borderBottom: '1px solid #E5E7EB', py: 7 }}>
-        <Container maxWidth="lg">
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
-              gap: 4,
-              alignItems: 'center',
-            }}
-          >
-            <Box>
-              <Typography variant="h4" fontWeight={800} mb={1.5}>
-                Built for speed, safety &amp; transparency
-              </Typography>
-              <Typography variant="body1" color="text.secondary" mb={3}>
-                From 4-digit ride PIN verification to upfront fare breakdowns and scheduled pickups,
-                ODOO TAXI keeps every journey predictable.
-              </Typography>
-              <Stack direction="row" spacing={1.5}>
-                <Button component={RouterLink} to="/register" variant="contained" color="primary">
-                  Create Account
-                </Button>
-                <Button component={RouterLink} to="/contact" variant="outlined">
-                  Contact Us
+                <Button
+                  component={RouterLink}
+                  to="/register?role=partner"
+                  variant="outlined"
+                  size="large"
+                  startIcon={<TaxiIcon />}
+                  sx={{ py: 1.4, px: 3, fontWeight: 700, borderColor: 'rgba(255,255,255,0.25)', color: '#FFFFFF' }}
+                >
+                  Drive with ODOO Taxi
                 </Button>
               </Stack>
-            </Box>
-
-            <Box
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(2, 1fr)',
-                gap: 2,
-              }}
-            >
-              {[
-                { stat: '5', label: 'Vehicle Tiers', icon: <Car size={18} /> },
-                { stat: '24/7', label: 'Demo Support', icon: <ShieldCheck size={18} /> },
-                { stat: '4-Digit', label: 'Ride PIN Check', icon: <Sparkles size={18} /> },
-                { stat: '10+', label: 'Mapped City Hubs', icon: <MapPin size={18} /> },
-              ].map((item) => (
-                <Box
-                  key={item.label}
-                  sx={{
-                    p: 2.5,
-                    borderRadius: 3,
-                    bgcolor: '#F7F8FA',
-                    border: '1px solid #E5E7EB',
-                  }}
-                >
-                  <Box sx={{ color: '#E67300', mb: 1 }}>{item.icon}</Box>
-                  <Typography variant="h4" fontWeight={800}>
-                    {item.stat}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" fontWeight={600}>
-                    {item.label}
-                  </Typography>
-                </Box>
-              ))}
-            </Box>
-          </Box>
+            </Grid>
+            <Grid item xs={12} md={6}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)' }, gap: 1.5 }}>
+                {TAXI_VEHICLES.map((v) => (
+                  <Card
+                    key={v.type}
+                    component={RouterLink}
+                    to={`/book?vehicle=${v.type}`}
+                    sx={{
+                      p: 1.5,
+                      textAlign: 'center',
+                      textDecoration: 'none',
+                      bgcolor: '#FFFFFF',
+                      border: '1px solid #E5E7EB',
+                      color: '#0B0D0E',
+                      '&:hover': { borderColor: '#FF8509' },
+                    }}
+                  >
+                    <Box component="img" src={v.image} alt={v.label} sx={{ width: '100%', height: 56, objectFit: 'contain', mb: 0.5 }} />
+                    <Typography variant="caption" fontWeight={800} display="block" noWrap>{v.label}</Typography>
+                  </Card>
+                ))}
+              </Box>
+            </Grid>
+          </Grid>
         </Container>
       </Box>
+
+      <Container maxWidth="lg" sx={{ mt: 4 }}>
+        <Card sx={{ p: 2.5, display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' }, gap: 2 }}>
+          <Stack direction="row" spacing={1.5} alignItems="center">
+            <SafeIcon sx={{ color: '#FF8509', fontSize: 30 }} />
+            <Box>
+              <Typography fontWeight={800}>Safe &amp; Verified Trips</Typography>
+              <Typography variant="body2" color="text.secondary">Every ride includes a 4-digit Start OTP, live GPS sharing, and verified drivers.</Typography>
+            </Box>
+          </Stack>
+          <Button component={RouterLink} to="/book" variant="contained" color="secondary" sx={{ fontWeight: 800, whiteSpace: 'nowrap' }}>
+            Get Fare Estimate
+          </Button>
+        </Card>
+      </Container>
+      <LegalFooter />
     </Box>
   );
 };

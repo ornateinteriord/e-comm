@@ -6,9 +6,17 @@ import {
   generateNextTaxiPartnerId,
   isTaxiPartnerKycComplete,
 } from '../models/taxi-partner.model.js';
-import { signAccessToken, signRefreshToken } from '../utils/jwt.js';
+import {
+  clearRefreshCookie,
+  extractRefreshToken,
+  setRefreshCookie,
+  signAccessToken,
+  signRefreshToken,
+  verifyRefreshToken,
+} from '../utils/jwt.js';
 import { uploadImageWithFallback } from './delivery-partner.controller.js';
 import { buildDateRangeCondition } from '../utils/date-filter.js';
+import { lookupBrandReferral } from '../utils/brand-referral.js';
 import { createLogger } from '@ornate/logger';
 
 const log = createLogger('taxi-partner-controller');
@@ -39,6 +47,7 @@ const registerTaxiSchema = z.object({
   serviceAreas: z.union([z.array(z.string()), z.string()]).optional(),
   lat: z.coerce.number().optional(),
   lng: z.coerce.number().optional(),
+  referralCode: z.string().trim().optional(),
 });
 
 function normalizeMobile(raw: string): string {
@@ -132,6 +141,30 @@ export async function registerTaxiPartner(req: Request, res: Response): Promise<
     const isCreatedByAdmin = Boolean(isAdminActor && req.body?.createdByAdmin);
     const verifyKycOnCreate = Boolean(isCreatedByAdmin && req.body?.verifyKyc);
 
+    let sponsorFields: { referralCode?: string; referralName?: string; referralType?: string } = {};
+    if (!isCreatedByAdmin) {
+      const refCheck = await lookupBrandReferral({
+        code: String(data.referralCode || ''),
+        brand: 'odotaxi',
+        targetRole: 'partner',
+      });
+      if (!refCheck.valid) {
+        res.status(422).json({
+          success: false,
+          error: {
+            code: refCheck.errorCode || 'INVALID_REFERRAL_CODE',
+            message: refCheck.message || 'A valid Sponsor / Referral code is mandatory for ODOO Taxi Driver signup.',
+          },
+        });
+        return;
+      }
+      sponsorFields = {
+        referralCode: refCheck.referralCode,
+        referralName: refCheck.referralName,
+        referralType: refCheck.referralType,
+      };
+    }
+
     const [partnerId, passwordHash] = await Promise.all([
       generateNextTaxiPartnerId(),
       bcrypt.hash(data.password, BCRYPT_ROUNDS),
@@ -139,6 +172,7 @@ export async function registerTaxiPartner(req: Request, res: Response): Promise<
 
     const partner = new TaxiPartner({
       partnerId,
+      ...sponsorFields,
       name: data.name,
       email: cleanEmail,
       mobileNumber: cleanMobile,
@@ -185,6 +219,230 @@ export async function registerTaxiPartner(req: Request, res: Response): Promise<
       success: false,
       error: { code: 'REGISTRATION_FAILED', message },
     });
+  }
+}
+
+/**
+ * POST /api/v1/taxi-partners/login
+ */
+export async function loginTaxiPartner(req: Request, res: Response): Promise<void> {
+  try {
+    const { identifier, mobileNumber, partnerId, email, password } = req.body || {};
+    const loginKey = String(identifier || partnerId || mobileNumber || email || '').trim();
+    if (!loginKey || !password) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'MISSING_CREDENTIALS', message: 'Partner ID / Mobile / Email and password are required.' },
+      });
+      return;
+    }
+
+    const cleanDigits = loginKey.replace(/\D/g, '');
+    const conditions: Record<string, unknown>[] = [
+      { partnerId: loginKey.toUpperCase() },
+      { email: loginKey.toLowerCase() },
+    ];
+    if (cleanDigits.length >= 10) {
+      const ten = cleanDigits.slice(-10);
+      conditions.push({ mobileNumber: ten }, { mobileNumber: `+91${ten}` }, { mobileNumber: `91${ten}` });
+    }
+
+    const partner = await TaxiPartner.findOne({ $or: conditions });
+    if (!partner) {
+      res.status(401).json({
+        success: false,
+        error: { code: 'INVALID_CREDENTIALS', message: 'Invalid ODOO Taxi partner credentials.' },
+      });
+      return;
+    }
+    if (partner.status === 'suspended') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'ACCOUNT_SUSPENDED', message: 'Your ODOO Taxi partner account has been suspended.' },
+      });
+      return;
+    }
+
+    const isMatch = await bcrypt.compare(String(password), partner.passwordHash);
+    if (!isMatch) {
+      res.status(401).json({
+        success: false,
+        error: { code: 'INVALID_CREDENTIALS', message: 'Invalid ODOO Taxi partner credentials.' },
+      });
+      return;
+    }
+
+    partner.lastActiveAt = new Date();
+    await partner.save();
+
+    const tokens = buildTaxiTokens(partner);
+    setRefreshCookie(res, tokens.refreshToken, 'taxiRefreshToken', req);
+    res.json({
+      success: true,
+      data: {
+        ...tokens,
+        partner: partner.toJSON(),
+      },
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Taxi partner login failed.';
+    res.status(500).json({ success: false, error: { code: 'LOGIN_FAILED', message } });
+  }
+}
+
+/**
+ * POST /api/v1/taxi-partners/refresh
+ */
+export async function refreshTaxiPartner(req: Request, res: Response): Promise<void> {
+  try {
+    const token =
+      req.body?.refreshToken ||
+      extractRefreshToken(req, ['taxiRefreshToken']);
+    if (!token) {
+      res.status(401).json({ success: false, error: { code: 'NO_REFRESH_TOKEN', message: 'Refresh token required.' } });
+      return;
+    }
+    const payload = verifyRefreshToken(String(token));
+    const partner = await TaxiPartner.findById(payload.userId);
+    if (!partner || partner.status === 'suspended') {
+      res.status(401).json({ success: false, error: { code: 'INVALID_SESSION', message: 'Session expired.' } });
+      return;
+    }
+    const tokens = buildTaxiTokens(partner);
+    setRefreshCookie(res, tokens.refreshToken, 'taxiRefreshToken', req);
+    res.json({ success: true, data: { ...tokens, partner: partner.toJSON() } });
+  } catch {
+    res.status(401).json({ success: false, error: { code: 'INVALID_REFRESH_TOKEN', message: 'Please sign in again.' } });
+  }
+}
+
+/**
+ * POST /api/v1/taxi-partners/logout
+ */
+export async function logoutTaxiPartner(req: Request, res: Response): Promise<void> {
+  try {
+    if (req.user?.userId && req.user.role === 'taxi_partner') {
+      await TaxiPartner.findByIdAndUpdate(req.user.userId, {
+        $set: { availabilityStatus: 'offline', lastActiveAt: new Date() },
+      }).catch(() => undefined);
+    }
+    clearRefreshCookie(res, 'taxiRefreshToken', req);
+    res.json({ success: true, message: 'Signed out.' });
+  } catch {
+    clearRefreshCookie(res, 'taxiRefreshToken', req);
+    res.json({ success: true, message: 'Signed out.' });
+  }
+}
+
+/**
+ * GET /api/v1/taxi-partners/me
+ */
+export async function getTaxiPartnerMe(req: Request, res: Response): Promise<void> {
+  try {
+    if (!req.user?.userId || req.user.role !== 'taxi_partner') {
+      res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'ODOO Taxi partner access required.' } });
+      return;
+    }
+    const partner = await TaxiPartner.findById(req.user.userId);
+    if (!partner) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Partner account not found.' } });
+      return;
+    }
+    res.json({ success: true, data: partner.toJSON() });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to fetch partner profile.';
+    res.status(500).json({ success: false, error: { code: 'FETCH_FAILED', message } });
+  }
+}
+
+/**
+ * PATCH /api/v1/taxi-partners/me/availability
+ */
+export async function updateTaxiPartnerAvailability(req: Request, res: Response): Promise<void> {
+  try {
+    if (!req.user?.userId || req.user.role !== 'taxi_partner') {
+      res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'ODOO Taxi partner access required.' } });
+      return;
+    }
+    const partner = await TaxiPartner.findById(req.user.userId);
+    if (!partner) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Partner not found.' } });
+      return;
+    }
+    const next = String(req.body?.availabilityStatus || '').trim();
+    if (next !== 'online' && next !== 'offline') {
+      res.status(422).json({ success: false, error: { code: 'INVALID_STATUS', message: 'availabilityStatus must be online or offline.' } });
+      return;
+    }
+    if (next === 'online' && (partner.status !== 'active' || !partner.isActive)) {
+      res.status(403).json({ success: false, error: { code: 'NOT_ACTIVE', message: 'Your account must be activated by Admin before going online.' } });
+      return;
+    }
+    if (next === 'online' && partner.kycStatus !== 'verified') {
+      res.status(403).json({ success: false, error: { code: 'KYC_PENDING', message: 'Complete KYC verification before going online.' } });
+      return;
+    }
+    partner.availabilityStatus = next;
+    partner.lastActiveAt = new Date();
+    await partner.save();
+    res.json({ success: true, data: partner.toJSON() });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to update availability.';
+    res.status(500).json({ success: false, error: { code: 'UPDATE_FAILED', message } });
+  }
+}
+
+/**
+ * POST /api/v1/taxi-partners/me/location
+ */
+export async function updateTaxiPartnerLocation(req: Request, res: Response): Promise<void> {
+  try {
+    if (!req.user?.userId || req.user.role !== 'taxi_partner') {
+      res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'ODOO Taxi partner access required.' } });
+      return;
+    }
+    const lat = Number(req.body?.lat);
+    const lng = Number(req.body?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      res.status(422).json({ success: false, error: { code: 'INVALID_COORDS', message: 'Valid lat and lng are required.' } });
+      return;
+    }
+    const formattedAddress = req.body?.formattedAddress ? String(req.body.formattedAddress).trim() : undefined;
+    const now = new Date();
+    const partner = await TaxiPartner.findByIdAndUpdate(
+      req.user.userId,
+      {
+        $set: {
+          currentLocation: { lat, lng, formattedAddress, updatedAt: now.toISOString() },
+          lastActiveAt: now,
+        },
+      },
+      { new: true },
+    );
+    if (!partner) {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Partner not found.' } });
+      return;
+    }
+    res.json({ success: true, data: { currentLocation: partner.currentLocation, lastActiveAt: now.toISOString() } });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Location update failed.';
+    res.status(500).json({ success: false, error: { code: 'LOCATION_FAILED', message } });
+  }
+}
+
+/**
+ * POST /api/v1/taxi-partners/me/heartbeat
+ */
+export async function heartbeatTaxiPartner(req: Request, res: Response): Promise<void> {
+  try {
+    if (!req.user?.userId || req.user.role !== 'taxi_partner') {
+      res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'ODOO Taxi partner access required.' } });
+      return;
+    }
+    await TaxiPartner.findByIdAndUpdate(req.user.userId, { $set: { lastActiveAt: new Date() } });
+    res.json({ success: true, data: { ok: true, at: new Date().toISOString() } });
+  } catch {
+    res.status(500).json({ success: false, error: { code: 'HEARTBEAT_FAILED', message: 'Heartbeat failed.' } });
   }
 }
 

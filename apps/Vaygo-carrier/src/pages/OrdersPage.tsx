@@ -1,139 +1,95 @@
-import React, { useState } from 'react';
-import {
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  Container,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Divider,
-  Stack,
-  Tab,
-  Tabs,
-  Typography,
-} from '@mui/material';
-import { Calendar, Receipt, RotateCcw } from 'lucide-react';
-import { useNavigate } from 'react-router';
-import { StateFeedback } from '@/components/common/StateFeedback';
-import { StatusChip } from '@/components/common/StatusChip';
-import { useBookingStore } from '@/store/useBookingStore';
-import { ShipmentBooking } from '@/types/booking';
-
-type FilterTab = 'all' | 'active' | 'delivered' | 'cancelled';
+import React, { useEffect, useState } from 'react';
+import { Link as RouterLink, Navigate } from 'react-router';
+import { Alert, Box, Button, Card, Chip, CircularProgress, Container, Stack, Typography } from '@mui/material';
+import { LocalShipping as TruckIcon, Refresh as RefreshIcon } from '@mui/icons-material';
+import { api, getApiErrorMessage } from '@/services/api';
+import { useAuthStore } from '@/store/useAuthStore';
 
 export const OrdersPage: React.FC = () => {
-  const navigate = useNavigate();
-  const { shipmentHistory, rebookFromHistory, cancelBooking } = useBookingStore();
-  const [filter, setFilter] = useState<FilterTab>('all');
-  const [receipt, setReceipt] = useState<ShipmentBooking | null>(null);
+  const { role } = useAuthStore();
+  const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const filtered = shipmentHistory.filter((s) => {
-    if (filter === 'all') return true;
-    if (filter === 'active') return s.status !== 'delivered' && s.status !== 'cancelled';
-    return s.status === filter;
-  });
-
-  const handleRebook = (record: ShipmentBooking) => {
-    rebookFromHistory(record);
-    navigate('/book');
+  const load = async () => {
+    setLoading(true);
+    try {
+      const resp = await api.get('/carrier/orders');
+      setItems(resp.data?.data?.items || []);
+      setError('');
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
   };
 
+  useEffect(() => {
+    if (role === 'customer') void load();
+  }, [role]);
+
+  if (role !== 'customer') return <Navigate to="/login" replace />;
+
   return (
-    <Box className="vaygo-page-shell">
+    <Box sx={{ bgcolor: '#F9FAFB', minHeight: 'calc(100vh - 64px)', py: 3, pb: { xs: 10, md: 6 } }}>
       <Container maxWidth="md">
-        <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2.5} flexWrap="wrap" gap={1}>
-          <Typography variant="h4" fontWeight={800}>
-            My Shipments &amp; Orders
-          </Typography>
-          <Button variant="contained" color="secondary" onClick={() => navigate('/book')}>
-            Book New Vehicle
-          </Button>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2.5 }}>
+          <Typography variant="h5" fontWeight={800}>My Bookings</Typography>
+          <Stack direction="row" spacing={1}>
+            <Button size="small" variant="outlined" onClick={() => void load()} startIcon={<RefreshIcon />}>Refresh</Button>
+            <Button size="small" variant="contained" color="secondary" component={RouterLink} to="/book">New Booking</Button>
+          </Stack>
         </Stack>
 
-        <Tabs value={filter} onChange={(_, v) => setFilter(v as FilterTab)} sx={{ mb: 3, borderBottom: '1px solid #E5E7EB' }}>
-          <Tab value="all" label={`All (${shipmentHistory.length})`} />
-          <Tab value="active" label="Active" />
-          <Tab value="delivered" label="Delivered" />
-          <Tab value="cancelled" label="Cancelled" />
-        </Tabs>
+        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-        {filtered.length === 0 ? (
-          <StateFeedback
-            type="empty"
-            title="No shipments in this category"
-            description="Your simulated freight bookings and scheduled pickups will appear here."
-            actionLabel="Book a Vehicle"
-            onAction={() => navigate('/book')}
-          />
+        {loading ? (
+          <Box sx={{ py: 8, textAlign: 'center' }}><CircularProgress color="secondary" /></Box>
+        ) : items.length === 0 ? (
+          <Card sx={{ p: 4, textAlign: 'center' }}>
+            <TruckIcon sx={{ fontSize: 40, color: '#9CA3AF', mb: 1 }} />
+            <Typography fontWeight={800}>No bookings yet</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              Book a Mini 3W, Tata Ace, Truck, or Packers &amp; Movers service.
+            </Typography>
+            <Button component={RouterLink} to="/book" variant="contained" color="secondary">Book Now</Button>
+          </Card>
         ) : (
-          <Stack spacing={2}>
-            {filtered.map((item) => (
-              <Card key={item.id}>
-                <CardContent sx={{ p: 2.5 }}>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} mb={1.5}>
-                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                      <Typography variant="subtitle1" fontWeight={800}>#{item.id}</Typography>
-                      <Chip size="small" label={item.serviceType.toUpperCase()} />
-                      <StatusChip status={item.status} />
+          <Stack spacing={1.5}>
+            {items.map((o) => {
+              const oid = o.id || o._id || o.bookingCode;
+              return (
+                <Card
+                  key={oid}
+                  component={RouterLink}
+                  to={`/orders/${oid}`}
+                  sx={{ p: 2, textDecoration: 'none', color: 'inherit', display: 'block', '&:hover': { borderColor: '#DC2626' } }}
+                >
+                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography fontWeight={800}>#{o.bookingCode} · {o.vehicleLabel}</Typography>
+                      <Typography variant="caption" color="text.secondary" display="block" noWrap>
+                        From: {o.pickupLocation?.line1}, {o.pickupLocation?.city}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" display="block" noWrap>
+                        To: {o.dropLocation?.line1}, {o.dropLocation?.city}
+                      </Typography>
+                    </Box>
+                    <Stack alignItems="flex-end" spacing={0.5} flexShrink={0}>
+                      <Typography fontWeight={900}>₹{Math.round((o.pricing?.grandTotalPaise || 0) / 100)}</Typography>
+                      <Chip
+                        size="small"
+                        color={o.status === 'delivered' ? 'success' : o.status === 'cancelled' ? 'error' : 'secondary'}
+                        label={String(o.status || '').replace(/_/g, ' ')}
+                        sx={{ fontWeight: 700, textTransform: 'capitalize', height: 22 }}
+                      />
                     </Stack>
-                    <Typography variant="h6" fontWeight={800}>₹{item.fare.totalFare}</Typography>
                   </Stack>
-
-                  <Typography variant="body2" mb={0.5}><strong>From:</strong> {item.pickup.name}</Typography>
-                  <Typography variant="body2" mb={0.5}><strong>To:</strong> {item.drop.name}</Typography>
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                    {item.vehicle.name} ({item.goodsType}, {item.goodsWeightKg} kg)
-                  </Typography>
-
-                  <Stack direction="row" spacing={1.5} alignItems="center" color="text.secondary">
-                    <Calendar size={14} />
-                    <Typography variant="caption">{new Date(item.createdAt).toLocaleString()}</Typography>
-                  </Stack>
-
-                  <Divider sx={{ my: 1.5 }} />
-                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                    <Button size="small" variant="outlined" startIcon={<Receipt size={15} />} onClick={() => setReceipt(item)}>
-                      Receipt
-                    </Button>
-                    <Button size="small" variant="contained" color="secondary" startIcon={<RotateCcw size={15} />} onClick={() => handleRebook(item)}>
-                      Rebook
-                    </Button>
-                    {item.status !== 'delivered' && item.status !== 'cancelled' && (
-                      <Button size="small" color="error" onClick={() => cancelBooking(item.id)}>
-                        Cancel
-                      </Button>
-                    )}
-                  </Stack>
-                </CardContent>
-              </Card>
-            ))}
+                </Card>
+              );
+            })}
           </Stack>
         )}
-
-        <Dialog open={Boolean(receipt)} onClose={() => setReceipt(null)} fullWidth maxWidth="xs">
-          {receipt && (
-            <>
-              <DialogTitle fontWeight={800}>Simulated Receipt #{receipt.id}</DialogTitle>
-              <DialogContent dividers>
-                <Stack spacing={1}>
-                  <Stack direction="row" justifyContent="space-between"><Typography variant="body2" color="text.secondary">Base Fare</Typography><Typography variant="body2">₹{receipt.fare.baseFare}</Typography></Stack>
-                  <Stack direction="row" justifyContent="space-between"><Typography variant="body2" color="text.secondary">Distance Fare</Typography><Typography variant="body2">₹{receipt.fare.distanceFare}</Typography></Stack>
-                  {receipt.fare.helperCharge > 0 && <Stack direction="row" justifyContent="space-between"><Typography variant="body2" color="text.secondary">Loading Helper</Typography><Typography variant="body2">₹{receipt.fare.helperCharge}</Typography></Stack>}
-                  {receipt.fare.protectionFee > 0 && <Stack direction="row" justifyContent="space-between"><Typography variant="body2" color="text.secondary">Goods Protection</Typography><Typography variant="body2">₹{receipt.fare.protectionFee}</Typography></Stack>}
-                  <Stack direction="row" justifyContent="space-between"><Typography variant="body2" color="text.secondary">Platform Fee</Typography><Typography variant="body2">₹{receipt.fare.platformFee}</Typography></Stack>
-                  {receipt.fare.discount > 0 && <Stack direction="row" justifyContent="space-between"><Typography variant="body2" color="success.main">Promo Discount</Typography><Typography variant="body2" color="success.main">-₹{receipt.fare.discount}</Typography></Stack>}
-                  <Divider />
-                  <Stack direction="row" justifyContent="space-between"><Typography variant="subtitle1" fontWeight={800}>Total (Simulated)</Typography><Typography variant="subtitle1" fontWeight={800}>₹{receipt.fare.totalFare}</Typography></Stack>
-                </Stack>
-              </DialogContent>
-              <DialogActions><Button onClick={() => setReceipt(null)}>Close</Button></DialogActions>
-            </>
-          )}
-        </Dialog>
       </Container>
     </Box>
   );

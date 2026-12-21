@@ -1,196 +1,101 @@
-import React, { useState } from 'react';
-import {
-  Alert,
-  Avatar,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  Container,
-  Divider,
-  IconButton,
-  MenuItem,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
-import { MapPin, Plus, Save, Trash2, Truck } from 'lucide-react';
-import { Link as RouterLink } from 'react-router';
-import { StateFeedback } from '@/components/common/StateFeedback';
-import { CARRIER_LOCATIONS } from '@/data/locations';
+import React from 'react';
+import { Navigate, useNavigate } from 'react-router';
+import { Avatar, Box, Button, Card, Chip, Container, Divider, Stack, Typography } from '@mui/material';
+import { Logout as LogoutIcon } from '@mui/icons-material';
 import { useAuthStore } from '@/store/useAuthStore';
+import { ReferralCard } from '@/components/referral/ReferralCard';
 
 export const ProfilePage: React.FC = () => {
-  const { user, updateProfile, addSavedAddress, removeSavedAddress } = useAuthStore();
+  const { role, user, partner, clearAuth } = useAuthStore();
+  const navigate = useNavigate();
 
-  const [name, setName] = useState(user?.name ?? '');
-  const [email, setEmail] = useState(user?.email ?? '');
-  const [phone, setPhone] = useState(user?.phone ?? '');
-  const [preferredPayment, setPreferredPayment] = useState(user?.preferredPayment ?? 'upi');
-  const [savedNotice, setSavedNotice] = useState(false);
+  if (!role) return <Navigate to="/login" replace />;
 
-  const [addrLabel, setAddrLabel] = useState<'Warehouse' | 'Home' | 'Office' | 'Other'>('Warehouse');
-  const [addrLocId, setAddrLocId] = useState(CARRIER_LOCATIONS[0].id);
-
-  if (!user) {
-    return (
-      <Box className="vaygo-page-shell">
-        <Container maxWidth="sm">
-          <StateFeedback
-            type="empty"
-            title="You are signed out"
-            description="Sign in as a Customer or Partner to view and manage your profile."
-          />
-          <Box textAlign="center" mt={2}>
-            <Button component={RouterLink} to="/login" variant="contained" color="secondary">
-              Go to Login
-            </Button>
-          </Box>
-        </Container>
-      </Box>
-    );
-  }
-
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    updateProfile({ name, email, phone, preferredPayment });
-    setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 2500);
-  };
-
-  const handleAddAddress = () => {
-    const loc = CARRIER_LOCATIONS.find((l) => l.id === addrLocId);
-    if (!loc) return;
-    addSavedAddress({
-      id: `va-${Date.now()}`,
-      label: addrLabel,
-      locationId: loc.id,
-      address: loc.address,
-    });
-  };
+  const name = role === 'partner' ? partner?.name : user?.name;
+  const email = role === 'partner' ? partner?.email : user?.email;
+  const phone = role === 'partner' ? partner?.mobileNumber : user?.phone || user?.mobileNumber;
+  const sponsorSelfCode =
+    role === 'partner'
+      ? partner?.partnerId || ''
+      : user?.referralSelfCode || user?.linkedEshopyCustomerId || user?.customerId || phone || '';
 
   return (
-    <Box className="vaygo-page-shell">
-      <Container maxWidth="md">
-        <Typography variant="h4" fontWeight={800} mb={3}>
-          {user.role === 'partner' ? 'Partner Profile' : 'Customer Profile'}
-        </Typography>
-
-        <Stack spacing={3}>
-          <Card>
-            <CardContent sx={{ p: 3 }}>
-              <Stack direction="row" spacing={2} alignItems="center" mb={3} flexWrap="wrap">
-                <Avatar sx={{ width: 56, height: 56, bgcolor: '#111827', color: '#DC2626', fontSize: 22 }}>
-                  {user.name.charAt(0).toUpperCase()}
-                </Avatar>
-                <Box>
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <Typography variant="h6">{user.name}</Typography>
-                    <Chip
-                      size="small"
-                      label={user.role === 'partner' ? 'Partner / Driver' : 'Customer'}
-                      sx={{ bgcolor: '#FEF2F2', color: '#991B1B' }}
-                    />
-                  </Stack>
-                  <Typography variant="body2" color="text.secondary">
-                    Demo account since {user.memberSince}
-                  </Typography>
-                </Box>
-              </Stack>
-
-              {user.role === 'partner' && user.partnerDetails && (
-                <Alert icon={<Truck size={18} />} severity="info" sx={{ mb: 2.5 }}>
-                  <Typography variant="body2">
-                    <strong>Partner Vehicle:</strong> {user.partnerDetails.vehicleType} ({user.partnerDetails.vehicleModel}) · Plate:{' '}
-                    <strong>{user.partnerDetails.plateNumber}</strong> · DL: {user.partnerDetails.drivingLicenseNumber}
-                  </Typography>
-                  <Typography variant="caption" sx={{ display: 'block', mt: 0.5 }}>
-                    Base: {user.partnerDetails.city}, {user.partnerDetails.state} ({user.partnerDetails.pincode}) · Operating Pincodes:{' '}
-                    {user.partnerDetails.servicePincodes} · Status: {user.partnerDetails.licenseStatus}
-                  </Typography>
-                </Alert>
-              )}
-
-              {savedNotice && <Alert severity="success" sx={{ mb: 2 }}>Profile updated locally.</Alert>}
-
-              <Box component="form" onSubmit={handleSave}>
-                <Stack spacing={2}>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                    <TextField fullWidth label="Full Name" value={name} onChange={(e) => setName(e.target.value)} required />
-                    <TextField fullWidth label="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} required />
-                  </Stack>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                    <TextField fullWidth label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-                    <TextField
-                      fullWidth
-                      select
-                      label="Preferred Payment (Simulated)"
-                      value={preferredPayment}
-                      onChange={(e) => setPreferredPayment(e.target.value as 'upi' | 'card' | 'wallet' | 'cash')}
-                    >
-                      <MenuItem value="upi">UPI</MenuItem>
-                      <MenuItem value="card">Card</MenuItem>
-                      <MenuItem value="wallet">VaygoWallet</MenuItem>
-                      <MenuItem value="cash">Cash</MenuItem>
-                    </TextField>
-                  </Stack>
-                  <Box>
-                    <Button type="submit" variant="contained" color="secondary" startIcon={<Save size={16} />}>
-                      Save Changes
-                    </Button>
-                  </Box>
+    <Box sx={{ bgcolor: '#F9FAFB', minHeight: 'calc(100vh - 64px)', py: 4, pb: { xs: 10, md: 6 } }}>
+      <Container maxWidth="sm">
+        <Stack spacing={2.5}>
+          <Card sx={{ p: 3 }}>
+            <Stack spacing={2} alignItems="center" textAlign="center">
+              <Avatar sx={{ width: 64, height: 64, bgcolor: '#111827', fontSize: '1.5rem', fontWeight: 800 }}>
+                {(name || 'U').charAt(0).toUpperCase()}
+              </Avatar>
+              <Box>
+                <Typography variant="h6" fontWeight={800}>{name}</Typography>
+                <Stack direction="row" spacing={0.75} justifyContent="center" flexWrap="wrap" sx={{ mt: 0.75 }}>
+                  <Chip
+                    size="small"
+                    label={role === 'partner' ? `VAYGO PARTNER · ${partner?.partnerId}` : `VAYGO USER · ${sponsorSelfCode}`}
+                    sx={{ bgcolor: '#FEF2F2', color: '#DC2626', fontWeight: 800 }}
+                  />
+                  {role === 'customer' && user?.authSource === 'eshopy' && (
+                    <Chip size="small" label="E-Shopy Linked" sx={{ bgcolor: '#ECFDF5', color: '#047857', fontWeight: 800 }} />
+                  )}
                 </Stack>
               </Box>
-            </CardContent>
-          </Card>
+            </Stack>
 
-          <Card>
-            <CardContent sx={{ p: 3 }}>
-              <Typography variant="h6" mb={2}>Saved Warehouses &amp; Addresses</Typography>
-              <Stack spacing={1.25} mb={2.5}>
-                {user.savedAddresses.map((addr) => (
-                  <Stack key={addr.id} direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 1.5, border: '1px solid #E5E7EB', borderRadius: 2 }}>
-                    <Stack direction="row" spacing={1.5} alignItems="center">
-                      <MapPin size={18} color="#B91C1C" />
-                      <Box>
-                        <Typography variant="subtitle2" fontWeight={700}>{addr.label}</Typography>
-                        <Typography variant="caption" color="text.secondary">{addr.address}</Typography>
-                      </Box>
-                    </Stack>
-                    <IconButton aria-label="Remove address" onClick={() => removeSavedAddress(addr.id)} size="small">
-                      <Trash2 size={16} />
-                    </IconButton>
+            <Divider sx={{ my: 2.5 }} />
+
+            <Stack spacing={1.25}>
+              <Stack direction="row" justifyContent="space-between">
+                <Typography variant="body2" color="text.secondary">Mobile</Typography>
+                <Typography variant="body2" fontWeight={700}>{phone || '—'}</Typography>
+              </Stack>
+              <Stack direction="row" justifyContent="space-between">
+                <Typography variant="body2" color="text.secondary">Email</Typography>
+                <Typography variant="body2" fontWeight={700}>{email || '—'}</Typography>
+              </Stack>
+              {role === 'customer' && user?.referralName && (
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="body2" color="text.secondary">Sponsor</Typography>
+                  <Typography variant="body2" fontWeight={700}>
+                    {user.referralName} ({user.referralCode})
+                  </Typography>
+                </Stack>
+              )}
+              {role === 'partner' && (
+                <>
+                  <Stack direction="row" justifyContent="space-between">
+                    <Typography variant="body2" color="text.secondary">Vehicle</Typography>
+                    <Typography variant="body2" fontWeight={700}>{partner?.vehicleType} · {partner?.vehicleNumber}</Typography>
                   </Stack>
-                ))}
-              </Stack>
+                  <Stack direction="row" justifyContent="space-between">
+                    <Typography variant="body2" color="text.secondary">KYC Status</Typography>
+                    <Typography variant="body2" fontWeight={700} sx={{ textTransform: 'capitalize' }}>{partner?.kycStatus}</Typography>
+                  </Stack>
+                </>
+              )}
+            </Stack>
 
-              <Divider sx={{ mb: 2 }} />
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-                <TextField
-                  select
-                  size="small"
-                  label="Label"
-                  value={addrLabel}
-                  onChange={(e) => setAddrLabel(e.target.value as typeof addrLabel)}
-                  sx={{ minWidth: 130 }}
-                >
-                  <MenuItem value="Warehouse">Warehouse</MenuItem>
-                  <MenuItem value="Home">Home</MenuItem>
-                  <MenuItem value="Office">Office</MenuItem>
-                  <MenuItem value="Other">Other</MenuItem>
-                </TextField>
-                <TextField select size="small" fullWidth label="Hub Location" value={addrLocId} onChange={(e) => setAddrLocId(e.target.value)}>
-                  {CARRIER_LOCATIONS.map((loc) => (
-                    <MenuItem key={loc.id} value={loc.id}>{loc.name} — {loc.area}</MenuItem>
-                  ))}
-                </TextField>
-                <Button variant="contained" startIcon={<Plus size={16} />} onClick={handleAddAddress}>
-                  Add
-                </Button>
-              </Stack>
-            </CardContent>
+            <Button
+              fullWidth
+              variant="outlined"
+              color="error"
+              startIcon={<LogoutIcon />}
+              onClick={() => {
+                clearAuth();
+                navigate('/login');
+              }}
+              sx={{ mt: 3, fontWeight: 800 }}
+            >
+              Sign Out
+            </Button>
           </Card>
+
+          <ReferralCard
+            sponsorCode={sponsorSelfCode}
+            displayName={name || 'VayGo Member'}
+            isPartner={role === 'partner'}
+          />
         </Stack>
       </Container>
     </Box>
