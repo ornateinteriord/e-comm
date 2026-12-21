@@ -11,6 +11,7 @@ import orderRoutes from './routes/order.routes.js';
 import cartRoutes from './routes/cart.routes.js';
 import deliveryRoutes from './routes/delivery.routes.js';
 import carrierRoutes from './routes/carrier.routes.js';
+import taxiRoutes from './routes/taxi.routes.js';
 import mobilityBookingRoutes from './routes/mobility-booking.routes.js';
 import { triggerThrottledDispatchSweep } from './controllers/delivery.controller.js';
 import { Coupon } from './models/coupon.model.js';
@@ -65,8 +66,14 @@ const staticAllowed = [
   'https://eshopy.biz',
   'https://www.vaygo.biz',
   'https://vaygo.biz',
+  'https://partner.vaygo.biz',
   'https://www.odootaxi.com',
   'https://odootaxi.com',
+  'https://partner.odootaxi.com',
+  'http://localhost:5180',
+  'http://localhost:5181',
+  'http://localhost:5182',
+  'http://localhost:5183',
 ];
 const envAllowed = (process.env.ALLOWED_ORIGINS ?? '')
   .split(',')
@@ -212,6 +219,8 @@ app.use('/api/v1', deliveryRoutes);
 app.use(deliveryRoutes);
 app.use('/api/v1', carrierRoutes);
 app.use(carrierRoutes);
+app.use('/api/v1', taxiRoutes);
+app.use(taxiRoutes);
 app.use(mobilityBookingRoutes);
 app.use('/api/v1', orderRoutes);
 app.use('/api/v1/cart', cartRoutes);

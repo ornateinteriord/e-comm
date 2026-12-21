@@ -1,0 +1,47 @@
+{
+  "name": "odo-partner",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5183",
+    "build": "tsc --noEmit && vite build",
+    "deploy": "npx --yes wrangler deploy",
+    "preview": "vite preview --port 5183",
+    "typecheck": "tsc --noEmit",
+    "cap:sync": "pnpm build && npx cap sync android",
+    "cap:open:android": "npx cap open android",
+    "cap:build:android": "pnpm build && npx cap sync android",
+    "apk-push": "node ../../scripts/apk-push.mjs --app odo-partner"
+  },
+  "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/browser": "^8.0.5",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/geolocation": "^8.2.5",
+    "@emotion/react": "^11.13.3",
+    "@emotion/styled": "^11.13.0",
+    "@mui/icons-material": "^6.1.3",
+    "@mui/material": "^6.1.3",
+    "axios": "^1.7.7",
+    "lucide-react": "^0.447.0",
+    "maplibre-gl": "^4.7.1",
+    "qrcode": "^1.5.4",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "react-router": "^7.0.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@ornate/tsconfig": "workspace:*",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-react": "^4.3.2",
+    "sass": "^1.83.4",
+    "typescript": "^5.6.2",
+    "vite": "^5.4.8"
+  }
+}

@@ -1,0 +1,20 @@
+@use './variables' as *;
+
+@mixin respond-md {
+  @media (min-width: 900px) {
+    @content;
+  }
+}
+
+@mixin respond-lg {
+  @media (min-width: 1200px) {
+    @content;
+  }
+}
+
+@mixin vaygo-card {
+  background: $vaygo-white;
+  border: 1px solid $vaygo-border;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-sm;
+}

@@ -28,6 +28,7 @@ import {
 } from '../utils/jwt.js';
 import { uploadToImageKit } from '../utils/imagekit.js';
 import { buildDateRangeCondition } from '../utils/date-filter.js';
+import { lookupBrandReferral } from '../utils/brand-referral.js';
 import { createLogger } from '@ornate/logger';
 
 const log = createLogger('delivery-partner-controller');
@@ -77,6 +78,7 @@ const registerSchema = z
     idProofUrl: z.string().trim().optional(),
     lat: z.coerce.number().optional(),
     lng: z.coerce.number().optional(),
+    referralCode: z.string().trim().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.partnerProgram === 'rider') {
@@ -302,6 +304,30 @@ export async function registerDeliveryPartner(req: Request, res: Response): Prom
     );
     const isCreatedByAdmin = Boolean(isAdminActor && req.body.createdByAdmin);
     const verifyKycOnCreate = Boolean(isCreatedByAdmin && req.body.verifyKyc);
+
+    let sponsorFields: { referralCode?: string; referralName?: string; referralType?: string } = {};
+    if (data.partnerProgram === 'vaygo' && !isCreatedByAdmin) {
+      const refCheck = await lookupBrandReferral({
+        code: String(data.referralCode || ''),
+        brand: 'vaygo',
+        targetRole: 'partner',
+      });
+      if (!refCheck.valid) {
+        res.status(422).json({
+          success: false,
+          error: {
+            code: refCheck.errorCode || 'INVALID_REFERRAL_CODE',
+            message: refCheck.message || 'A valid Sponsor / Referral code is mandatory for VayGo Partner signup.',
+          },
+        });
+        return;
+      }
+      sponsorFields = {
+        referralCode: refCheck.referralCode,
+        referralName: refCheck.referralName,
+        referralType: refCheck.referralType,
+      };
+    }
     const incomingDeviceId = String(req.body?.deviceId || '').trim() || undefined;
     const incomingDeviceLabel = String(req.body?.deviceLabel || '').trim().slice(0, 80) || undefined;
     const incomingPlatform: 'native' | 'web' = req.body?.clientPlatform === 'native' ? 'native' : 'web';
@@ -320,6 +346,7 @@ export async function registerDeliveryPartner(req: Request, res: Response): Prom
     const partner = new DeliveryPartner({
       partnerId,
       partnerProgram: data.partnerProgram || 'rider',
+      ...sponsorFields,
       name: data.name,
       email: cleanEmail,
       mobileNumber: cleanMobile,

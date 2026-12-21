@@ -46,6 +46,7 @@ interface PartnerProgramCard {
   portalLabel: string;
   accent: string;
   LogoComponent: React.ComponentType<{ className?: string; style?: React.CSSProperties }>;
+  logoSrc?: string;
 }
 
 const PARTNER_PROGRAMS: PartnerProgramCard[] = [
@@ -79,9 +80,10 @@ const PARTNER_PROGRAMS: PartnerProgramCard[] = [
     ],
     vehiclesOrScope: 'Mini 3W · 3 Wheeler · Tata Ace · Pickup 8ft–22ft',
     payoutInfo: 'Prepaid Share',
-    portalLabel: 'VayGo Partner (Coming Soon)',
-    accent: '#FF7900',
+    portalLabel: 'partner.vaygo.biz',
+    accent: '#DC2626',
     LogoComponent: CarrierServiceIcon,
+    logoSrc: '/vaygo-partner-logo.png',
   },
   {
     key: 'seller',
@@ -113,9 +115,10 @@ const PARTNER_PROGRAMS: PartnerProgramCard[] = [
     ],
     vehiclesOrScope: 'Auto · Bike Taxi · Hatchback · Sedan · SUV',
     payoutInfo: 'Direct Fare',
-    portalLabel: 'Admin KYC Activation',
-    accent: '#CA8A04',
+    portalLabel: 'partner.odootaxi.com',
+    accent: '#FF8509',
     LogoComponent: TaxiServiceIcon,
+    logoSrc: '/odootaxi-partner-logo.png',
   },
 ];
 
@@ -287,19 +290,29 @@ export default function BecomePartnerPage() {
                       <Stack direction="row" spacing={1.5} alignItems="center">
                         <Box
                           sx={{
-                            width: 56,
+                            width: prog.logoSrc ? 72 : 56,
                             height: 56,
-                            p: 0.9,
+                            p: prog.logoSrc ? 0.5 : 0.9,
                             borderRadius: '14px',
-                            bgcolor: subtleBg,
+                            bgcolor: prog.logoSrc ? '#FFFFFF' : subtleBg,
                             border: `1.5px solid ${prog.accent}33`,
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             flexShrink: 0,
+                            overflow: 'hidden',
                           }}
                         >
-                          <Logo />
+                          {prog.logoSrc ? (
+                            <Box
+                              component="img"
+                              src={prog.logoSrc}
+                              alt={prog.name}
+                              sx={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                            />
+                          ) : (
+                            <Logo />
+                          )}
                         </Box>
                         <Box>
                           <Typography
@@ -487,19 +500,29 @@ export default function BecomePartnerPage() {
             <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
               <Box
                 sx={{
-                  width: 44,
+                  width: activeProgram.logoSrc ? 64 : 44,
                   height: 44,
-                  p: 0.65,
+                  p: activeProgram.logoSrc ? 0.4 : 0.65,
                   borderRadius: '10px',
-                  bgcolor: subtleBg,
+                  bgcolor: activeProgram.logoSrc ? '#FFFFFF' : subtleBg,
                   border: `1.5px solid ${activeProgram.accent}44`,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   flexShrink: 0,
+                  overflow: 'hidden',
                 }}
               >
-                <ActiveLogo />
+                {activeProgram.logoSrc ? (
+                  <Box
+                    component="img"
+                    src={activeProgram.logoSrc}
+                    alt={activeProgram.name}
+                    sx={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  />
+                ) : (
+                  <ActiveLogo />
+                )}
               </Box>
               <Box sx={{ minWidth: 0 }}>
                 <Typography

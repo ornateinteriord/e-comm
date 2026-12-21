@@ -45,11 +45,17 @@ const DELIVERY_PORTAL_URL = (
 ).replace(/\/+$/, '');
 
 const VAYGO_PORTAL_URL = (
-  import.meta.env.VITE_VAYGO_PORTAL_URL || 'https://www.vaygo.biz'
+  import.meta.env.VITE_VAYGO_PARTNER_URL ||
+  import.meta.env.VITE_VAYGO_APP_URL ||
+  import.meta.env.VITE_VAYGO_PORTAL_URL ||
+  'https://partner.vaygo.biz'
 ).replace(/\/+$/, '');
 
 const ODOTAXI_PORTAL_URL = (
-  import.meta.env.VITE_ODOTAXI_PORTAL_URL || 'https://odootaxi.com'
+  import.meta.env.VITE_ODOTAXI_PARTNER_URL ||
+  import.meta.env.VITE_ODOTAXI_APP_URL ||
+  import.meta.env.VITE_ODOTAXI_PORTAL_URL ||
+  'https://partner.odootaxi.com'
 ).replace(/\/+$/, '');
 
 const DEFAULT_R2_APK_URL = 'https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev/E-Shopy-Rider.apk';
@@ -170,12 +176,11 @@ const FLEET_CONFIG: Record<FleetPartnerKind, FleetMeta> = {
     registerEndpoint: '/taxi-partners/register',
     uploadEndpoint: '/taxi-partners/me/documents',
     vehicleOptions: [
-      { value: 'auto', label: 'Auto Rickshaw' },
-      { value: 'bike_taxi', label: 'Bike Taxi' },
-      { value: 'hatchback', label: 'Cab — Hatchback (Mini)' },
-      { value: 'sedan', label: 'Cab — Sedan (Prime)' },
-      { value: 'suv', label: 'Cab — SUV (6–7 Seater)' },
-      { value: 'luxury', label: 'Cab — Executive / Luxury' },
+      { value: 'auto', label: 'Auto', subtitle: '3-Seater Passenger', image: '/vehicles/taxi-auto.jpg' },
+      { value: 'hatchback', label: 'Mini (Hatchback)', subtitle: '4-Seater Compact', image: '/vehicles/taxi-hatchback.jpg' },
+      { value: 'sedan', label: 'Prime Sedan', subtitle: '4-Seater Comfort', image: '/vehicles/taxi-sedan.jpg' },
+      { value: 'suv', label: 'Prime SUV', subtitle: '6–7 Seater Spacious', image: '/vehicles/taxi-suv.jpg' },
+      { value: 'luxury', label: 'Executive Luxury', subtitle: 'Premium Sedan', image: '/vehicles/taxi-luxury.jpg' },
     ],
     defaultVehicle: 'sedan',
     showModelField: true,
@@ -604,7 +609,7 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
               <Button
                 variant="contained"
                 component="a"
-                href={cfg.loginPortalUrl}
+                href={`${cfg.loginPortalUrl.replace(/\/+$/, '')}/login?id=${encodeURIComponent(registeredPartner.partnerId)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 endIcon={<OpenIcon fontSize="small" />}
@@ -615,7 +620,11 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
                   '&:hover': { bgcolor: cfg.accentColor, opacity: 0.92 },
                 }}
               >
-                {cfg.loginPortalLabel || 'Login'}
+                {kind === 'vaygo'
+                  ? 'Open VayGo App & Login'
+                  : kind === 'taxi'
+                    ? 'Open ODOO Taxi App & Login'
+                    : cfg.loginPortalLabel || 'Login'}
               </Button>
             ) : null}
             <Button variant="text" onClick={handleReset} sx={{ fontWeight: 700, textTransform: 'none' }}>
@@ -651,7 +660,24 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
           }}
         >
           <Box>
-            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <Stack direction="row" spacing={1.25} alignItems="center" flexWrap="wrap">
+              {(kind === 'vaygo' || kind === 'taxi') && (
+                <Box
+                  component="img"
+                  src={kind === 'vaygo' ? '/vaygo-partner-logo.png' : '/odootaxi-partner-logo.png'}
+                  alt={kind === 'vaygo' ? 'VayGo Partner' : 'ODOO Taxi Partner'}
+                  sx={{
+                    height: 36,
+                    width: 'auto',
+                    objectFit: 'contain',
+                    bgcolor: '#FFFFFF',
+                    px: 0.75,
+                    py: 0.25,
+                    borderRadius: '8px',
+                    border: `1px solid ${hairline}`,
+                  }}
+                />
+              )}
               <Chip
                 size="small"
                 label={cfg.badgeText}
@@ -805,114 +831,94 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
           2. Vehicle &amp; License Credentials
         </Typography>
         <Grid container spacing={2} sx={{ mb: 3 }}>
-          {kind === 'taxi' ? (
-            <Grid item xs={12} sm={6}>
-              <TextField
-                select
-                fullWidth
-                required
-                size="small"
-                label="Vehicle Type"
-                value={vehicleType}
-                onChange={(e) => setVehicleType(e.target.value)}
-              >
-                {cfg.vehicleOptions.map((opt) => (
-                  <MenuItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-          ) : (
-            <Grid item xs={12}>
-              <Typography variant="caption" fontWeight={800} sx={{ color: 'text.secondary', display: 'block', mb: 1 }}>
-                Select Vehicle Type *
-              </Typography>
-              <Box
-                sx={{
-                  display: 'grid',
-                  gridTemplateColumns:
-                    kind === 'rider'
-                      ? 'repeat(2, minmax(0, 1fr))'
-                      : { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))' },
-                  gap: 1.25,
-                }}
-              >
-                {cfg.vehicleOptions.map((opt) => {
-                  const selected = vehicleType === opt.value;
-                  return (
-                    <Paper
-                      key={opt.value}
-                      elevation={0}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setVehicleType(opt.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setVehicleType(opt.value);
-                        }
-                      }}
-                      sx={{
-                        p: 1.25,
-                        cursor: 'pointer',
-                        textAlign: 'center',
-                        borderRadius: '10px',
-                        border: selected ? `2px solid ${cfg.accentColor}` : `1px solid ${hairline}`,
-                        bgcolor: selected
-                          ? isLight
-                            ? `${cfg.accentColor}0F`
-                            : `${cfg.accentColor}22`
-                          : isLight
-                            ? '#FFFFFF'
-                            : 'rgba(255,255,255,0.02)',
-                        boxShadow: selected ? `0 4px 14px ${cfg.accentColor}24` : 'none',
-                        transition: 'all 0.15s ease',
-                        '&:hover': {
-                          borderColor: cfg.accentColor,
-                        },
-                      }}
-                    >
-                      {opt.image && (
+          <Grid item xs={12}>
+            <Typography variant="caption" fontWeight={800} sx={{ color: 'text.secondary', display: 'block', mb: 1 }}>
+              Select Vehicle Type *
+            </Typography>
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns:
+                  kind === 'rider'
+                    ? 'repeat(2, minmax(0, 1fr))'
+                    : { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))' },
+                gap: 1.25,
+              }}
+            >
+              {cfg.vehicleOptions.map((opt) => {
+                const selected = vehicleType === opt.value;
+                return (
+                  <Paper
+                    key={opt.value}
+                    elevation={0}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setVehicleType(opt.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setVehicleType(opt.value);
+                      }
+                    }}
+                    sx={{
+                      p: 1.25,
+                      cursor: 'pointer',
+                      textAlign: 'center',
+                      borderRadius: '10px',
+                      border: selected ? `2px solid ${cfg.accentColor}` : `1px solid ${hairline}`,
+                      bgcolor: selected
+                        ? isLight
+                          ? `${cfg.accentColor}0F`
+                          : `${cfg.accentColor}22`
+                        : isLight
+                          ? '#FFFFFF'
+                          : 'rgba(255,255,255,0.02)',
+                      boxShadow: selected ? `0 4px 14px ${cfg.accentColor}24` : 'none',
+                      transition: 'all 0.15s ease',
+                      '&:hover': {
+                        borderColor: cfg.accentColor,
+                      },
+                    }}
+                  >
+                    {opt.image && (
+                      <Box
+                        sx={{
+                          bgcolor: '#FFFFFF',
+                          borderRadius: '8px',
+                          p: 0.5,
+                          mb: 0.75,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
                         <Box
+                          component="img"
+                          src={opt.image}
+                          alt={opt.label}
                           sx={{
-                            bgcolor: '#FFFFFF',
-                            borderRadius: '8px',
-                            p: 0.5,
-                            mb: 0.75,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
+                            width: '100%',
+                            maxWidth: kind === 'rider' ? 116 : 96,
+                            height: kind === 'rider' ? 88 : 68,
+                            objectFit: 'contain',
+                            display: 'block',
                           }}
-                        >
-                          <Box
-                            component="img"
-                            src={opt.image}
-                            alt={opt.label}
-                            sx={{
-                              width: '100%',
-                              maxWidth: kind === 'rider' ? 116 : 96,
-                              height: kind === 'rider' ? 88 : 68,
-                              objectFit: 'contain',
-                              display: 'block',
-                            }}
-                          />
-                        </Box>
-                      )}
-                      <Typography variant="body2" fontWeight={800} sx={{ fontSize: '0.82rem', lineHeight: 1.2 }}>
-                        {opt.label}
+                        />
+                      </Box>
+                    )}
+                    <Typography variant="body2" fontWeight={800} sx={{ fontSize: '0.82rem', lineHeight: 1.2 }}>
+                      {opt.label}
+                    </Typography>
+                    {opt.subtitle && (
+                      <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: '0.69rem', mt: 0.2 }}>
+                        {opt.subtitle}
                       </Typography>
-                      {opt.subtitle && (
-                        <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: '0.69rem', mt: 0.2 }}>
-                          {opt.subtitle}
-                        </Typography>
-                      )}
-                    </Paper>
-                  );
-                })}
-              </Box>
-            </Grid>
-          )}
+                    )}
+                  </Paper>
+                );
+              })}
+            </Box>
+          </Grid>
           {cfg.showModelField && (
             <Grid item xs={12} sm={6}>
               <TextField

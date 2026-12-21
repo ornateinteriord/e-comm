@@ -6,9 +6,12 @@ import type {
   EcommerceShippingConfig,
   PackersMoversFareConfig,
   TataAceHelperFareConfig,
+  TaxiVehicleRateConfig,
+  TaxiVehicleType,
   VayGoOutstationFareConfig,
 } from '@ornate/types';
 import { mergeDeliveryPayoutRules } from '../domain/delivery-lifecycle.js';
+import { mergeTaxiRates } from './taxi-ride.model.js';
 import {
   mergeCarrierRates,
   mergeEcommerceShipping,
@@ -27,6 +30,7 @@ export interface IDeliverySettings extends Document {
   vaygoOutstation?: VayGoOutstationFareConfig;
   packersMovers?: PackersMoversFareConfig;
   ecommerceShipping?: EcommerceShippingConfig;
+  taxiRates?: Partial<Record<TaxiVehicleType, TaxiVehicleRateConfig>>;
   updatedBy?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -43,6 +47,7 @@ const deliverySettingsSchema = new Schema<IDeliverySettings>(
     vaygoOutstation: { type: Schema.Types.Mixed, default: undefined },
     packersMovers: { type: Schema.Types.Mixed, default: undefined },
     ecommerceShipping: { type: Schema.Types.Mixed, default: undefined },
+    taxiRates: { type: Schema.Types.Mixed, default: undefined },
     updatedBy: { type: String },
   },
   {
@@ -66,6 +71,7 @@ export async function getDeliverySettings(): Promise<{
   vaygoOutstation: VayGoOutstationFareConfig;
   packersMovers: PackersMoversFareConfig;
   ecommerceShipping: EcommerceShippingConfig;
+  taxiRates: Record<TaxiVehicleType, TaxiVehicleRateConfig>;
   updatedBy?: string;
   updatedAt?: string;
 }> {
@@ -80,6 +86,7 @@ export async function getDeliverySettings(): Promise<{
       vaygoOutstation: mergeVayGoOutstationFares(null),
       packersMovers: mergePackersMoversFares(null),
       ecommerceShipping: mergeEcommerceShipping(null),
+      taxiRates: mergeTaxiRates(null),
     };
   }
   return {
@@ -91,6 +98,7 @@ export async function getDeliverySettings(): Promise<{
     vaygoOutstation: mergeVayGoOutstationFares(doc.vaygoOutstation),
     packersMovers: mergePackersMoversFares(doc.packersMovers),
     ecommerceShipping: mergeEcommerceShipping(doc.ecommerceShipping),
+    taxiRates: mergeTaxiRates(doc.taxiRates),
     updatedBy: doc.updatedBy,
     updatedAt: doc.updatedAt instanceof Date ? doc.updatedAt.toISOString() : undefined,
   };
@@ -105,6 +113,7 @@ export async function updateDeliverySettings(updates: {
   vaygoOutstation?: Partial<VayGoOutstationFareConfig>;
   packersMovers?: Partial<PackersMoversFareConfig>;
   ecommerceShipping?: Partial<EcommerceShippingConfig>;
+  taxiRates?: Partial<Record<TaxiVehicleType, Partial<TaxiVehicleRateConfig>>>;
   updatedBy?: string;
 }) {
   const setFields: Record<string, unknown> = {};
@@ -180,6 +189,18 @@ export async function updateDeliverySettings(updates: {
       ...updates.ecommerceShipping,
     });
   }
+  if (updates.taxiRates && typeof updates.taxiRates === 'object') {
+    const existing = await DeliverySettings.findOne({ key: 'global' }).select('taxiRates').lean();
+    const baseTaxi = mergeTaxiRates(existing?.taxiRates);
+    const nextTaxi: Partial<Record<TaxiVehicleType, TaxiVehicleRateConfig>> = { ...baseTaxi };
+    for (const [k, v] of Object.entries(updates.taxiRates)) {
+      const key = k as TaxiVehicleType;
+      if (baseTaxi[key] && v && typeof v === 'object') {
+        nextTaxi[key] = { ...baseTaxi[key], ...v };
+      }
+    }
+    setFields.taxiRates = mergeTaxiRates(nextTaxi);
+  }
   if (updates.updatedBy) {
     setFields.updatedBy = updates.updatedBy;
   }
@@ -199,6 +220,7 @@ export async function updateDeliverySettings(updates: {
     vaygoOutstation: mergeVayGoOutstationFares(doc?.vaygoOutstation),
     packersMovers: mergePackersMoversFares(doc?.packersMovers),
     ecommerceShipping: mergeEcommerceShipping(doc?.ecommerceShipping),
+    taxiRates: mergeTaxiRates(doc?.taxiRates),
     updatedBy: doc?.updatedBy,
     updatedAt: doc?.updatedAt instanceof Date ? doc.updatedAt.toISOString() : undefined,
   };

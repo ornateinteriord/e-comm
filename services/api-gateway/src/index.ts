@@ -74,8 +74,14 @@ const staticAllowedOrigins = [
   'https://eshopy.biz',
   'https://www.vaygo.biz',
   'https://vaygo.biz',
+  'https://partner.vaygo.biz',
   'https://www.odootaxi.com',
   'https://odootaxi.com',
+  'https://partner.odootaxi.com',
+  'http://localhost:5180',
+  'http://localhost:5181',
+  'http://localhost:5182',
+  'http://localhost:5183',
 ];
 
 const envAllowedOrigins = (process.env.ALLOWED_ORIGINS ?? '')
@@ -340,6 +346,10 @@ const serviceRoutes: Array<{ path: string; target: string }> = [
   { path: '/api/v1/admin/delivery', target: orderTarget },
   { path: '/api/v1/carrier', target: orderTarget },
   { path: '/api/v1/admin/carrier', target: orderTarget },
+  { path: '/api/v1/taxi', target: orderTarget },
+  { path: '/api/v1/admin/taxi', target: orderTarget },
+  { path: '/api/v1/vaygo/auth', target: authTarget },
+  { path: '/api/v1/odotaxi/auth', target: authTarget },
 
   // Seller Routes
   { path: '/api/v1/seller/products', target: productTarget },

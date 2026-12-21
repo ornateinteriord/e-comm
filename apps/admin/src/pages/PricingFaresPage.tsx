@@ -24,6 +24,7 @@ import {
   CurrencyRupee as RupeeIcon,
   HomeWork as PackersIcon,
   LocalShipping as VayGoIcon,
+  LocalTaxi as TaxiIcon,
   Save as SaveIcon,
   ShoppingCart as ShippingIcon,
   TwoWheeler as RiderIcon,
@@ -34,12 +35,22 @@ import type {
   EcommerceShippingConfig,
   PackersMoversFareConfig,
   TataAceHelperFareConfig,
+  TaxiVehicleRateConfig,
+  TaxiVehicleType,
   VayGoOutstationFareConfig,
 } from '@ornate/types';
 import api from '../api/client';
 import RiderPricingPanel from '../components/delivery/RiderPricingPanel';
 
-type PricingTabKey = 'rider' | 'vaygo' | 'packers-movers' | 'shipping';
+type PricingTabKey = 'rider' | 'vaygo' | 'packers-movers' | 'taxi' | 'shipping';
+
+const TAXI_VEHICLE_ORDER: TaxiVehicleType[] = [
+  'auto',
+  'hatchback',
+  'sedan',
+  'suv',
+  'luxury',
+];
 
 const VAYGO_VEHICLE_ORDER: CarrierVehicleOptionKey[] = [
   'mini_3w',
@@ -113,17 +124,62 @@ export default function PricingFaresPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab') as PricingTabKey | null;
   const activeTab: PricingTabKey =
-    tabParam === 'vaygo' || tabParam === 'packers-movers' || tabParam === 'shipping' || tabParam === 'rider'
+    tabParam === 'vaygo' ||
+    tabParam === 'packers-movers' ||
+    tabParam === 'taxi' ||
+    tabParam === 'shipping' ||
+    tabParam === 'rider'
       ? tabParam
       : 'rider';
 
   const [banner, setBanner] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
   const [carrierRates, setCarrierRates] = useState<Record<CarrierVehicleOptionKey, CarrierVehicleRateConfig> | null>(null);
+  const [taxiRates, setTaxiRates] = useState<Record<TaxiVehicleType, TaxiVehicleRateConfig> | null>(null);
   const [helperFares, setHelperFares] = useState<TataAceHelperFareConfig>(DEFAULT_HELPER);
   const [outstation, setOutstation] = useState<VayGoOutstationFareConfig>(DEFAULT_OUTSTATION);
   const [packersMovers, setPackersMovers] = useState<PackersMoversFareConfig>(DEFAULT_PM);
   const [shipping, setShipping] = useState<EcommerceShippingConfig>(DEFAULT_SHIPPING);
   const [maxRadiusKm, setMaxRadiusKm] = useState<number>(25);
+
+  const { data: taxiSettingsData, isLoading: taxiLoading } = useQuery<{
+    taxiRates: Record<TaxiVehicleType, TaxiVehicleRateConfig>;
+    maxAutoAssignRadiusKm?: number;
+  }>({
+    queryKey: ['admin-taxi-settings'],
+    queryFn: async () => {
+      const resp = await api.get('/admin/taxi/settings');
+      return resp.data?.data;
+    },
+    enabled: activeTab === 'taxi',
+  });
+
+  useEffect(() => {
+    if (taxiSettingsData?.taxiRates) {
+      setTaxiRates(taxiSettingsData.taxiRates);
+    }
+  }, [taxiSettingsData]);
+
+  const saveTaxiMutation = useMutation({
+    mutationFn: async (rates: Record<TaxiVehicleType, TaxiVehicleRateConfig>) => {
+      const resp = await api.patch('/admin/taxi/settings', { taxiRates: rates });
+      return resp.data;
+    },
+    onSuccess: (res) => {
+      if (res?.data?.taxiRates) setTaxiRates(res.data.taxiRates);
+      queryClient.invalidateQueries({ queryKey: ['admin-taxi-settings'] });
+      setBanner({ severity: 'success', text: res?.message || 'ODOO Taxi fare settings saved.' });
+    },
+    onError: (err: any) => {
+      setBanner({
+        severity: 'error',
+        text: err?.response?.data?.error?.message || 'Failed to save ODOO Taxi fares.',
+      });
+    },
+  });
+
+  const updateTaxiRate = (key: TaxiVehicleType, patch: Partial<TaxiVehicleRateConfig>) => {
+    setTaxiRates((prev) => (prev && prev[key] ? { ...prev, [key]: { ...prev[key], ...patch } } : prev));
+  };
 
   const { data: settingsData, isLoading } = useQuery<CarrierSettingsPayload>({
     queryKey: ['admin-pricing-fares-settings'],
@@ -228,6 +284,7 @@ export default function PricingFaresPage() {
           <Tab value="rider" icon={<RiderIcon fontSize="small" />} iconPosition="start" label="Rider (2-Wheeler)" />
           <Tab value="vaygo" icon={<VayGoIcon fontSize="small" />} iconPosition="start" label="VayGo (Carrier)" />
           <Tab value="packers-movers" icon={<PackersIcon fontSize="small" />} iconPosition="start" label="Packers & Movers" />
+          <Tab value="taxi" icon={<TaxiIcon fontSize="small" />} iconPosition="start" label="ODOO Taxi" />
           <Tab value="shipping" icon={<ShippingIcon fontSize="small" />} iconPosition="start" label="E-Commerce Shipping" />
         </Tabs>
       </Paper>
@@ -661,6 +718,127 @@ export default function PricingFaresPage() {
                 sx={{ bgcolor: '#FF7900', '&:hover': { bgcolor: '#E85D04' }, fontWeight: 800, px: 3 }}
               >
                 Save Packers &amp; Movers Fares
+              </Button>
+            </Stack>
+          </Paper>
+        )
+      )}
+
+      {activeTab === 'taxi' && (
+        taxiLoading || !taxiRates ? (
+          <Box sx={{ py: 8, textAlign: 'center' }}><CircularProgress /></Box>
+        ) : (
+          <Paper elevation={0} sx={{ p: 2.5, border: '1px solid #e2e8f0', borderRadius: 2.5 }}>
+            <Typography variant="subtitle1" fontWeight={800}>
+              ODOO Taxi Vehicle Fares
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2.5 }}>
+              Configure base fare, per-km rate, minimum fare, GST, and driver payout share for each ODOO Taxi category.
+            </Typography>
+
+            <Stack spacing={2}>
+              {TAXI_VEHICLE_ORDER.map((key) => {
+                const rate = taxiRates[key];
+                if (!rate) return null;
+                return (
+                  <Paper key={key} elevation={0} sx={{ p: 2, border: '1px solid #e2e8f0', borderRadius: 2, bgcolor: rate.enabled ? '#fff' : '#f8fafc' }}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+                      <Box>
+                        <Typography variant="subtitle2" fontWeight={800}>{rate.label}</Typography>
+                        <Typography variant="caption" color="text.secondary">{rate.subtitle} · {rate.seats} seat(s)</Typography>
+                      </Box>
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            checked={rate.enabled}
+                            onChange={(e) => updateTaxiRate(key, { enabled: e.target.checked })}
+                          />
+                        }
+                        label={<Typography variant="caption" fontWeight={800}>{rate.enabled ? 'ACTIVE' : 'OFF'}</Typography>}
+                      />
+                    </Stack>
+                    <Grid container spacing={1.5}>
+                      <Grid item xs={6} sm={4} md={2}>
+                        <TextField
+                          fullWidth
+                          size="small"
+                          type="number"
+                          label="Base Fare"
+                          value={paiseToRupees(rate.baseFarePaise)}
+                          onChange={(e) => updateTaxiRate(key, { baseFarePaise: rupeesToPaise(e.target.value) })}
+                          InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
+                        />
+                      </Grid>
+                      <Grid item xs={6} sm={4} md={2}>
+                        <TextField
+                          fullWidth
+                          size="small"
+                          type="number"
+                          label="Base KM"
+                          value={rate.baseDistanceKm}
+                          onChange={(e) => updateTaxiRate(key, { baseDistanceKm: Math.max(0, Number(e.target.value) || 0) })}
+                        />
+                      </Grid>
+                      <Grid item xs={6} sm={4} md={2}>
+                        <TextField
+                          fullWidth
+                          size="small"
+                          type="number"
+                          label="Per KM"
+                          value={paiseToRupees(rate.perKmPaise)}
+                          onChange={(e) => updateTaxiRate(key, { perKmPaise: rupeesToPaise(e.target.value) })}
+                          InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
+                        />
+                      </Grid>
+                      <Grid item xs={6} sm={4} md={2}>
+                        <TextField
+                          fullWidth
+                          size="small"
+                          type="number"
+                          label="Min Fare"
+                          value={paiseToRupees(rate.minFarePaise)}
+                          onChange={(e) => updateTaxiRate(key, { minFarePaise: rupeesToPaise(e.target.value) })}
+                          InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
+                        />
+                      </Grid>
+                      <Grid item xs={6} sm={4} md={2}>
+                        <TextField
+                          fullWidth
+                          size="small"
+                          type="number"
+                          label="GST"
+                          value={rate.gstPercent}
+                          onChange={(e) => updateTaxiRate(key, { gstPercent: Math.max(0, Number(e.target.value) || 0) })}
+                          InputProps={{ endAdornment: <InputAdornment position="end">%</InputAdornment> }}
+                        />
+                      </Grid>
+                      <Grid item xs={6} sm={4} md={2}>
+                        <TextField
+                          fullWidth
+                          size="small"
+                          type="number"
+                          label="Driver Share"
+                          value={rate.driverSharePercent}
+                          onChange={(e) => updateTaxiRate(key, { driverSharePercent: Math.max(1, Math.min(100, Number(e.target.value) || 80)) })}
+                          InputProps={{ endAdornment: <InputAdornment position="end">%</InputAdornment> }}
+                        />
+                      </Grid>
+                    </Grid>
+                  </Paper>
+                );
+              })}
+            </Stack>
+
+            <Divider sx={{ my: 2.5 }} />
+            <Stack direction="row" justifyContent="flex-end">
+              <Button
+                variant="contained"
+                startIcon={saveTaxiMutation.isPending ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
+                disabled={saveTaxiMutation.isPending}
+                onClick={() => saveTaxiMutation.mutate(taxiRates)}
+                sx={{ bgcolor: '#FF8509', '&:hover': { bgcolor: '#E67300' }, fontWeight: 800, px: 3 }}
+              >
+                Save ODOO Taxi Fares
               </Button>
             </Stack>
           </Paper>

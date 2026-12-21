@@ -1,6 +1,13 @@
 import { Router } from 'express';
 import {
   registerTaxiPartner,
+  loginTaxiPartner,
+  refreshTaxiPartner,
+  logoutTaxiPartner,
+  getTaxiPartnerMe,
+  updateTaxiPartnerAvailability,
+  updateTaxiPartnerLocation,
+  heartbeatTaxiPartner,
   uploadTaxiPartnerDocument,
   adminListTaxiPartners,
   adminCreateTaxiPartner,
@@ -16,6 +23,13 @@ import { uploadAvatarMiddleware } from '../utils/imagekit.js';
 const router: Router = Router();
 
 router.post('/taxi-partners/register', registerTaxiPartner);
+router.post('/taxi-partners/login', loginTaxiPartner);
+router.post('/taxi-partners/refresh', refreshTaxiPartner);
+router.post('/taxi-partners/logout', attachUser, logoutTaxiPartner);
+router.get('/taxi-partners/me', attachUser, requireAuth, getTaxiPartnerMe);
+router.patch('/taxi-partners/me/availability', attachUser, requireAuth, updateTaxiPartnerAvailability);
+router.post('/taxi-partners/me/location', attachUser, requireAuth, updateTaxiPartnerLocation);
+router.post('/taxi-partners/me/heartbeat', attachUser, requireAuth, heartbeatTaxiPartner);
 router.post(
   '/taxi-partners/me/documents',
   attachUser,
