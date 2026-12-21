@@ -19,7 +19,6 @@ import {
 } from '@mui/material';
 import {
   CheckCircle as VerifiedIcon,
-  Storefront as EshopyIcon,
   Visibility,
   VisibilityOff,
 } from '@mui/icons-material';
@@ -54,6 +53,7 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
   const [eshopyOpen, setEshopyOpen] = useState(false);
   const [eshopyId, setEshopyId] = useState('');
   const [eshopyPwd, setEshopyPwd] = useState('');
+  const [showEshopyPwd, setShowEshopyPwd] = useState(false);
   const [eshopyLoading, setEshopyLoading] = useState(false);
   const [eshopyError, setEshopyError] = useState('');
 
@@ -253,9 +253,28 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
                     <Button
                       fullWidth
                       variant="outlined"
-                      startIcon={<EshopyIcon />}
+                      startIcon={
+                        <Box
+                          component="img"
+                          src="/eshopy-favicon.png"
+                          alt="E-Shopy"
+                          sx={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'contain', display: 'block' }}
+                        />
+                      }
                       onClick={() => (setEshopyError(''), setEshopyOpen(true))}
-                      sx={{ py: 1.25, fontWeight: 800, borderColor: '#111827', color: '#111827' }}
+                      sx={{
+                        py: 1.25,
+                        fontWeight: 800,
+                        borderRadius: '8px',
+                        borderColor: '#E5E7EB',
+                        color: '#172B30',
+                        bgcolor: '#FFFFFF',
+                        '&:hover': {
+                          borderColor: '#FF7900',
+                          bgcolor: 'rgba(255, 121, 0, 0.06)',
+                          color: '#172B30',
+                        },
+                      }}
                     >
                       Login with E-Shopy Account
                     </Button>
@@ -352,25 +371,156 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
         onClose={() => setEshopyOpen(false)}
         title={
           <Stack direction="row" spacing={1} alignItems="center">
-            <EshopyIcon sx={{ color: '#DC2626' }} />
-            <span>Login with E-Shopy</span>
+            <Box
+              component="img"
+              src="/eshopy-favicon.png"
+              alt="E-Shopy"
+              sx={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'contain', display: 'block' }}
+            />
+            <span style={{ color: '#172B30' }}>Login with E-Shopy</span>
           </Stack>
         }
         subtitle="Sync your profile & unified referral ID"
+        headerBg="#FFFFFF"
+        headerColor="#172B30"
         desktopWidth={420}
       >
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Sign in with your E-Shopy credentials. Your profile and unified referral ID will sync automatically.
-        </Typography>
-        {eshopyError && <Alert severity="error" sx={{ mb: 2 }}>{eshopyError}</Alert>}
-        <Box component="form" onSubmit={handleLoginWithEshopy}>
-          <Stack spacing={1.75}>
-            <TextField fullWidth required label="E-Shopy Mobile / Email / ID" value={eshopyId} onChange={(e) => setEshopyId(e.target.value)} />
-            <TextField fullWidth required type="password" label="E-Shopy Password" value={eshopyPwd} onChange={(e) => setEshopyPwd(e.target.value)} />
-            <Button type="submit" fullWidth variant="contained" color="secondary" disabled={eshopyLoading} sx={{ py: 1.3, fontWeight: 800 }}>
-              {eshopyLoading ? <CircularProgress size={20} color="inherit" /> : 'Continue with E-Shopy'}
-            </Button>
-          </Stack>
+        <Box
+          sx={{
+            p: { xs: 2.5, sm: 3 },
+            borderRadius: '12px',
+            border: '1px solid #E5E7EB',
+            bgcolor: '#FFFFFF',
+            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.06)',
+          }}
+        >
+          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 2 }}>
+            <Box
+              component="img"
+              src="/eshopy-logo.svg"
+              alt="E-Shopy"
+              sx={{ height: 42, width: 'auto', maxWidth: 180, objectFit: 'contain' }}
+            />
+          </Box>
+          <Typography
+            variant="h6"
+            fontWeight={800}
+            textAlign="center"
+            letterSpacing="-0.02em"
+            sx={{ color: '#172B30', mb: 0.5 }}
+          >
+            Welcome back
+          </Typography>
+          <Typography
+            variant="body2"
+            textAlign="center"
+            sx={{ color: '#374151', mb: 2.5 }}
+          >
+            Sign in with your E-Shopy credentials. Your profile and unified referral ID will sync automatically.
+          </Typography>
+
+          {eshopyError && (
+            <Alert
+              severity="error"
+              sx={{
+                mb: 2,
+                borderRadius: '8px',
+                bgcolor: '#FEE4E2',
+                color: '#B42318',
+                '& .MuiAlert-icon': { color: '#D92D20' },
+              }}
+            >
+              {eshopyError}
+            </Alert>
+          )}
+
+          <Box component="form" onSubmit={handleLoginWithEshopy}>
+            <Stack spacing={2}>
+              <TextField
+                fullWidth
+                required
+                label="E-Shopy Mobile / Email / ID"
+                value={eshopyId}
+                onChange={(e) => {
+                  setEshopyId(e.target.value);
+                  if (eshopyError) setEshopyError('');
+                }}
+                autoComplete="username"
+                sx={{
+                  '& .MuiOutlinedInput-root': {
+                    borderRadius: '8px',
+                    '& fieldset': { borderColor: '#E5E7EB' },
+                    '&:hover fieldset': { borderColor: '#172B30' },
+                    '&.Mui-focused fieldset': { borderColor: '#FF7900' },
+                  },
+                  '& .MuiInputLabel-root.Mui-focused': { color: '#FF7900' },
+                }}
+              />
+              <TextField
+                fullWidth
+                required
+                type={showEshopyPwd ? 'text' : 'password'}
+                label="E-Shopy Password"
+                value={eshopyPwd}
+                onChange={(e) => {
+                  setEshopyPwd(e.target.value);
+                  if (eshopyError) setEshopyError('');
+                }}
+                autoComplete="current-password"
+                InputProps={{
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton
+                        aria-label="toggle E-Shopy password visibility"
+                        size="small"
+                        onClick={() => setShowEshopyPwd((p) => !p)}
+                        edge="end"
+                      >
+                        {showEshopyPwd ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                }}
+                sx={{
+                  '& .MuiOutlinedInput-root': {
+                    borderRadius: '8px',
+                    '& fieldset': { borderColor: '#E5E7EB' },
+                    '&:hover fieldset': { borderColor: '#172B30' },
+                    '&.Mui-focused fieldset': { borderColor: '#FF7900' },
+                  },
+                  '& .MuiInputLabel-root.Mui-focused': { color: '#FF7900' },
+                }}
+              />
+              <Button
+                type="submit"
+                fullWidth
+                size="large"
+                variant="contained"
+                disabled={eshopyLoading}
+                sx={{
+                  py: 1.4,
+                  borderRadius: '8px',
+                  fontWeight: 800,
+                  fontSize: '0.95rem',
+                  textTransform: 'none',
+                  bgcolor: '#FF7900',
+                  color: '#FFFFFF',
+                  boxShadow: 'none',
+                  '&:hover': { bgcolor: '#E85D04', boxShadow: 'none' },
+                  '&.Mui-disabled': { bgcolor: '#CBD5E1', color: '#64748B' },
+                }}
+              >
+                {eshopyLoading ? (
+                  <Stack direction="row" spacing={1.25} alignItems="center">
+                    <CircularProgress size={18} color="inherit" />
+                    <span>Signing in…</span>
+                  </Stack>
+                ) : (
+                  'Continue with E-Shopy'
+                )}
+              </Button>
+            </Stack>
+          </Box>
         </Box>
       </ResponsiveSheet>
     </Box>
