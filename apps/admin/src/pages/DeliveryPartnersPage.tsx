@@ -994,6 +994,23 @@ export default function DeliveryPartnersPage() {
                 </Paper>
               ))}
 
+              {(() => {
+                const docs = kycPartner.kycDocuments || {};
+                const missing: string[] = [];
+                if (kycPartner.vehicleType !== 'bicycle') {
+                  if (!docs.drivingLicenseNumber?.trim()) missing.push('Driving License Number');
+                  if (!docs.drivingLicenseUrl?.trim()) missing.push('Driving License Photo');
+                  if (!docs.vehicleRcUrl?.trim()) missing.push('Vehicle RC Photo');
+                }
+                if (!docs.idProofUrl?.trim()) missing.push('Government ID Proof');
+                if (missing.length === 0) return null;
+                return (
+                  <Alert severity="warning" sx={{ fontWeight: 600 }}>
+                    Cannot verify KYC until uploaded: <strong>{missing.join(', ')}</strong>.
+                  </Alert>
+                );
+              })()}
+
               <TextField
                 fullWidth
                 size="small"
@@ -1019,7 +1036,17 @@ export default function DeliveryPartnersPage() {
           <Button
             color="success"
             variant="contained"
-            disabled={isUpdatingKyc}
+            disabled={
+              isUpdatingKyc ||
+              Boolean(
+                kycPartner &&
+                  ((kycPartner.vehicleType !== 'bicycle' &&
+                    (!kycPartner.kycDocuments?.drivingLicenseNumber?.trim() ||
+                      !kycPartner.kycDocuments?.drivingLicenseUrl?.trim() ||
+                      !kycPartner.kycDocuments?.vehicleRcUrl?.trim())) ||
+                    !kycPartner.kycDocuments?.idProofUrl?.trim()),
+              )
+            }
             onClick={() => handleUpdateKyc('verified')}
           >
             Verify KYC

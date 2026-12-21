@@ -475,6 +475,14 @@ export default function PartnerAccountsPage() {
 
   const handleUpdateKyc = async (nextKyc: 'verified' | 'rejected') => {
     if (!kycTarget) return;
+    if (nextKyc === 'verified' && missingRequiredKycDocs.length > 0) {
+      setToast({
+        open: true,
+        message: `Cannot verify KYC. Missing required documents: ${missingRequiredKycDocs.join(', ')}.`,
+        severity: 'error',
+      });
+      return;
+    }
     if (nextKyc === 'rejected' && !kycRejectReason.trim()) {
       setKycRejectError('Provide a rejection reason so the partner knows what to re-upload.');
       return;
@@ -638,6 +646,22 @@ export default function PartnerAccountsPage() {
         ? [{ label: 'Commercial Permit / Badge', url: docs.permitUrl }]
         : []),
     ];
+  }, [kycTarget]);
+
+  const missingRequiredKycDocs = useMemo(() => {
+    if (!kycTarget) return [] as string[];
+    const docs = (kycTarget.rawRider?.kycDocuments || kycTarget.rawTaxi?.kycDocuments || {}) as Record<
+      string,
+      string | undefined
+    >;
+    const missing: string[] = [];
+    if (kycTarget.vehicleType !== 'bicycle') {
+      if (!docs.drivingLicenseNumber?.trim()) missing.push('Driving License Number');
+      if (!docs.drivingLicenseUrl?.trim()) missing.push('Driving License Photo');
+      if (!docs.vehicleRcUrl?.trim()) missing.push('Vehicle RC Photo');
+    }
+    if (!docs.idProofUrl?.trim()) missing.push('Government ID Proof');
+    return missing;
   }, [kycTarget]);
 
   return (
@@ -1082,6 +1106,13 @@ export default function PartnerAccountsPage() {
                 </Paper>
               ))}
 
+              {missingRequiredKycDocs.length > 0 && (
+                <Alert severity="warning" sx={{ fontWeight: 600 }}>
+                  Cannot verify &amp; activate until required KYC files are uploaded:{' '}
+                  <strong>{missingRequiredKycDocs.join(', ')}</strong>.
+                </Alert>
+              )}
+
               <TextField
                 fullWidth
                 size="small"
@@ -1112,7 +1143,7 @@ export default function PartnerAccountsPage() {
           <Button
             color="success"
             variant="contained"
-            disabled={isUpdatingKyc}
+            disabled={isUpdatingKyc || missingRequiredKycDocs.length > 0}
             onClick={() => void handleUpdateKyc('verified')}
           >
             Verify &amp; Activate

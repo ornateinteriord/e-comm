@@ -1735,6 +1735,24 @@ export async function adminUpdateDeliveryPartnerKyc(req: Request, res: Response)
 
     partner.kycStatus = kycStatus;
     if (kycStatus === 'verified') {
+      if (!isPartnerKycComplete(partner)) {
+        const docs = partner.kycDocuments || {};
+        const missing: string[] = [];
+        if (partner.vehicleType !== 'bicycle') {
+          if (!docs.drivingLicenseNumber?.trim()) missing.push('Driving License Number');
+          if (!docs.drivingLicenseUrl?.trim()) missing.push('Driving License Photo');
+          if (!docs.vehicleRcUrl?.trim()) missing.push('Vehicle RC Photo');
+        }
+        if (!docs.idProofUrl?.trim()) missing.push('Government ID Proof');
+        res.status(422).json({
+          success: false,
+          error: {
+            code: 'KYC_DOCS_INCOMPLETE',
+            message: `Cannot verify & activate KYC. Missing required documents: ${missing.join(', ') || 'KYC files'}.`,
+          },
+        });
+        return;
+      }
       partner.kycVerifiedAt = new Date();
       partner.kycRejectionReason = undefined;
       if (partner.status === 'pending_approval') {
@@ -1865,6 +1883,24 @@ export async function adminUpdateDeliveryPartnerDetails(req: Request, res: Respo
     }
 
     if (kycStatus && ['unverified', 'submitted', 'verified', 'rejected'].includes(kycStatus)) {
+      if (kycStatus === 'verified' && !isPartnerKycComplete(partner)) {
+        const docs = partner.kycDocuments || {};
+        const missing: string[] = [];
+        if (partner.vehicleType !== 'bicycle') {
+          if (!docs.drivingLicenseNumber?.trim()) missing.push('Driving License Number');
+          if (!docs.drivingLicenseUrl?.trim()) missing.push('Driving License Photo');
+          if (!docs.vehicleRcUrl?.trim()) missing.push('Vehicle RC Photo');
+        }
+        if (!docs.idProofUrl?.trim()) missing.push('Government ID Proof');
+        res.status(422).json({
+          success: false,
+          error: {
+            code: 'KYC_DOCS_INCOMPLETE',
+            message: `Cannot mark KYC as verified. Missing required documents: ${missing.join(', ') || 'KYC files'}.`,
+          },
+        });
+        return;
+      }
       partner.kycStatus = kycStatus;
       if (kycStatus === 'verified') {
         partner.kycVerifiedAt = new Date();
