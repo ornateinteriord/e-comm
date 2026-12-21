@@ -18,10 +18,12 @@ import {
 } from '@mui/material';
 import {
   Check as AcceptIcon,
+  CheckCircle as DoneIcon,
   Close as RejectIcon,
   Navigation as NavigateIcon,
   Refresh as RefreshIcon,
   UploadFile as UploadIcon,
+  VerifiedUser as KycBadgeIcon,
 } from '@mui/icons-material';
 import { api, getApiErrorMessage } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -161,111 +163,232 @@ export const PartnerDashboardPage: React.FC = () => {
   const activeTrip = assignments.find((a) => ['accepted', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_customer'].includes(a.status));
   const completed = assignments.filter((a) => a.status === 'delivered');
 
+  const isActive = partner?.status === 'active';
+  const kycDocs = [
+    { key: 'drivingLicenseUrl', label: 'Driving License', hint: 'Front side' },
+    { key: 'vehicleRcUrl', label: 'Vehicle RC', hint: 'RC book/card' },
+    { key: 'idProofUrl', label: 'Aadhaar / ID', hint: 'Govt. ID proof' },
+    { key: 'profilePhotoUrl', label: 'Driver Photo', hint: 'Clear selfie' },
+  ];
+  const uploadedDocCount = kycDocs.filter((d) => Boolean(partner?.kycDocuments?.[d.key])).length;
+
   return (
-    <Box sx={{ bgcolor: '#F9FAFB', minHeight: 'calc(100vh - 64px)', py: 3, pb: { xs: 10, md: 6 } }}>
-      <Container maxWidth="md">
-        <Stack spacing={2.5}>
-          {/* Partner Header & Online Toggle */}
-          <Card sx={{ p: 2.5, bgcolor: '#111827', color: '#FFFFFF', border: 0 }}>
-            <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} gap={2}>
-              <Box>
-                <Chip
-                  size="small"
-                  label={`${partner?.partnerId || ''} · ${String(partner?.status || 'pending').replace(/_/g, ' ').toUpperCase()}`}
-                  sx={{ bgcolor: 'rgba(220,38,38,0.22)', color: '#FCA5A5', fontWeight: 800, mb: 0.75 }}
-                />
-                <Typography variant="h5" fontWeight={800}>{partner?.name}</Typography>
-                <Typography variant="caption" sx={{ color: '#D1D5DB' }}>
-                  {partner?.vehicleType} · {partner?.vehicleNumber} · {partner?.city}
+    <Box sx={{ bgcolor: '#F3F4F6', minHeight: 'calc(100vh - 64px)', py: { xs: 2, md: 3.5 }, pb: { xs: 12, md: 6 } }}>
+      <Container maxWidth="lg">
+        {banner && (
+          <Alert severity={banner.severity} onClose={() => setBanner(null)} sx={{ mb: 2, borderRadius: 2.5 }}>
+            {banner.text}
+          </Alert>
+        )}
+
+        <Grid container spacing={2.5} alignItems="flex-start">
+          {/* Left Column: Duty Deck + KPIs + KYC */}
+          <Grid item xs={12} md={5}>
+            <Stack spacing={2}>
+              {/* Partner Duty Header (Inspired by E-Shopy Rider deck) */}
+              <Card
+                sx={{
+                  p: { xs: 2, sm: 2.5 },
+                  bgcolor: '#111827',
+                  color: '#FFFFFF',
+                  border: 0,
+                  borderRadius: 3,
+                  boxShadow: '0 10px 28px rgba(17, 24, 39, 0.16)',
+                }}
+              >
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+                  <Chip
+                    size="small"
+                    label={`${partner?.partnerId || 'PARTNER'} · ${String(partner?.status || 'pending').replace(/_/g, ' ').toUpperCase()}`}
+                    sx={{
+                      bgcolor: isActive ? 'rgba(16,185,129,0.2)' : 'rgba(220,38,38,0.22)',
+                      color: isActive ? '#6EE7B7' : '#FCA5A5',
+                      fontWeight: 800,
+                      fontSize: '0.68rem',
+                      letterSpacing: '0.03em',
+                    }}
+                  />
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => void refreshProfileAndJobs()}
+                    aria-label="Refresh dashboard"
+                    sx={{
+                      borderColor: 'rgba(255,255,255,0.22)',
+                      color: '#FFFFFF',
+                      minWidth: 36,
+                      width: 36,
+                      height: 36,
+                      p: 0,
+                      borderRadius: 2,
+                      '&:hover': { borderColor: 'rgba(255,255,255,0.5)', bgcolor: 'rgba(255,255,255,0.08)' },
+                    }}
+                  >
+                    <RefreshIcon fontSize="small" />
+                  </Button>
+                </Stack>
+
+                <Typography variant="h5" fontWeight={900} sx={{ lineHeight: 1.2 }}>
+                  {partner?.name}
                 </Typography>
-              </Box>
-              <Stack direction="row" spacing={1.5} alignItems="center">
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={Boolean(isOnline)}
-                      disabled={partner?.status !== 'active'}
-                      onChange={(e) => void toggleDuty(e.target.checked)}
-                      color="secondary"
+                <Typography variant="body2" sx={{ color: '#9CA3AF', mt: 0.4 }}>
+                  {String(partner?.vehicleType || '').replace(/_/g, ' ').toUpperCase()} · {partner?.vehicleNumber} · {partner?.city}
+                </Typography>
+
+                <Box
+                  sx={{
+                    mt: 2,
+                    px: 1.75,
+                    py: 1,
+                    borderRadius: 2.5,
+                    bgcolor: isOnline ? 'rgba(16,185,129,0.14)' : 'rgba(255,255,255,0.06)',
+                    border: `1px solid ${isOnline ? 'rgba(52,211,153,0.4)' : 'rgba(255,255,255,0.12)'}`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <Box
+                      sx={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: '50%',
+                        bgcolor: isOnline ? '#10B981' : '#6B7280',
+                      }}
                     />
-                  }
-                  label={
-                    <Typography fontWeight={800} sx={{ color: isOnline ? '#34D399' : '#9CA3AF' }}>
-                      {isOnline ? 'ONLINE' : 'OFFLINE'}
-                    </Typography>
-                  }
-                />
-                <Button size="small" variant="outlined" onClick={() => void refreshProfileAndJobs()} sx={{ borderColor: 'rgba(255,255,255,0.25)', color: '#FFFFFF', minWidth: 36 }}>
-                  <RefreshIcon fontSize="small" />
-                </Button>
-              </Stack>
-            </Stack>
-          </Card>
+                    <Box>
+                      <Typography fontWeight={800} fontSize="0.88rem" sx={{ color: isOnline ? '#34D399' : '#E5E7EB', lineHeight: 1.2 }}>
+                        {isOnline ? 'ONLINE · Accepting Loads' : 'OFFLINE'}
+                      </Typography>
+                      {!isActive && (
+                        <Typography variant="caption" sx={{ color: '#FCA5A5', fontSize: '0.68rem' }}>
+                          Waiting for Admin KYC activation
+                        </Typography>
+                      )}
+                    </Box>
+                  </Stack>
+                  <FormControlLabel
+                    sx={{ m: 0 }}
+                    control={
+                      <Switch
+                        checked={Boolean(isOnline)}
+                        disabled={!isActive}
+                        onChange={(e) => void toggleDuty(e.target.checked)}
+                        color="success"
+                      />
+                    }
+                    label=""
+                  />
+                </Box>
+              </Card>
 
-          {banner && <Alert severity={banner.severity} onClose={() => setBanner(null)}>{banner.text}</Alert>}
-
-          {/* Pending Approval / KYC Upload */}
-          {(partner?.status !== 'active' || partner?.kycStatus !== 'verified') && (
-            <Card sx={{ p: 2.5 }}>
-              <Typography fontWeight={800} sx={{ mb: 0.5 }}>KYC Verification ({partner?.kycStatus || 'unverified'})</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Upload your documents so Admin can activate your VayGo account for live bookings.
-              </Typography>
+              {/* KPI Summary Row */}
               <Grid container spacing={1.25}>
-                {[
-                  { key: 'drivingLicenseUrl', label: 'Driving License' },
-                  { key: 'vehicleRcUrl', label: 'Vehicle RC' },
-                  { key: 'idProofUrl', label: 'Aadhaar / ID Proof' },
-                  { key: 'profilePhotoUrl', label: 'Driver Photo' },
-                ].map((doc) => {
-                  const done = Boolean(partner?.kycDocuments?.[doc.key]);
-                  return (
-                    <Grid item xs={6} sm={3} key={doc.key}>
-                      <Button
-                        component="label"
-                        fullWidth
-                        size="small"
-                        variant={done ? 'outlined' : 'contained'}
-                        color={done ? 'success' : 'primary'}
-                        startIcon={uploadingDoc === doc.key ? <CircularProgress size={14} color="inherit" /> : <UploadIcon />}
-                        sx={{ py: 1.2, fontWeight: 700 }}
-                      >
-                        {done ? `${doc.label} ✓` : doc.label}
-                        <input hidden type="file" accept="image/*" onChange={(e) => void handleDocUpload(doc.key, e.target.files?.[0])} />
-                      </Button>
-                    </Grid>
-                  );
-                })}
+                <Grid item xs={4}>
+                  <Card sx={{ p: { xs: 1.5, sm: 2 }, textAlign: 'center', borderRadius: 2.5, border: '1px solid #E5E7EB', boxShadow: 'none' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">Trips</Typography>
+                    <Typography variant="h5" fontWeight={900} sx={{ fontVariantNumeric: 'tabular-nums', mt: 0.25 }}>
+                      {partner?.totalDeliveries ?? completed.length}
+                    </Typography>
+                  </Card>
+                </Grid>
+                <Grid item xs={4}>
+                  <Card sx={{ p: { xs: 1.5, sm: 2 }, textAlign: 'center', borderRadius: 2.5, border: '1px solid #E5E7EB', boxShadow: 'none' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">Earnings</Typography>
+                    <Typography variant="h5" fontWeight={900} color="#DC2626" sx={{ fontVariantNumeric: 'tabular-nums', mt: 0.25 }}>
+                      ₹{Math.round((partner?.totalEarningsPaise || 0) / 100)}
+                    </Typography>
+                  </Card>
+                </Grid>
+                <Grid item xs={4}>
+                  <Card sx={{ p: { xs: 1.5, sm: 2 }, textAlign: 'center', borderRadius: 2.5, border: '1px solid #E5E7EB', boxShadow: 'none' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">Rating</Typography>
+                    <Typography variant="h5" fontWeight={900} sx={{ fontVariantNumeric: 'tabular-nums', mt: 0.25 }}>
+                      {(partner?.rating ?? 5).toFixed(1)}
+                    </Typography>
+                  </Card>
+                </Grid>
               </Grid>
-            </Card>
-          )}
 
-          {/* KPI Summary */}
-          <Grid container spacing={1.5}>
-            <Grid item xs={4}>
-              <Card sx={{ p: 2, textAlign: 'center' }}>
-                <Typography variant="caption" color="text.secondary" fontWeight={700}>Trips</Typography>
-                <Typography variant="h5" fontWeight={900}>{partner?.totalDeliveries ?? completed.length}</Typography>
-              </Card>
-            </Grid>
-            <Grid item xs={4}>
-              <Card sx={{ p: 2, textAlign: 'center' }}>
-                <Typography variant="caption" color="text.secondary" fontWeight={700}>Earnings</Typography>
-                <Typography variant="h5" fontWeight={900} color="#DC2626">
-                  ₹{Math.round((partner?.totalEarningsPaise || 0) / 100)}
-                </Typography>
-              </Card>
-            </Grid>
-            <Grid item xs={4}>
-              <Card sx={{ p: 2, textAlign: 'center' }}>
-                <Typography variant="caption" color="text.secondary" fontWeight={700}>Rating</Typography>
-                <Typography variant="h5" fontWeight={900}>{(partner?.rating ?? 5).toFixed(1)}</Typography>
-              </Card>
-            </Grid>
+              {/* Pending Approval / KYC Upload Checklist */}
+              {(partner?.status !== 'active' || partner?.kycStatus !== 'verified') && (
+                <Card sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, border: '1px solid #E5E7EB', boxShadow: 'none' }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
+                    <Stack direction="row" spacing={0.75} alignItems="center">
+                      <KycBadgeIcon sx={{ fontSize: 19, color: '#DC2626' }} />
+                      <Typography fontWeight={800} fontSize="0.98rem">KYC Verification</Typography>
+                    </Stack>
+                    <Chip
+                      size="small"
+                      label={`${uploadedDocCount}/${kycDocs.length} Uploaded`}
+                      color={uploadedDocCount === kycDocs.length ? 'success' : 'warning'}
+                      sx={{ fontWeight: 800, fontSize: '0.68rem', height: 22 }}
+                    />
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.75 }}>
+                    Status: <strong style={{ textTransform: 'uppercase' }}>{partner?.kycStatus || 'unverified'}</strong> · Upload clear photos so Admin can verify &amp; activate your account.
+                  </Typography>
+                  <Grid container spacing={1.25}>
+                    {kycDocs.map((doc) => {
+                      const done = Boolean(partner?.kycDocuments?.[doc.key]);
+                      const busy = uploadingDoc === doc.key;
+                      return (
+                        <Grid item xs={6} key={doc.key}>
+                          <Box
+                            component="label"
+                            sx={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              textAlign: 'center',
+                              height: '100%',
+                              minHeight: 102,
+                              p: 1.25,
+                              borderRadius: 2.5,
+                              cursor: busy ? 'wait' : 'pointer',
+                              border: `1.5px ${done ? 'solid #10B981' : 'dashed #CBD5E1'}`,
+                              bgcolor: done ? '#ECFDF5' : '#F8FAFC',
+                              transition: 'all 0.15s ease',
+                              '&:hover': { borderColor: done ? '#059669' : '#DC2626', bgcolor: done ? '#D1FAE5' : '#FEF2F2' },
+                            }}
+                          >
+                            {busy ? (
+                              <CircularProgress size={20} color="secondary" sx={{ mb: 0.75 }} />
+                            ) : done ? (
+                              <DoneIcon sx={{ fontSize: 22, color: '#059669', mb: 0.5 }} />
+                            ) : (
+                              <UploadIcon sx={{ fontSize: 22, color: '#64748B', mb: 0.5 }} />
+                            )}
+                            <Typography variant="caption" fontWeight={800} sx={{ color: done ? '#065F46' : '#111827', lineHeight: 1.25 }}>
+                              {doc.label}
+                            </Typography>
+                            <Typography variant="caption" sx={{ fontSize: '0.66rem', color: done ? '#047857' : '#64748B', mt: 0.25 }}>
+                              {done ? 'Uploaded ✓' : doc.hint}
+                            </Typography>
+                            <input
+                              hidden
+                              type="file"
+                              accept="image/*"
+                              disabled={busy}
+                              onChange={(e) => void handleDocUpload(doc.key, e.target.files?.[0])}
+                            />
+                          </Box>
+                        </Grid>
+                      );
+                    })}
+                  </Grid>
+                </Card>
+              )}
+            </Stack>
           </Grid>
 
+          {/* Right Column: Live Requests + Active Trip + Recent Completed Trips */}
+          <Grid item xs={12} md={7}>
+            <Stack spacing={2}>
           {loading ? (
-            <Box sx={{ py: 6, textAlign: 'center' }}><CircularProgress color="secondary" /></Box>
+            <Card sx={{ py: 6, textAlign: 'center', borderRadius: 3 }}><CircularProgress color="secondary" /></Card>
           ) : (
             <>
               {/* Incoming Booking Requests */}
@@ -387,10 +510,10 @@ export const PartnerDashboardPage: React.FC = () => {
               })()}
 
               {/* Completed Trip History */}
-              <Card sx={{ p: 2.5 }}>
+              <Card sx={{ p: 2.5, borderRadius: 3, border: '1px solid #E5E7EB', boxShadow: 'none' }}>
                 <Typography fontWeight={800} sx={{ mb: 1.5 }}>Recent Completed Trips</Typography>
                 {completed.length === 0 ? (
-                  <Typography variant="body2" color="text.secondary">No completed trips yet.</Typography>
+                  <Typography variant="body2" color="text.secondary">No completed trips yet. Go online to receive VayGo bookings.</Typography>
                 ) : (
                   <Stack spacing={1}>
                     {completed.slice(0, 10).map((t) => (
@@ -407,7 +530,9 @@ export const PartnerDashboardPage: React.FC = () => {
               </Card>
             </>
           )}
-        </Stack>
+            </Stack>
+          </Grid>
+        </Grid>
       </Container>
     </Box>
   );

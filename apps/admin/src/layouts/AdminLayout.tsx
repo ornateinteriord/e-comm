@@ -313,7 +313,7 @@ export default function AdminLayout() {
       )}
 
       {/* Main Content Area */}
-      <Box sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+      <Box sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', minWidth: 0, width: '100%', maxWidth: '100%', overflowX: 'clip' }}>
         {/* Top Header Bar */}
         <AppBar
           position="sticky"
@@ -325,14 +325,14 @@ export default function AdminLayout() {
             color: '#0f172a',
           }}
         >
-          <Toolbar sx={{ px: { xs: 2, md: 4 }, display: 'flex', justifyContent: 'space-between' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Toolbar sx={{ px: { xs: 1.5, md: 4 }, display: 'flex', justifyContent: 'space-between', minHeight: { xs: 56, md: 64 } }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
               {isMobile && (
-                <IconButton onClick={() => setMobileDrawerOpen(true)} sx={{ color: '#0f172a' }}>
+                <IconButton onClick={() => setMobileDrawerOpen(true)} aria-label="Open menu" sx={{ color: '#0f172a', flexShrink: 0 }}>
                   <MenuIcon />
                 </IconButton>
               )}
-              <Typography variant="subtitle1" fontWeight={800} sx={{ letterSpacing: '-0.02em', color: '#0f172a' }}>
+              <Typography variant="subtitle1" fontWeight={800} noWrap sx={{ letterSpacing: '-0.02em', color: '#0f172a', fontSize: { xs: '0.98rem', md: '1.05rem' } }}>
                 {NAV_ITEMS.find((n) => n.path === '/' ? location.pathname === '/' : location.pathname.startsWith(n.path))?.text || 'Console'}
               </Typography>
             </Box>
@@ -354,7 +354,7 @@ export default function AdminLayout() {
         </AppBar>
 
         {/* Content Body */}
-        <Box component="main" sx={{ flexGrow: 1, p: { xs: 2, sm: 3, md: 4 } }}>
+        <Box component="main" sx={{ flexGrow: 1, p: { xs: 1.25, sm: 2.5, md: 4 }, minWidth: 0, width: '100%' }}>
           <ErrorBoundary key={location.pathname}>
             <Outlet />
           </ErrorBoundary>

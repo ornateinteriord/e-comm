@@ -646,6 +646,22 @@ export async function adminUpdateTaxiPartnerKyc(req: Request, res: Response): Pr
 
     partner.kycStatus = kycStatus;
     if (kycStatus === 'verified') {
+      if (!isTaxiPartnerKycComplete(partner)) {
+        const docs = partner.kycDocuments || {};
+        const missing: string[] = [];
+        if (!docs.drivingLicenseNumber?.trim()) missing.push('Driving License Number');
+        if (!docs.drivingLicenseUrl?.trim()) missing.push('Driving License Photo');
+        if (!docs.vehicleRcUrl?.trim()) missing.push('Vehicle RC Photo');
+        if (!docs.idProofUrl?.trim()) missing.push('Government ID Proof');
+        res.status(422).json({
+          success: false,
+          error: {
+            code: 'KYC_DOCS_INCOMPLETE',
+            message: `Cannot verify & activate KYC. Missing required documents: ${missing.join(', ') || 'KYC files'}.`,
+          },
+        });
+        return;
+      }
       partner.kycVerifiedAt = new Date();
       partner.kycRejectionReason = undefined;
       if (partner.status === 'pending_approval') {

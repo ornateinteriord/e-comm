@@ -16,10 +16,56 @@
 
 html, body, #root {
   width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   margin: 0;
   padding: 0;
   text-align: left;
+  overflow-x: clip;
+}
+
+/* Mobile-friendly scrollable tables & responsive dialogs across all Admin pages */
+.MuiTableContainer-root {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 899.95px) {
+  .MuiTable-root {
+    min-width: 640px;
+  }
+
+  .MuiTypography-h4 {
+    font-size: 1.45rem !important;
+  }
+
+  .MuiTypography-h5 {
+    font-size: 1.2rem !important;
+  }
+}
+
+@media (max-width: 599.95px) {
+  .MuiDialog-paper {
+    margin: 12px !important;
+    width: calc(100% - 24px) !important;
+    max-width: calc(100% - 24px) !important;
+    max-height: calc(100dvh - 24px) !important;
+    border-radius: 14px !important;
+  }
+
+  .MuiDialogActions-root {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .MuiTablePagination-toolbar {
+    flex-wrap: wrap;
+    justify-content: center;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+  }
 }
 
 ::-webkit-scrollbar {

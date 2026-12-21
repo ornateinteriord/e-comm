@@ -186,9 +186,16 @@ export const RegistrationSuccessCard: React.FC<RegistrationSuccessCardProps> = (
   );
 
   const innerContent = (
-    <Box sx={{ p: { xs: 2.25, sm: 3 } }}>
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        maxHeight: isMobile ? '90dvh' : '88vh',
+        overflow: 'hidden',
+      }}
+    >
       {isMobile && (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mb: 1.5, mt: -0.75 }}>
+        <Box sx={{ pt: 1.25, pb: 0.5, display: 'flex', justifyContent: 'center', flexShrink: 0, bgcolor: '#FFFFFF' }}>
           <Box sx={{ width: 40, height: 4, borderRadius: 99, bgcolor: '#CBD5E1' }} />
         </Box>
       )}
@@ -198,7 +205,7 @@ export const RegistrationSuccessCard: React.FC<RegistrationSuccessCardProps> = (
         direction="row"
         justifyContent="space-between"
         alignItems="flex-start"
-        sx={{ pb: 1.75, mb: 2, borderBottom: '1px solid #E2E8F0' }}
+        sx={{ px: { xs: 2, sm: 3 }, pt: { xs: 1, sm: 2.5 }, pb: 1.5, borderBottom: '1px solid #E2E8F0', flexShrink: 0, bgcolor: '#FFFFFF' }}
       >
         <Stack direction="row" spacing={1.25} alignItems="center">
           <Box
@@ -245,6 +252,16 @@ export const RegistrationSuccessCard: React.FC<RegistrationSuccessCardProps> = (
         </IconButton>
       </Stack>
 
+      <Box
+        sx={{
+          flex: 1,
+          overflowY: 'auto',
+          overscrollBehavior: 'contain',
+          WebkitOverflowScrolling: 'touch',
+          px: { xs: 2, sm: 3 },
+          py: 2,
+        }}
+      >
       {/* Two-Column Credentials + Sponsor Cards */}
       <Grid container spacing={2}>
         <Grid item xs={12} sm={6}>
@@ -379,11 +396,20 @@ export const RegistrationSuccessCard: React.FC<RegistrationSuccessCardProps> = (
       </Stack>
 
       {/* Footer Actions */}
+      </Box>
+
       <Stack
         direction={{ xs: 'column-reverse', sm: 'row' }}
         justifyContent="flex-end"
         spacing={1.25}
-        sx={{ pt: 2, mt: 1.5, borderTop: '1px solid #F1F5F9' }}
+        sx={{
+          px: { xs: 2, sm: 3 },
+          py: 1.75,
+          pb: isMobile ? 'calc(16px + env(safe-area-inset-bottom, 0px))' : 2.25,
+          borderTop: '1px solid #E2E8F0',
+          flexShrink: 0,
+          bgcolor: '#FFFFFF',
+        }}
       >
         {secondaryActionLabel && onSecondaryAction && (
           <Button
@@ -425,9 +451,10 @@ export const RegistrationSuccessCard: React.FC<RegistrationSuccessCardProps> = (
           sx: {
             borderTopLeftRadius: 20,
             borderTopRightRadius: 20,
-            maxHeight: '92vh',
-            overflowY: 'auto',
-            pb: 'env(safe-area-inset-bottom, 0px)',
+            maxHeight: '90dvh',
+            overflow: 'hidden',
+            display: 'flex',
+            flexDirection: 'column',
           },
         }}
       >
@@ -446,6 +473,7 @@ export const RegistrationSuccessCard: React.FC<RegistrationSuccessCardProps> = (
         sx: {
           borderRadius: '16px',
           maxWidth: 720,
+          overflow: 'hidden',
           boxShadow: '0 25px 60px -15px rgba(15, 23, 42, 0.25)',
         },
       }}
