@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 /**
- * Build E-Shopy Rider web bundle, sync Capacitor Android, assemble & sign the
- * release APK, and upload it to Cloudflare R2 (`android-releases/E-Shopy-Rider.apk`).
+ * Build Capacitor mobile app web bundles, sync Android, assemble & sign release
+ * APKs, and upload them to Cloudflare R2 (`android-releases/<App>.apk`).
  *
  * Usage:
  *   npm run apk-push
+ *   npm run apk-push -- --app vaygo-customer
+ *   npm run apk-push -- --app vaygo-partner
+ *   npm run apk-push -- --app odo-customer
+ *   npm run apk-push -- --app odo-partner
+ *   npm run apk-push -- --app web --ota-only
  *   npm run apk-push -- --dry-run
  *   npm run apk-push -- --skip-build
  *   npm run apk-push -- --local
@@ -20,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
+const R2_PUBLIC_BASE_URL = 'https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev';
 const APP_CONFIGS = {
   delivery: {
     label: 'E-Shopy Rider',
@@ -30,8 +36,49 @@ const APP_CONFIGS = {
     label: 'E-Shopy',
     appDir: path.join(REPO_ROOT, 'apps', 'web'),
     defaultTarget: 'android-releases/Eshopy.apk',
+    appId: 'biz.eshopy.app',
+    apkFilename: 'Eshopy.apk',
+    otaPrefix: 'Eshopy-ota',
+    manifestKey: 'Eshopy-release.json',
+  },
+  'vaygo-customer': {
+    label: 'VayGo Customer',
+    appDir: path.join(REPO_ROOT, 'apps', 'vaygo-customer'),
+    defaultTarget: 'android-releases/VayGo-Customer.apk',
+    appId: 'biz.vaygo.customer',
+    apkFilename: 'VayGo-Customer.apk',
+    otaPrefix: 'VayGo-Customer-ota',
+    manifestKey: 'VayGo-Customer-release.json',
+  },
+  'vaygo-partner': {
+    label: 'VayGo Partner',
+    appDir: path.join(REPO_ROOT, 'apps', 'vaygo-partner'),
+    defaultTarget: 'android-releases/VayGo-Partner.apk',
+    appId: 'biz.vaygo.partner',
+    apkFilename: 'VayGo-Partner.apk',
+    otaPrefix: 'VayGo-Partner-ota',
+    manifestKey: 'VayGo-Partner-release.json',
+  },
+  'odo-customer': {
+    label: 'ODOO Taxi Customer',
+    appDir: path.join(REPO_ROOT, 'apps', 'odo-customer'),
+    defaultTarget: 'android-releases/ODOO-Taxi-Customer.apk',
+    appId: 'com.odootaxi.customer',
+    apkFilename: 'ODOO-Taxi-Customer.apk',
+    otaPrefix: 'ODOO-Taxi-Customer-ota',
+    manifestKey: 'ODOO-Taxi-Customer-release.json',
+  },
+  'odo-partner': {
+    label: 'ODOO Taxi Partner',
+    appDir: path.join(REPO_ROOT, 'apps', 'odo-partner'),
+    defaultTarget: 'android-releases/ODOO-Taxi-Partner.apk',
+    appId: 'com.odootaxi.partner',
+    apkFilename: 'ODOO-Taxi-Partner.apk',
+    otaPrefix: 'ODOO-Taxi-Partner-ota',
+    manifestKey: 'ODOO-Taxi-Partner-release.json',
   },
 };
+const VALID_APPS = Object.keys(APP_CONFIGS);
 const APK_MIME_TYPE = 'application/vnd.android.package-archive';
 
 /**
@@ -63,14 +110,14 @@ function parseArgs(argv) {
     } else if (arg === '--app') {
       const value = argv[i + 1];
       if (!value || !(value in APP_CONFIGS)) {
-        throw new Error(`Invalid --app value "${value ?? ''}" (expected: delivery | web)`);
+        throw new Error(`Invalid --app value "${value ?? ''}" (expected: ${VALID_APPS.join(' | ')})`);
       }
       options.app = value;
       i += 1;
     } else if (arg.startsWith('--app=')) {
       const value = arg.slice('--app='.length);
       if (!(value in APP_CONFIGS)) {
-        throw new Error(`Invalid --app value "${value}" (expected: delivery | web)`);
+        throw new Error(`Invalid --app value "${value}" (expected: ${VALID_APPS.join(' | ')})`);
       }
       options.app = value;
     } else if (arg === '--target') {
@@ -104,8 +151,9 @@ function printUsage() {
   console.log(`Usage: npm run apk-push [-- options]
 
 Options:
-  --app <delivery|web>   Target app to build & upload (default: delivery)
-  --ota-only             For web: build & upload silent OTA web bundle zip instead of APK
+  --app <${VALID_APPS.join('|')}>
+                         Target app to build & upload (default: delivery)
+  --ota-only             Build & upload silent OTA web bundle zip instead of APK (apps with release manifest)
   --dry-run              Show resolved paths and commands without building or uploading
   --skip-build           Skip Vite build, Capacitor sync, and Gradle build; upload existing APK
   --local                Upload to Wrangler local R2 simulator instead of remote Cloudflare R2
@@ -473,12 +521,13 @@ function main() {
   const r2ModeFlag = options.useLocal ? '--local' : '--remote';
 
   if (options.otaOnly) {
-    if (options.app !== 'web') {
-      throw new Error('--ota-only is currently supported for --app web only.');
+    if (!appCfg.manifestKey || !appCfg.otaPrefix || !appCfg.appId || !appCfg.apkFilename) {
+      const otaApps = VALID_APPS.filter((name) => Boolean(APP_CONFIGS[name].manifestKey));
+      throw new Error(`--ota-only is supported for: ${otaApps.join(', ')}.`);
     }
     const pnpmCmd = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
     if (!options.skipBuild) {
-      runStep('Step 1/4: Build Storefront Web Bundle (Vite)', pnpmCmd, ['run', 'build'], {
+      runStep(`Step 1/4: Build ${appCfg.label} Web Bundle (Vite)`, pnpmCmd, ['run', 'build'], {
         cwd: appCfg.appDir,
         env: { NODE_OPTIONS: '--max-old-space-size=4096' },
         dryRun: options.dryRun,
@@ -486,11 +535,11 @@ function main() {
     }
     const distDir = path.join(appCfg.appDir, 'dist');
     if (!options.dryRun && !fs.existsSync(path.join(distDir, 'index.html'))) {
-      throw new Error(`Missing built storefront bundle at ${distDir}`);
+      throw new Error(`Missing built web bundle at ${distDir}`);
     }
 
     const webBuild = Math.floor(Date.now() / 1000);
-    const zipFilename = `Eshopy-ota-${webBuild}.zip`;
+    const zipFilename = `${appCfg.otaPrefix}-${webBuild}.zip`;
     const zipPath = path.join(os.tmpdir(), zipFilename);
     const r2ZipTarget = `android-releases/${zipFilename}`;
     const webVersion = versionInfo ? `${versionInfo.versionName}+${webBuild}` : `ota-${webBuild}`;
@@ -521,17 +570,17 @@ function main() {
       { cwd: REPO_ROOT, dryRun: options.dryRun },
     );
 
-    const manifestTarget = 'android-releases/Eshopy-release.json';
-    const manifestPath = path.join(os.tmpdir(), 'Eshopy-release.json');
+    const manifestTarget = `android-releases/${appCfg.manifestKey}`;
+    const manifestPath = path.join(os.tmpdir(), appCfg.manifestKey);
     const manifestPayload = {
-      appId: 'biz.eshopy.app',
+      appId: appCfg.appId,
       versionName: versionInfo?.versionName || '1.0',
       versionCode: minNativeVersionCode,
-      apkUrl: 'https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev/Eshopy.apk',
+      apkUrl: `${R2_PUBLIC_BASE_URL}/${appCfg.apkFilename}`,
       webBuild,
       webVersion,
       minNativeVersionCode,
-      webBundleUrl: `https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev/${zipFilename}`,
+      webBundleUrl: `${R2_PUBLIC_BASE_URL}/${zipFilename}`,
       updatedAt: new Date().toISOString(),
     };
     if (!options.dryRun) {
@@ -581,14 +630,14 @@ function main() {
     dryRun: options.dryRun,
   });
 
-  if (options.app === 'web' && versionInfo) {
-    const manifestTarget = 'android-releases/Eshopy-release.json';
-    const manifestPath = path.join(os.tmpdir(), 'Eshopy-release.json');
+  if (appCfg.manifestKey && appCfg.appId && appCfg.apkFilename && versionInfo) {
+    const manifestTarget = `android-releases/${appCfg.manifestKey}`;
+    const manifestPath = path.join(os.tmpdir(), appCfg.manifestKey);
     const manifestPayload = {
-      appId: 'biz.eshopy.app',
+      appId: appCfg.appId,
       versionName: versionInfo.versionName,
       versionCode: Number.parseInt(versionInfo.versionCode, 10) || 1,
-      apkUrl: 'https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev/Eshopy.apk',
+      apkUrl: `${R2_PUBLIC_BASE_URL}/${appCfg.apkFilename}`,
       webBuild: 0,
       webVersion: '',
       minNativeVersionCode: 0,

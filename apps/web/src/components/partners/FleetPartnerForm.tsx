@@ -45,15 +45,17 @@ const DELIVERY_PORTAL_URL = (
 ).replace(/\/+$/, '');
 
 const VAYGO_PORTAL_URL = (
+  import.meta.env.VITE_VAYGO_PARTNER_URL ||
   import.meta.env.VITE_VAYGO_APP_URL ||
   import.meta.env.VITE_VAYGO_PORTAL_URL ||
-  'https://www.vaygo.biz'
+  'https://partner.vaygo.biz'
 ).replace(/\/+$/, '');
 
 const ODOTAXI_PORTAL_URL = (
+  import.meta.env.VITE_ODOTAXI_PARTNER_URL ||
   import.meta.env.VITE_ODOTAXI_APP_URL ||
   import.meta.env.VITE_ODOTAXI_PORTAL_URL ||
-  'https://www.odootaxi.com'
+  'https://partner.odootaxi.com'
 ).replace(/\/+$/, '');
 
 const DEFAULT_R2_APK_URL = 'https://pub-2672d8e5cfda4a9193da020fa13dc9ac.r2.dev/E-Shopy-Rider.apk';
@@ -607,7 +609,7 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
               <Button
                 variant="contained"
                 component="a"
-                href={`${cfg.loginPortalUrl.replace(/\/+$/, '')}/login?role=partner&id=${encodeURIComponent(registeredPartner.partnerId)}`}
+                href={`${cfg.loginPortalUrl.replace(/\/+$/, '')}/login?id=${encodeURIComponent(registeredPartner.partnerId)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 endIcon={<OpenIcon fontSize="small" />}
@@ -658,7 +660,24 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
           }}
         >
           <Box>
-            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <Stack direction="row" spacing={1.25} alignItems="center" flexWrap="wrap">
+              {(kind === 'vaygo' || kind === 'taxi') && (
+                <Box
+                  component="img"
+                  src={kind === 'vaygo' ? '/vaygo-partner-logo.png' : '/odootaxi-partner-logo.png'}
+                  alt={kind === 'vaygo' ? 'VayGo Partner' : 'ODOO Taxi Partner'}
+                  sx={{
+                    height: 36,
+                    width: 'auto',
+                    objectFit: 'contain',
+                    bgcolor: '#FFFFFF',
+                    px: 0.75,
+                    py: 0.25,
+                    borderRadius: '8px',
+                    border: `1px solid ${hairline}`,
+                  }}
+                />
+              )}
               <Chip
                 size="small"
                 label={cfg.badgeText}

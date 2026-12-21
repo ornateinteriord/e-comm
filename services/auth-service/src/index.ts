@@ -66,8 +66,14 @@ const staticAllowed = [
   'https://eshopy.biz',
   'https://www.vaygo.biz',
   'https://vaygo.biz',
+  'https://partner.vaygo.biz',
   'https://www.odootaxi.com',
   'https://odootaxi.com',
+  'https://partner.odootaxi.com',
+  'http://localhost:5180',
+  'http://localhost:5181',
+  'http://localhost:5182',
+  'http://localhost:5183',
 ];
 const envAllowed = (process.env.ALLOWED_ORIGINS ?? '')
   .split(',')

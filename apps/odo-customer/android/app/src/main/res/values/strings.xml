@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ODOO Taxi</string>
+    <string name="title_activity_main">ODOO Taxi</string>
+    <string name="package_name">com.odootaxi.customer</string>
+    <string name="custom_url_scheme">com.odootaxi.customer</string>
+</resources>
