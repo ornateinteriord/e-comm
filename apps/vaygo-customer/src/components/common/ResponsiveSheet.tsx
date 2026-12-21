@@ -86,7 +86,7 @@ export const ResponsiveSheet: React.FC<ResponsiveSheetProps> = ({
           </IconButton>
         </Stack>
       )}
-      <Box sx={{ p: 2.5, overflowY: 'auto', flex: 1, pb: isMobile ? 'calc(20px + env(safe-area-inset-bottom, 0px))' : 2.5 }}>
+      <Box sx={{ p: 2.5, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', flex: 1, pb: isMobile ? 'calc(20px + env(safe-area-inset-bottom, 0px))' : 2.5 }}>
         {children}
       </Box>
     </Drawer>

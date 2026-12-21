@@ -18,14 +18,19 @@ import {
   useTheme,
 } from '@mui/material';
 import {
+  CheckCircle as VerifiedIcon,
   CheckCircleOutline as CheckIcon,
+  ContentCopy as CopyIcon,
   Download as DownloadIcon,
+  Lock as LockIcon,
   MyLocation as GpsIcon,
   OpenInNew as OpenIcon,
   UploadFile as UploadIcon,
+  VerifiedUser as SponsorIcon,
   Visibility,
   VisibilityOff,
 } from '@mui/icons-material';
+import { Tooltip } from '@mui/material';
 import type {
   DeliveryAppReleaseInfo,
   HelperServiceType,
@@ -203,14 +208,25 @@ type KycDocKey =
   | 'profilePhotoUrl'
   | 'permitUrl';
 
+interface VerifiedSponsor {
+  referralCode: string;
+  referralName: string;
+  referralType: string;
+  label: string;
+}
+
 interface RegisteredPartnerResult {
   partnerId: string;
   name: string;
   mobileNumber: string;
+  email?: string;
   vehicleType: string;
   vehicleNumber: string;
   status: string;
   kycStatus?: string;
+  referralCode?: string;
+  referralName?: string;
+  referralType?: string;
   kycDocuments?: Record<string, string | undefined>;
 }
 
@@ -262,8 +278,67 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
 
   const [registrationToken, setRegistrationToken] = useState<string | null>(null);
   const [registeredPartner, setRegisteredPartner] = useState<RegisteredPartnerResult | null>(null);
+  const [submittedPassword, setSubmittedPassword] = useState('');
+  const [showCredPassword, setShowCredPassword] = useState(true);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
   const [uploadingField, setUploadingField] = useState<KycDocKey | null>(null);
   const [kycNotice, setKycNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Mandatory Sponsor / Referral state (required for VayGo & ODOO Taxi)
+  const requiresSponsor = kind === 'vaygo' || kind === 'taxi';
+  const [referralCode, setReferralCode] = useState('');
+  const [verifyingSponsor, setVerifyingSponsor] = useState(false);
+  const [verifiedSponsor, setVerifiedSponsor] = useState<VerifiedSponsor | null>(null);
+  const [sponsorError, setSponsorError] = useState<string | null>(null);
+
+  const handleVerifySponsor = async () => {
+    const cleanCode = referralCode.trim();
+    setSponsorError(null);
+    setVerifiedSponsor(null);
+    if (!cleanCode) {
+      setSponsorError('Enter Sponsor / Referral code or 10-digit mobile number.');
+      return;
+    }
+    const endpoint = kind === 'vaygo' ? '/vaygo/auth/verify-referral' : '/odotaxi/auth/verify-referral';
+    setVerifyingSponsor(true);
+    try {
+      const resp = await partnerApi.get(endpoint, {
+        params: { code: cleanCode, targetRole: 'partner' },
+      });
+      if (resp.data?.data) {
+        setVerifiedSponsor(resp.data.data);
+      } else {
+        setSponsorError('Invalid or ineligible sponsor code.');
+      }
+    } catch (err) {
+      setSponsorError(getErrorMessage(err, 'Invalid or ineligible sponsor code.'));
+    } finally {
+      setVerifyingSponsor(false);
+    }
+  };
+
+  const copyToClipboard = async (text: string, key: string) => {
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedField(key);
+      setTimeout(() => {
+        setCopiedField((curr) => (curr === key ? null : curr));
+      }, 2200);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const isBicycle = kind === 'rider' && vehicleType === 'bicycle';
 
@@ -308,6 +383,10 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
     const resolvedVehicleNumber =
       vehicleNumber.trim().toUpperCase() || (isBicycle ? 'BICYCLE' : '');
 
+    if (requiresSponsor && !verifiedSponsor) {
+      errors.referralCode = 'Please enter and verify your Sponsor / Referral code first.';
+      setFormError('Sponsor / Referral code verification is required before submitting.');
+    }
     if (name.trim().length < 2) errors.name = 'Full name must be at least 2 characters.';
     if (digits.length !== 10) errors.mobileNumber = 'Enter a valid 10-digit mobile number.';
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
@@ -337,6 +416,7 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
       const derivedTruckSubType = selectedOpt?.truckSubType;
 
       const payload: Record<string, unknown> = {
+        ...(requiresSponsor && verifiedSponsor ? { referralCode: verifiedSponsor.referralCode } : {}),
         name: name.trim(),
         mobileNumber: digits,
         email: email.trim() || undefined,
@@ -381,6 +461,8 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
 
       const resp = await partnerApi.post(cfg.registerEndpoint, payload);
       if (resp.data?.success && resp.data?.data) {
+        setSubmittedPassword(password);
+        setShowCredPassword(true);
         setRegistrationToken(resp.data.data.accessToken || null);
         setRegisteredPartner(resp.data.data.partner);
         setKycNotice(null);
@@ -423,6 +505,10 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
   const handleReset = () => {
     setRegisteredPartner(null);
     setRegistrationToken(null);
+    setSubmittedPassword('');
+    setReferralCode('');
+    setVerifiedSponsor(null);
+    setSponsorError(null);
     setKycNotice(null);
     setFormError(null);
     setFieldErrors({});
@@ -467,6 +553,95 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
   const apkDownloadHref = releaseInfo?.apkUrl?.trim() || DEFAULT_R2_APK_URL;
 
   if (registeredPartner) {
+    const portalBase = cfg.loginPortalUrl?.replace(/\/+$/, '') || '';
+    const portalLoginUrl = portalBase
+      ? `${portalBase}/login?id=${encodeURIComponent(registeredPartner.partnerId)}`
+      : `${DELIVERY_PORTAL_URL}/login`;
+    const portalDisplay =
+      kind === 'vaygo'
+        ? 'partner.vaygo.biz/login'
+        : kind === 'taxi'
+          ? 'partner.odootaxi.com/login'
+          : 'delivery.eshopy.biz/login';
+    const sponsorNameVal = registeredPartner.referralName || verifiedSponsor?.referralName || '';
+    const sponsorCodeVal = registeredPartner.referralCode || verifiedSponsor?.referralCode || '';
+    const credEmail = registeredPartner.email || email.trim();
+
+    const copyAllPartner = () => {
+      const lines = [
+        `=== ${cfg.title.toUpperCase()} ===`,
+        `Partner / Customer ID: ${registeredPartner.partnerId}`,
+        `Username (Mobile): ${registeredPartner.mobileNumber}`,
+        `Full Name: ${registeredPartner.name}`,
+        credEmail ? `Email: ${credEmail}` : null,
+        submittedPassword ? `Password: ${submittedPassword}` : null,
+        sponsorNameVal ? `Sponsor Name: ${sponsorNameVal}` : null,
+        sponsorCodeVal ? `Sponsor Code: ${sponsorCodeVal}` : null,
+        `Login URL: ${portalLoginUrl}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+      void copyToClipboard(lines, 'all');
+    };
+
+    const credRow = (
+      label: string,
+      value: string,
+      copyKey?: string,
+      mono = false,
+      extra?: React.ReactNode,
+    ) => (
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          py: 0.85,
+          px: 1.25,
+          bgcolor: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.04)',
+          borderRadius: '8px',
+          border: `1px solid ${hairline}`,
+          minHeight: 46,
+        }}
+      >
+        <Box sx={{ minWidth: 0, pr: 1, overflow: 'hidden' }}>
+          <Typography
+            variant="caption"
+            sx={{ color: 'text.secondary', fontWeight: 700, fontSize: '0.67rem', textTransform: 'uppercase', display: 'block', lineHeight: 1.2 }}
+          >
+            {label}
+          </Typography>
+          <Typography
+            variant="body2"
+            sx={{
+              fontWeight: 800,
+              fontFamily: mono ? 'monospace' : 'inherit',
+              fontSize: '0.9rem',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {value}
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={0.25} alignItems="center" flexShrink={0}>
+          {extra}
+          {copyKey && (
+            <Tooltip title={copiedField === copyKey ? 'Copied!' : `Copy ${label}`} arrow>
+              <IconButton
+                size="small"
+                onClick={() => void copyToClipboard(value, copyKey)}
+                sx={{ p: 0.5, color: copiedField === copyKey ? '#16A34A' : 'text.secondary' }}
+              >
+                {copiedField === copyKey ? <CheckIcon fontSize="small" /> : <CopyIcon sx={{ fontSize: 16 }} />}
+              </IconButton>
+            </Tooltip>
+          )}
+        </Stack>
+      </Box>
+    );
+
     return (
       <Paper
         elevation={0}
@@ -477,31 +652,28 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
         }
       >
         <Stack spacing={2.5}>
+          {/* Header Banner */}
           <Paper
             elevation={0}
             sx={{
-              p: 2.25,
-              borderRadius: '8px',
+              p: 2,
+              borderRadius: '12px',
               border: '1.5px solid #10B981',
               bgcolor: isLight ? '#ECFDF5' : 'rgba(16, 185, 129, 0.1)',
             }}
           >
-            <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1.5} alignItems={{ sm: 'center' }}>
-              <Box>
-                <Typography variant="overline" sx={{ color: '#047857', fontWeight: 800, display: 'block', lineHeight: 1.2 }}>
-                  PARTNER CREDENTIAL PASS
-                </Typography>
-                <Typography variant="h6" fontWeight={900} sx={{ mt: 0.25 }}>
-                  {cfg.postTitle}
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.4 }}>
-                  Partner ID:{' '}
-                  <Box component="span" sx={{ fontFamily: 'monospace', fontWeight: 800, color: 'text.primary' }}>
-                    {registeredPartner.partnerId}
-                  </Box>{' '}
-                  · {registeredPartner.name} · +91 {registeredPartner.mobileNumber}
-                </Typography>
-              </Box>
+            <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1.25} alignItems={{ sm: 'center' }}>
+              <Stack direction="row" spacing={1.25} alignItems="center">
+                <CheckIcon sx={{ fontSize: 32, color: '#059669' }} />
+                <Box>
+                  <Typography variant="overline" sx={{ color: '#047857', fontWeight: 800, display: 'block', lineHeight: 1.2 }}>
+                    REGISTRATION SUCCESSFUL
+                  </Typography>
+                  <Typography variant="h6" fontWeight={900} sx={{ lineHeight: 1.2 }}>
+                    {cfg.postTitle}
+                  </Typography>
+                </Box>
+              </Stack>
               <Chip
                 size="small"
                 color="warning"
@@ -510,6 +682,97 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
               />
             </Stack>
           </Paper>
+
+          {/* Detailed Credentials Card (E-Shopy Style) */}
+          <Grid container spacing={2}>
+            <Grid item xs={12} sm={6}>
+              <Box sx={{ p: 1.75, borderRadius: '12px', bgcolor: isLight ? '#F8FAFC' : 'rgba(255,255,255,0.03)', border: `1px solid ${hairline}`, height: '100%' }}>
+                <Typography variant="subtitle2" fontWeight={800} sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.25 }}>
+                  <LockIcon sx={{ fontSize: 16, color: cfg.accentColor }} />
+                  Login Credentials
+                </Typography>
+                <Stack spacing={1}>
+                  {credRow('Partner / Customer ID', registeredPartner.partnerId, 'partnerId', true)}
+                  {credRow('Username (Mobile)', registeredPartner.mobileNumber, 'username', true)}
+                  {submittedPassword &&
+                    credRow(
+                      'Password',
+                      showCredPassword ? submittedPassword : '••••••••',
+                      'password',
+                      showCredPassword,
+                      <IconButton size="small" onClick={() => setShowCredPassword((p) => !p)} sx={{ p: 0.5, color: 'text.secondary' }}>
+                        {showCredPassword ? <VisibilityOff sx={{ fontSize: 16 }} /> : <Visibility sx={{ fontSize: 16 }} />}
+                      </IconButton>,
+                    )}
+                  {credEmail && credRow('Email Address', credEmail, 'email')}
+                </Stack>
+              </Box>
+            </Grid>
+
+            <Grid item xs={12} sm={6}>
+              <Box sx={{ p: 1.75, borderRadius: '12px', bgcolor: isLight ? '#F8FAFC' : 'rgba(255,255,255,0.03)', border: `1px solid ${hairline}`, height: '100%' }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.25 }}>
+                  <Typography variant="subtitle2" fontWeight={800} sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                    <SponsorIcon sx={{ fontSize: 16, color: '#16A34A' }} />
+                    Sponsor &amp; Portal
+                  </Typography>
+                  {verifiedSponsor && (
+                    <Chip size="small" label={verifiedSponsor.label} sx={{ height: 20, fontSize: '0.66rem', fontWeight: 700, bgcolor: '#ECFDF5', color: '#047857' }} />
+                  )}
+                </Stack>
+                <Stack spacing={1}>
+                  {credRow('Full Name', registeredPartner.name)}
+                  {credRow('Mobile Number', `+91 ${registeredPartner.mobileNumber}`, 'mobile', true)}
+                  {sponsorNameVal && credRow('Sponsor Name', sponsorNameVal)}
+                  {sponsorCodeVal && credRow('Sponsor Code', sponsorCodeVal, 'sponsorCode', true)}
+                  <Box sx={{ py: 0.85, px: 1.25, bgcolor: isLight ? '#FFFFFF' : 'rgba(255,255,255,0.04)', borderRadius: '8px', border: `1px solid ${hairline}` }}>
+                    <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, fontSize: '0.67rem', textTransform: 'uppercase', display: 'block' }}>
+                      Partner Login URL
+                    </Typography>
+                    <Box
+                      component="a"
+                      href={portalLoginUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      sx={{
+                        color: cfg.accentColor,
+                        fontWeight: 800,
+                        fontSize: '0.85rem',
+                        textDecoration: 'none',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 0.5,
+                        '&:hover': { textDecoration: 'underline' },
+                      }}
+                    >
+                      {portalDisplay}
+                      <OpenIcon sx={{ fontSize: 14 }} />
+                    </Box>
+                  </Box>
+                </Stack>
+              </Box>
+            </Grid>
+          </Grid>
+
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            justifyContent="space-between"
+            alignItems={{ sm: 'center' }}
+            spacing={1}
+            sx={{ p: 1.25, px: 1.5, borderRadius: '8px', bgcolor: isLight ? '#FFFBEB' : 'rgba(245,158,11,0.12)', border: '1px solid #FEF3C7' }}
+          >
+            <Typography variant="caption" sx={{ color: isLight ? '#92400E' : '#FDE68A', fontWeight: 600 }}>
+              Save your Partner ID (<strong>{registeredPartner.partnerId}</strong>) and password to log in at <strong>{portalDisplay}</strong>.
+            </Typography>
+            <Button
+              size="small"
+              onClick={copyAllPartner}
+              startIcon={copiedField === 'all' ? <CheckIcon fontSize="small" color="success" /> : <CopyIcon sx={{ fontSize: 15 }} />}
+              sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.75rem', bgcolor: isLight ? '#FFFFFF' : 'transparent', border: `1px solid ${hairline}`, borderRadius: '6px', flexShrink: 0 }}
+            >
+              {copiedField === 'all' ? 'Copied All' : 'Copy All'}
+            </Button>
+          </Stack>
 
           <Typography variant="body2" color="text.secondary">
             {cfg.postNote}
@@ -621,9 +884,9 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
                 }}
               >
                 {kind === 'vaygo'
-                  ? 'Open VayGo App & Login'
+                  ? 'Login at partner.vaygo.biz'
                   : kind === 'taxi'
-                    ? 'Open ODOO Taxi App & Login'
+                    ? 'Login at partner.odootaxi.com'
                     : cfg.loginPortalLabel || 'Login'}
               </Button>
             ) : null}
@@ -732,6 +995,77 @@ export default function FleetPartnerForm({ kind, releaseInfo, embedded = false }
           <Alert severity="error" sx={{ mb: 2.5, borderRadius: '8px' }}>
             {formError}
           </Alert>
+        )}
+
+        {requiresSponsor && (
+          <Box
+            sx={{
+              p: 2,
+              mb: 3,
+              borderRadius: '10px',
+              bgcolor: isLight ? '#F8FAFC' : 'rgba(255,255,255,0.03)',
+              border: `1.5px solid ${verifiedSponsor ? '#10B981' : fieldErrors.referralCode ? '#EF4444' : hairline}`,
+            }}
+          >
+            <Typography
+              variant="subtitle2"
+              fontWeight={800}
+              sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 1.25 }}
+            >
+              <SponsorIcon sx={{ fontSize: 18, color: verifiedSponsor ? '#10B981' : cfg.accentColor }} />
+              Sponsor / Referral Code * (Code or 10-Digit Mobile)
+            </Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
+              <TextField
+                fullWidth
+                required
+                size="small"
+                placeholder={kind === 'vaygo' ? 'e.g. DLV00001 or 9876543210' : 'e.g. TAX00001 or 9876543210'}
+                value={referralCode}
+                error={Boolean(fieldErrors.referralCode || sponsorError)}
+                onChange={(e) => {
+                  setReferralCode(e.target.value);
+                  setVerifiedSponsor(null);
+                  setSponsorError(null);
+                  clearFieldError('referralCode');
+                }}
+              />
+              <Button
+                type="button"
+                variant="contained"
+                disabled={verifyingSponsor || !referralCode.trim()}
+                onClick={() => void handleVerifySponsor()}
+                sx={{
+                  minWidth: 120,
+                  fontWeight: 800,
+                  textTransform: 'none',
+                  borderRadius: '8px',
+                  bgcolor: cfg.accentColor,
+                  '&:hover': { bgcolor: cfg.accentColor, opacity: 0.92 },
+                }}
+              >
+                {verifyingSponsor ? <CircularProgress size={18} color="inherit" /> : 'Verify'}
+              </Button>
+            </Stack>
+            {verifiedSponsor && (
+              <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mt: 1, color: '#047857' }}>
+                <VerifiedIcon sx={{ fontSize: 18 }} />
+                <Typography variant="caption" fontWeight={800}>
+                  Verified: {verifiedSponsor.referralName} ({verifiedSponsor.label})
+                </Typography>
+              </Stack>
+            )}
+            {(sponsorError || fieldErrors.referralCode) && (
+              <Typography variant="caption" color="error" fontWeight={700} display="block" sx={{ mt: 0.75 }}>
+                {sponsorError || fieldErrors.referralCode}
+              </Typography>
+            )}
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
+              {kind === 'vaygo'
+                ? 'Eligible sponsors: E-Shopy Vendor, E-Shopy User, or VayGo Partner.'
+                : 'Eligible sponsors: E-Shopy Vendor, E-Shopy User, or ODOO Taxi Partner.'}
+            </Typography>
+          </Box>
         )}
 
         <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1.5 }}>

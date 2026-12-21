@@ -12,7 +12,8 @@
     "cap:sync": "pnpm build && npx cap sync android",
     "cap:open:android": "npx cap open android",
     "cap:build:android": "pnpm build && npx cap sync android",
-    "apk-push": "node ../../scripts/apk-push.mjs --app vaygo-partner"
+    "apk-push": "node ../../scripts/apk-push.mjs --app vaygo-partner",
+    "ota-push": "node ../../scripts/apk-push.mjs --app vaygo-partner --ota-only"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.2",

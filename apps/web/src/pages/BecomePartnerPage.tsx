@@ -562,6 +562,8 @@ export default function BecomePartnerPage() {
           sx={{
             flex: 1,
             overflowY: 'auto',
+            overscrollBehavior: 'contain',
+            WebkitOverflowScrolling: 'touch',
             px: { xs: 2, sm: 3 },
             py: { xs: 2, sm: 2.75 },
             pb: nativeApp ? 4 : isMobile ? 'calc(24px + env(safe-area-inset-bottom, 0px))' : 4,

@@ -1,13 +1,19 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { AppUpdateBanner } from '@/components/common/AppUpdateBanner';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { Navbar } from '@/components/layout/Navbar';
+import { notifyNativeOtaReady } from '@/hooks/useAppUpdater';
 import { AuthPage } from '@/pages/AuthPage';
 import { PartnerDashboardPage } from '@/pages/PartnerDashboardPage';
 import { PolicyPage } from '@/pages/PolicyPage';
 import { ProfilePage } from '@/pages/ProfilePage';
 
 export const App: React.FC = () => {
+  useEffect(() => {
+    void notifyNativeOtaReady();
+  }, []);
+
   return (
     <BrowserRouter>
       <Navbar />
@@ -25,6 +31,7 @@ export const App: React.FC = () => {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <MobileBottomNav />
+      <AppUpdateBanner />
     </BrowserRouter>
   );
 };
