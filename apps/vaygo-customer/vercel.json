@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "ignoreCommand": "npx turbo-ignore vaygo-carrier --fallback=HEAD~1",
+  "ignoreCommand": "npx turbo-ignore vaygo-customer --fallback=HEAD~1",
   "headers": [
     {
       "source": "/index.html",
