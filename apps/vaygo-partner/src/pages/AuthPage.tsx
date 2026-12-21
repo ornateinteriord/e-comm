@@ -26,6 +26,10 @@ import {
   Visibility,
   VisibilityOff,
 } from '@mui/icons-material';
+import {
+  RegistrationSuccessCard,
+  type RegistrationCardData,
+} from '@/components/common/RegistrationSuccessCard';
 import { api, getApiErrorMessage } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { VAYGO_VEHICLES } from '@/data/vehicles';
@@ -76,6 +80,7 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
   const [helperServiceType, setHelperServiceType] = useState<'loading' | 'unloading' | 'both'>('both');
   const [packersMoversEnabled, setPackersMoversEnabled] = useState(false);
   const [packersMoversScope, setPackersMoversScope] = useState<'within_city' | 'between_city' | 'both'>('both');
+  const [regCardData, setRegCardData] = useState<RegistrationCardData | null>(null);
 
   useEffect(() => {
     setTab(prefillRef ? 'register' : defaultTab);
@@ -192,7 +197,20 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
         const pid = created?.partnerId || created?.partner?.partnerId || cleanPhone;
         setInfo(`VayGo Partner registered (${pid})! Sign in below to upload KYC and wait for admin activation.`);
         setIdentifier(pid);
-        setTab('login');
+        setRegCardData({
+          accountIdLabel: 'Partner ID',
+          accountId: String(pid),
+          username: cleanPhone,
+          fullName: created?.partner?.name || name.trim(),
+          mobileNumber: cleanPhone,
+          email: email.trim() || undefined,
+          password,
+          sponsorName: created?.partner?.referralName || verifiedSponsor.referralName,
+          sponsorCode: created?.partner?.referralCode || verifiedSponsor.referralCode,
+          sponsorLabel: verifiedSponsor.label,
+          loginUrl: `https://partner.vaygo.biz/login?id=${encodeURIComponent(String(pid))}`,
+          loginUrlDisplay: 'partner.vaygo.biz/login',
+        });
       }
     } catch (err) {
       setError(getApiErrorMessage(err));
@@ -457,6 +475,29 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
           </Stack>
         </Card>
       </Container>
+
+      <RegistrationSuccessCard
+        open={Boolean(regCardData)}
+        onClose={() => {
+          if (regCardData?.accountId) setIdentifier(regCardData.accountId);
+          setRegCardData(null);
+          setTab('login');
+        }}
+        onPrimaryAction={() => {
+          if (regCardData?.accountId) setIdentifier(regCardData.accountId);
+          setRegCardData(null);
+          setTab('login');
+        }}
+        primaryActionLabel="Sign In Now"
+        secondaryActionLabel="Open partner.vaygo.biz"
+        onSecondaryAction={() => {
+          if (regCardData?.accountId) setIdentifier(regCardData.accountId);
+        }}
+        brandName="VayGo Partner"
+        accentColor="#DC2626"
+        statusLabel="Pending Admin Activation"
+        data={regCardData}
+      />
     </Box>
   );
 };

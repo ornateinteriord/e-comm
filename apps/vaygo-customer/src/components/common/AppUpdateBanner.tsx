@@ -1,0 +1,131 @@
+import { forwardRef, type ReactElement, type Ref } from 'react';
+import {
+  Box,
+  Button,
+  Dialog,
+  IconButton,
+  LinearProgress,
+  Slide,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import type { TransitionProps } from '@mui/material/transitions';
+import { Close as CloseIcon } from '@mui/icons-material';
+import { useAppUpdater } from '@/hooks/useAppUpdater';
+
+const SheetTransition = forwardRef(function SheetTransition(
+  props: TransitionProps & { children: ReactElement },
+  ref: Ref<unknown>,
+) {
+  return <Slide direction="up" ref={ref} {...props} />;
+});
+
+export function AppUpdateBanner() {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const { updateAvailable, remoteRelease, downloadState, startUpdate, dismissBanner } =
+    useAppUpdater(true);
+
+  if (!updateAvailable || !remoteRelease) {
+    return null;
+  }
+
+  const isDownloading = downloadState.status === 'downloading';
+
+  return (
+    <Dialog
+      open
+      onClose={isDownloading ? undefined : dismissBanner}
+      TransitionComponent={SheetTransition}
+      fullWidth
+      maxWidth="xs"
+      sx={{
+        '& .MuiDialog-container': {
+          alignItems: isMobile ? 'flex-end' : 'center',
+        },
+      }}
+      PaperProps={{
+        sx: {
+          m: isMobile ? 0 : 2,
+          width: '100%',
+          maxWidth: isMobile ? '100%' : 420,
+          borderRadius: isMobile ? '16px 16px 0 0' : '12px',
+          p: { xs: 3, sm: 3.5 },
+          pb: isMobile ? 'calc(24px + env(safe-area-inset-bottom, 0px))' : 3.5,
+          boxShadow: '0 -12px 40px rgba(15, 23, 42, 0.18)',
+          position: 'relative',
+        },
+      }}
+    >
+      {isMobile && (
+        <Box sx={{ display: 'flex', justifyContent: 'center', mb: 1.5, mt: -1 }}>
+          <Box sx={{ width: 40, height: 4, borderRadius: 99, bgcolor: '#CBD5E1' }} />
+        </Box>
+      )}
+      {!isDownloading && (
+        <IconButton
+          aria-label="Close update prompt"
+          onClick={dismissBanner}
+          size="small"
+          sx={{ position: 'absolute', top: 14, right: 14, color: '#64748B' }}
+        >
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      )}
+
+      <Typography variant="h6" fontWeight={800} color="#0F172A" sx={{ pr: 4, mb: 1 }}>
+        Update Available — v{remoteRelease.versionName}
+      </Typography>
+      <Typography variant="body2" sx={{ color: '#475569', lineHeight: 1.55, mb: 2.5 }}>
+        {downloadState.error || 'A newer version of VayGo is ready with faster booking and the latest logistics features.'}
+      </Typography>
+
+      {isDownloading ? (
+        <Box sx={{ py: 1 }}>
+          <LinearProgress
+            variant={downloadState.progress > 0 ? 'determinate' : 'indeterminate'}
+            value={downloadState.progress}
+            sx={{
+              height: 8,
+              borderRadius: 4,
+              bgcolor: '#FEE2E2',
+              '& .MuiLinearProgress-bar': { bgcolor: '#DC2626' },
+            }}
+          />
+          <Typography
+            variant="caption"
+            sx={{ color: '#64748B', mt: 1, display: 'block', fontWeight: 600 }}
+          >
+            Downloading update… {downloadState.progress}%
+          </Typography>
+        </Box>
+      ) : (
+        <Button
+          fullWidth
+          variant="contained"
+          onClick={() => void startUpdate()}
+          sx={{
+            bgcolor: '#DC2626',
+            color: '#FFFFFF',
+            borderRadius: '8px',
+            py: 1.25,
+            fontWeight: 800,
+            fontSize: '0.9rem',
+            boxShadow: 'none',
+            '&:hover': { bgcolor: '#B91C1C', boxShadow: 'none' },
+          }}
+        >
+          UPDATE NOW
+        </Button>
+      )}
+
+      <Typography
+        variant="caption"
+        sx={{ color: '#94A3B8', display: 'block', textAlign: 'center', mt: 1.75 }}
+      >
+        Installs directly over your current VayGo app.
+      </Typography>
+    </Dialog>
+  );
+}

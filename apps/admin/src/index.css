@@ -89,3 +89,24 @@ html, body, #root {
     scroll-behavior: auto !important;
   }
 }
+
+/* Prevent background scroll chaining while any Drawer, side card, bottom sheet, or Dialog is open */
+html:has(.MuiDrawer-root:not(.MuiModal-hidden), .MuiDialog-root:not(.MuiModal-hidden)),
+body:has(.MuiDrawer-root:not(.MuiModal-hidden), .MuiDialog-root:not(.MuiModal-hidden)) {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+.MuiDrawer-root > .MuiBackdrop-root,
+.MuiDialog-root > .MuiBackdrop-root {
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+.MuiDrawer-paper,
+.MuiDialog-paper,
+.MuiDialogContent-root {
+  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}

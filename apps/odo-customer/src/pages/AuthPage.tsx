@@ -23,6 +23,10 @@ import {
   VisibilityOff,
 } from '@mui/icons-material';
 import { ResponsiveSheet } from '@/components/common/ResponsiveSheet';
+import {
+  RegistrationSuccessCard,
+  type RegistrationCardData,
+} from '@/components/common/RegistrationSuccessCard';
 import { api, getApiErrorMessage } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 
@@ -68,6 +72,14 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
   const [mobileNumber, setMobileNumber] = useState('');
   const [email, setEmail] = useState('');
   const [city, setCity] = useState('');
+
+  // Post-registration credentials card state
+  const [regCardData, setRegCardData] = useState<RegistrationCardData | null>(null);
+  const [pendingSession, setPendingSession] = useState<{
+    accessToken: string;
+    refreshToken?: string;
+    user: any;
+  } | null>(null);
 
   useEffect(() => {
     setTab(prefillRef ? 'register' : defaultTab);
@@ -171,12 +183,27 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
           city: city.trim() || undefined,
         });
         const data = resp.data?.data;
-        setCustomerSession({
+        const userObj = data?.user || {};
+        const cid = userObj.customerId || userObj.customer_id || userObj.referralCode || userObj.id || cleanPhone;
+        setPendingSession({
           accessToken: data.accessToken,
           refreshToken: data.refreshToken,
-          user: data.user,
+          user: userObj,
         });
-        navigate('/book', { replace: true });
+        setRegCardData({
+          accountIdLabel: 'Customer ID',
+          accountId: String(cid),
+          username: cleanPhone,
+          fullName: userObj.fullName || userObj.name || name.trim(),
+          mobileNumber: cleanPhone,
+          email: email.trim() || userObj.email,
+          password,
+          sponsorName: userObj.referralName || verifiedSponsor.referralName,
+          sponsorCode: userObj.referralCode || verifiedSponsor.referralCode,
+          sponsorLabel: verifiedSponsor.label,
+          loginUrl: 'https://www.odootaxi.com/login',
+          loginUrlDisplay: 'www.odootaxi.com/login',
+        });
       }
     } catch (err) {
       setError(getApiErrorMessage(err));
@@ -521,6 +548,38 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
           </Box>
         </Box>
       </ResponsiveSheet>
+
+      <RegistrationSuccessCard
+        open={Boolean(regCardData)}
+        onClose={() => {
+          if (pendingSession) {
+            setCustomerSession(pendingSession);
+            setPendingSession(null);
+          }
+          setRegCardData(null);
+          navigate('/book', { replace: true });
+        }}
+        onPrimaryAction={() => {
+          if (pendingSession) {
+            setCustomerSession(pendingSession);
+            setPendingSession(null);
+          }
+          setRegCardData(null);
+          navigate('/book', { replace: true });
+        }}
+        primaryActionLabel="Continue to Booking"
+        secondaryActionLabel="Go to Sign In"
+        onSecondaryAction={() => {
+          setIdentifier(regCardData?.username || '');
+          setRegCardData(null);
+          setPendingSession(null);
+          setTab('login');
+        }}
+        brandName="ODOO Taxi"
+        accentColor="#FF8509"
+        statusLabel="Active Account"
+        data={regCardData}
+      />
     </Box>
   );
 };

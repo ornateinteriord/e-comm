@@ -23,6 +23,10 @@ import {
   Visibility,
   VisibilityOff,
 } from '@mui/icons-material';
+import {
+  RegistrationSuccessCard,
+  type RegistrationCardData,
+} from '@/components/common/RegistrationSuccessCard';
 import { api, getApiErrorMessage } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { TAXI_VEHICLES } from '@/data/vehicles';
@@ -68,6 +72,7 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
   const [vehicleModel, setVehicleModel] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [drivingLicenseNumber, setDrivingLicenseNumber] = useState('');
+  const [regCardData, setRegCardData] = useState<RegistrationCardData | null>(null);
 
   useEffect(() => {
     setTab(prefillRef ? 'register' : defaultTab);
@@ -158,10 +163,24 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
           state: stateName.trim() || 'Karnataka',
           pincode: pincode.trim(),
         });
-        const pid = resp.data?.data?.partnerId || cleanPhone;
+        const created = resp.data?.data;
+        const pid = created?.partnerId || created?.partner?.partnerId || cleanPhone;
         setInfo(`ODOO Taxi Driver registered (${pid})! Sign in below to upload KYC and wait for activation.`);
         setIdentifier(pid);
-        setTab('login');
+        setRegCardData({
+          accountIdLabel: 'Partner ID',
+          accountId: String(pid),
+          username: cleanPhone,
+          fullName: created?.partner?.name || name.trim(),
+          mobileNumber: cleanPhone,
+          email: email.trim() || undefined,
+          password,
+          sponsorName: created?.partner?.referralName || verifiedSponsor.referralName,
+          sponsorCode: created?.partner?.referralCode || verifiedSponsor.referralCode,
+          sponsorLabel: verifiedSponsor.label,
+          loginUrl: `https://partner.odootaxi.com/login?id=${encodeURIComponent(String(pid))}`,
+          loginUrlDisplay: 'partner.odootaxi.com/login',
+        });
       }
     } catch (err) {
       setError(getApiErrorMessage(err));
@@ -380,6 +399,29 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
           </Stack>
         </Card>
       </Container>
+
+      <RegistrationSuccessCard
+        open={Boolean(regCardData)}
+        onClose={() => {
+          if (regCardData?.accountId) setIdentifier(regCardData.accountId);
+          setRegCardData(null);
+          setTab('login');
+        }}
+        onPrimaryAction={() => {
+          if (regCardData?.accountId) setIdentifier(regCardData.accountId);
+          setRegCardData(null);
+          setTab('login');
+        }}
+        primaryActionLabel="Sign In Now"
+        secondaryActionLabel="Open partner.odootaxi.com"
+        onSecondaryAction={() => {
+          if (regCardData?.accountId) setIdentifier(regCardData.accountId);
+        }}
+        brandName="ODOO Taxi Partner"
+        accentColor="#FF8509"
+        statusLabel="Pending Admin Activation"
+        data={regCardData}
+      />
     </Box>
   );
 };
