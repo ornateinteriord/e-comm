@@ -71,11 +71,13 @@ export const PartnerDashboardPage: React.FC = () => {
 
   const isOnline = partner?.availabilityStatus === 'online' || partner?.availabilityStatus === 'on_delivery';
 
-  const refreshProfileAndJobs = async () => {
+  const refreshProfileAndJobs = async (forceSweep = false) => {
     try {
       const [meRes, jobsRes] = await Promise.all([
         api.get('/delivery/me').catch(() => null),
-        api.get('/carrier/partner/assignments').catch(() => ({ data: { data: { items: [] } } })),
+        api.get('/carrier/partner/assignments', {
+          params: forceSweep ? { sweep: '1' } : undefined,
+        }).catch(() => ({ data: { data: { items: [] } } })),
       ]);
       if (meRes?.data?.data) {
         updatePartner(meRes.data.data);
@@ -148,6 +150,9 @@ export const PartnerDashboardPage: React.FC = () => {
         severity: 'success',
         text: checked ? 'You are now ONLINE and ready for VayGo bookings.' : 'You are now OFFLINE.',
       });
+      if (checked) {
+        await refreshProfileAndJobs(true);
+      }
     } catch (err) {
       setBanner({ severity: 'error', text: getApiErrorMessage(err) });
     } finally {
