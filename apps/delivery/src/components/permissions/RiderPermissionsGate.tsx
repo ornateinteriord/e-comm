@@ -6,6 +6,10 @@ import {
   Chip,
   CircularProgress,
   Collapse,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   LinearProgress,
   Paper,
   Stack,
@@ -193,10 +197,17 @@ export default function RiderPermissionsGate({
     };
   }, [awaitingSettingsFor, onRefreshReport, report, advanceAfterStep]);
 
+  const [pendingBgDisclosureStep, setPendingBgDisclosureStep] = useState<PermissionStepDefinition | null>(null);
+
   const handleRequestStep = async (
     step: PermissionStepDefinition,
     overrideAction?: () => Promise<void>,
+    bgDisclosureAccepted = false,
   ) => {
+    if (step.id === 'background_location' && !overrideAction && !bgDisclosureAccepted) {
+      setPendingBgDisclosureStep(step);
+      return;
+    }
     setBusyStepId(step.id);
     const isSettingsRedirect = overrideAction ? true : step.isSettingsRedirect(report);
 
@@ -283,6 +294,37 @@ export default function RiderPermissionsGate({
     totalQueueCount > 0 ? Math.round(((currentStepIndex + 1) / totalQueueCount) * 100) : 100;
   const hasAnyFailure = failedStepIds.size > 0;
 
+  const bgDisclosureDialog = (
+    <Dialog
+      open={Boolean(pendingBgDisclosureStep)}
+      onClose={() => setPendingBgDisclosureStep(null)}
+      maxWidth="xs"
+      fullWidth
+    >
+      <DialogTitle sx={{ fontWeight: 800 }}>Background Location Disclosure</DialogTitle>
+      <DialogContent dividers>
+        <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>
+          <strong>E-Shopy Rider</strong> collects location data to enable live order dispatch, turn-by-turn route navigation, and real-time delivery tracking even when the app is closed or not in use during your active shift.
+        </Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => setPendingBgDisclosureStep(null)}>Not Now</Button>
+        <Button
+          variant="contained"
+          onClick={() => {
+            const step = pendingBgDisclosureStep;
+            setPendingBgDisclosureStep(null);
+            if (step) {
+              void handleRequestStep(step, undefined, true);
+            }
+          }}
+        >
+          Agree &amp; Continue
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+
   // --- WIZARD MODE (Initial one-by-one flow; never dumps full list upfront) ---
   if (viewMode === 'wizard' && activeStep) {
     const isBusy = busyStepId === activeStep.id;
@@ -291,7 +333,9 @@ export default function RiderPermissionsGate({
     const isLockscreenStep = activeStep.id === 'lockscreen_alerts';
 
     return (
-      <Box sx={{ maxWidth: 480, mx: 'auto', py: { xs: 1.5, sm: 3 } }}>
+      <>
+        {bgDisclosureDialog}
+        <Box sx={{ maxWidth: 480, mx: 'auto', py: { xs: 1.5, sm: 3 } }}>
         {/* Minimal Progress Header */}
         <Box sx={{ mb: 2, px: 0.5 }}>
           <Stack
@@ -591,12 +635,15 @@ export default function RiderPermissionsGate({
           </Stack>
         </Paper>
       </Box>
+      </>
     );
   }
 
   // --- SUMMARY MODE (Shown when any permission failed/was skipped & remains pending) ---
   return (
-    <Box sx={{ maxWidth: 520, mx: 'auto', py: { xs: 1.5, sm: 2.5 } }}>
+    <>
+      {bgDisclosureDialog}
+      <Box sx={{ maxWidth: 520, mx: 'auto', py: { xs: 1.5, sm: 2.5 } }}>
       <Paper
         elevation={0}
         sx={{
@@ -855,6 +902,7 @@ export default function RiderPermissionsGate({
         </Stack>
       </Paper>
     </Box>
+    </>
   );
 }
 

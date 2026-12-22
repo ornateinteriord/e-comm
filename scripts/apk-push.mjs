@@ -415,7 +415,13 @@ function signUnsignedApk(unsignedApk, finalApk, releaseDir, androidDir, androidH
 function buildAndSyncApk(appCfg, dryRun) {
   const appDir = appCfg.appDir;
   const androidDir = path.join(appDir, 'android');
-  const releaseDir = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release');
+  const buildGradlePath = path.join(androidDir, 'app', 'build.gradle');
+  const hasSideloadFlavor =
+    fs.existsSync(buildGradlePath) &&
+    /productFlavors\s*\{[\s\S]*sideload\s*\{/m.test(fs.readFileSync(buildGradlePath, 'utf8'));
+  const releaseDir = hasSideloadFlavor
+    ? path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'sideload', 'release')
+    : path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release');
   const buildEnv = {
     ...process.env,
     NODE_OPTIONS: ensureMaxOldSpaceSize(process.env.NODE_OPTIONS),
@@ -459,17 +465,20 @@ function buildAndSyncApk(appCfg, dryRun) {
     process.platform === 'win32' ? 'gradlew.bat' : 'gradlew'
   );
 
+  const gradleTask = hasSideloadFlavor ? 'assembleSideloadRelease' : 'assembleRelease';
+  const apkBaseName = hasSideloadFlavor ? 'app-sideload-release' : 'app-release';
+
   cleanStaleReleaseApks(releaseDir, dryRun);
 
-  runStep('Step 3/5: Gradle assembleRelease', gradlew, ['assembleRelease'], {
+  runStep(`Step 3/5: Gradle ${gradleTask}`, gradlew, [gradleTask], {
     cwd: androidDir,
     env: gradleEnv,
     dryRun,
   });
 
-  const finalApk = path.join(releaseDir, 'app-release.apk');
-  const signedApk = path.join(releaseDir, 'app-release-signed.apk');
-  const unsignedApk = path.join(releaseDir, 'app-release-unsigned.apk');
+  const finalApk = path.join(releaseDir, `${apkBaseName}.apk`);
+  const signedApk = path.join(releaseDir, `${apkBaseName}-signed.apk`);
+  const unsignedApk = path.join(releaseDir, `${apkBaseName}-unsigned.apk`);
   const hasKeystoreProps = fs.existsSync(path.join(androidDir, 'keystore.properties'));
 
   if (dryRun) {
@@ -509,7 +518,13 @@ function main() {
   const options = parseArgs(process.argv.slice(2));
   const appCfg = APP_CONFIGS[options.app];
   const androidDir = path.join(appCfg.appDir, 'android');
-  const releaseDir = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release');
+  const buildGradlePath = path.join(androidDir, 'app', 'build.gradle');
+  const hasSideloadFlavor =
+    fs.existsSync(buildGradlePath) &&
+    /productFlavors\s*\{[\s\S]*sideload\s*\{/m.test(fs.readFileSync(buildGradlePath, 'utf8'));
+  const releaseDir = hasSideloadFlavor
+    ? path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'sideload', 'release')
+    : path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release');
   const versionInfo = parseGradleVersion(androidDir);
   const versionLabel = versionInfo
     ? `v${versionInfo.versionName} (versionCode ${versionInfo.versionCode})`
@@ -597,8 +612,17 @@ function main() {
     return;
   }
 
-  let apkPath = path.join(releaseDir, 'app-release.apk');
+  const apkBaseName = hasSideloadFlavor ? 'app-sideload-release' : 'app-release';
+  let apkPath = path.join(releaseDir, `${apkBaseName}.apk`);
   if (options.skipBuild) {
+    const unsignedApk = path.join(releaseDir, `${apkBaseName}-unsigned.apk`);
+    if (!options.dryRun && !fs.existsSync(apkPath) && fs.existsSync(unsignedApk)) {
+      const androidHome = resolveAndroidHome(androidDir);
+      if (!androidHome) {
+        throw new Error('Could not locate Android SDK to sign APK.');
+      }
+      signUnsignedApk(unsignedApk, apkPath, releaseDir, androidDir, androidHome, false);
+    }
     if (!options.dryRun && !fs.existsSync(apkPath)) {
       throw new Error(`--skip-build passed, but ${apkPath} does not exist.`);
     }

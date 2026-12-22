@@ -7,6 +7,7 @@ import {
   Paper,
   TextField,
   Button,
+  Checkbox,
   Alert,
   Stack,
   Grid,
@@ -18,6 +19,8 @@ import {
   Dialog,
   DialogContent,
   DialogActions,
+  FormControlLabel,
+  Link,
   Tooltip,
 } from '@mui/material';
 import {
@@ -65,6 +68,7 @@ export default function RegisterPage() {
   const [showSuccessDialog, setShowSuccessDialog] = useState(false);
   const [showPasswordInDialog, setShowPasswordInDialog] = useState(true);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   // Redirect away if already logged in (skip if registration success dialog is active)
   useEffect(() => {
@@ -264,6 +268,11 @@ export default function RegisterPage() {
 
     if (password.length < 8) {
       setError('Password must be at least 8 characters long.');
+      return;
+    }
+
+    if (!acceptedTerms) {
+      setError('Please agree to the Terms & Conditions and Privacy Policy to create an account.');
       return;
     }
 
@@ -653,6 +662,40 @@ export default function RegisterPage() {
                 />
               </Grid>
             </Grid>
+
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={acceptedTerms}
+                  onChange={(e) => setAcceptedTerms(e.target.checked)}
+                  color="primary"
+                />
+              }
+              label={
+                <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.84rem' }}>
+                  I agree to the{' '}
+                  <Link
+                    component={RouterLink}
+                    to="/terms"
+                    target="_blank"
+                    sx={{ color: '#FF7900', fontWeight: 700, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+                  >
+                    Terms &amp; Conditions
+                  </Link>{' '}
+                  and{' '}
+                  <Link
+                    component={RouterLink}
+                    to="/privacy-policy"
+                    target="_blank"
+                    sx={{ color: '#FF7900', fontWeight: 700, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+                  >
+                    Privacy Policy
+                  </Link>
+                  .
+                </Typography>
+              }
+              sx={{ alignItems: 'flex-start', mt: 0.5, '& .MuiCheckbox-root': { pt: 0.25 } }}
+            />
 
             {/* ---- Submit Button ---- */}
             <Button

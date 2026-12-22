@@ -4,9 +4,12 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   CircularProgress,
   Container,
+  FormControlLabel,
   Grid,
+  Link,
   MenuItem,
   Paper,
   Stack,
@@ -60,6 +63,7 @@ export default function RegisterPage() {
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -97,6 +101,11 @@ export default function RegisterPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (!acceptedTerms) {
+      setError('Please agree to the Terms & Conditions and Privacy Policy to continue.');
+      return;
+    }
 
     const errors: Record<string, string> = {};
     const digits = mobileNumber.replace(/\D/g, '');
@@ -375,7 +384,41 @@ export default function RegisterPage() {
               </Grid>
             </Grid>
 
-            <Stack spacing={1.5} sx={{ mt: 3 }}>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={acceptedTerms}
+                  onChange={(e) => setAcceptedTerms(e.target.checked)}
+                  color="primary"
+                />
+              }
+              label={
+                <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.8rem', lineHeight: 1.45 }}>
+                  I agree to the{' '}
+                  <Link
+                    href="https://eshopy.biz/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    sx={{ color: '#FF7900', fontWeight: 700, textDecoration: 'none' }}
+                  >
+                    Terms &amp; Conditions
+                  </Link>{' '}
+                  and{' '}
+                  <Link
+                    href="https://eshopy.biz/privacy-policy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    sx={{ color: '#FF7900', fontWeight: 700, textDecoration: 'none' }}
+                  >
+                    Privacy Policy
+                  </Link>
+                  , including location &amp; KYC verification for delivery operations.
+                </Typography>
+              }
+              sx={{ alignItems: 'flex-start', mt: 2, '& .MuiCheckbox-root': { pt: 0.25 } }}
+            />
+
+            <Stack spacing={1.5} sx={{ mt: 2 }}>
               <Button
                 fullWidth
                 type="submit"

@@ -23,7 +23,7 @@ export default function TermsPage() {
           </Typography>
         </Stack>
         <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mb: 3 }}>
-          Effective Date: October 16, 2026 | Version 2.1
+          Effective Date: December 22, 2026 | Version 2.2
         </Typography>
 
         <Divider sx={{ mb: 4 }} />
@@ -34,7 +34,7 @@ export default function TermsPage() {
               1. Acceptance of Terms
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.8 }}>
-              These Terms and Conditions constitute a legally binding agreement between you and E-Shopy Store Private Limited ("E-Shopy", "we", "us"). By registering an account, browsing products, or completing an order on this platform, you acknowledge and agree to comply with all provisions detailed herein.
+              These Terms and Conditions constitute a legally binding agreement between you and BLUSKY MICRO SERVICES FOUNDATION (CIN: U65100DL2022NPL407403), operating the E-Shopy platform ("E-Shopy", "we", "us"), including the <strong>E-Shopy</strong> customer app (<code>biz.eshopy.app</code>) and the <strong>E-Shopy Rider</strong> delivery partner app (<code>biz.eshopy.delivery</code>). By registering an account, browsing products, accepting deliveries, or completing an order on this platform, you acknowledge and agree to comply with all provisions detailed herein.
             </Typography>
           </Box>
 
@@ -76,10 +76,19 @@ export default function TermsPage() {
 
           <Box>
             <Typography variant="h6" fontWeight={700} sx={{ color: 'text.primary', mb: 1 }}>
-              6. Governing Law & Jurisdiction
+              6. Delivery Partner (E-Shopy Rider) Terms
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.8 }}>
-              These terms shall be governed by and construed in accordance with the laws of India. Any legal dispute, proceeding, or arbitration arising out of or related to our platform shall be subject exclusively to the courts of competent jurisdiction located in Mumbai, Maharashtra, India.
+              Delivery partners using the E-Shopy Rider app must provide accurate vehicle, driving license, and KYC documentation, maintain valid insurance, and settle any collected Cash-on-Delivery (COD) amounts within platform timelines. While online/on-duty, partners consent to foreground and background location tracking strictly for order dispatch, route guidance, and customer delivery tracking. Partners may request account deactivation and data deletion at any time via the Profile screen in the E-Shopy Rider app after settling any pending COD balance.
+            </Typography>
+          </Box>
+
+          <Box>
+            <Typography variant="h6" fontWeight={700} sx={{ color: 'text.primary', mb: 1 }}>
+              7. Governing Law & Jurisdiction
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.8 }}>
+              These terms shall be governed by and construed in accordance with the laws of India. Any legal dispute, proceeding, or arbitration arising out of or related to our platform shall be subject exclusively to the courts of competent jurisdiction located in New Delhi, India.
             </Typography>
           </Box>
         </Box>

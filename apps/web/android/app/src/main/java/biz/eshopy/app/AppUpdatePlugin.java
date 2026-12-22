@@ -666,6 +666,28 @@ public class AppUpdatePlugin extends Plugin {
 
     @PluginMethod
     public void downloadAndInstallApk(PluginCall call) {
+        if (BuildConfig.IS_PLAY_STORE) {
+            try {
+                Intent marketIntent = new Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("market://details?id=" + getContext().getPackageName())
+                );
+                marketIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(marketIntent);
+            } catch (Exception ignored) {
+                Intent webIntent = new Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=" + getContext().getPackageName())
+                );
+                webIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(webIntent);
+            }
+            JSObject ret = new JSObject();
+            ret.put("started", false);
+            ret.put("needsPermission", false);
+            call.resolve(ret);
+            return;
+        }
         String apkUrl = call.getString("apkUrl");
         if (apkUrl == null || apkUrl.trim().isEmpty()) {
             call.reject("Missing apkUrl");

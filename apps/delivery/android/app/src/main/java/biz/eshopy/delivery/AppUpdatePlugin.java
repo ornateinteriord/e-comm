@@ -815,6 +815,25 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("Context unavailable");
             return;
         }
+        if (BuildConfig.IS_PLAY_STORE) {
+            try {
+                Intent marketIntent = new Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("market://details?id=" + rawCtx.getPackageName())
+                );
+                marketIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                rawCtx.startActivity(marketIntent);
+            } catch (Exception ignored) {
+                Intent webIntent = new Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=" + rawCtx.getPackageName())
+                );
+                webIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                rawCtx.startActivity(webIntent);
+            }
+            call.resolve(buildStateObject(rawCtx.getApplicationContext()));
+            return;
+        }
         final Context ctx = rawCtx.getApplicationContext();
         final String apkUrl = call.getString("apkUrl", "");
         final int versionCode = call.getInt("versionCode", 0);
@@ -1008,6 +1027,14 @@ public class AppUpdatePlugin extends Plugin {
         Context ctx = getContext();
         if (ctx == null) {
             call.reject("Context unavailable");
+            return;
+        }
+        if (BuildConfig.IS_PLAY_STORE) {
+            JSObject res = new JSObject();
+            res.put("started", false);
+            res.put("needsPermission", false);
+            res.put("error", "Updates are managed through Google Play.");
+            call.resolve(res);
             return;
         }
 

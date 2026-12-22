@@ -24,7 +24,7 @@ export default function PrivacyPolicyPage() {
           </Typography>
         </Stack>
         <Typography variant="caption" sx={{ color: '#64748b', display: 'block', mb: 3 }}>
-          Effective Date: October 16, 2026 | Version 2.1
+          Effective Date: December 22, 2026 | Version 2.2
         </Typography>
 
         <Divider sx={{ mb: 4 }} />
@@ -35,7 +35,7 @@ export default function PrivacyPolicyPage() {
               1. Overview and Scope
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.8 }}>
-              E-Shopy Store Private Limited ("E-Shopy", "we", "us", or "our") respects your privacy and is dedicated to safeguarding your personal data. This Privacy Policy details how we collect, process, store, and protect your information when you access our customer storefront, admin interfaces, and API services.
+              BLUSKY MICRO SERVICES FOUNDATION (CIN: U65100DL2022NPL407403), operating the E-Shopy platform ("E-Shopy", "we", "us", or "our"), respects your privacy and is dedicated to safeguarding your personal data. This Privacy Policy details how we collect, process, store, and protect your information when you use our customer storefront and mobile app (<strong>E-Shopy</strong>, package <code>biz.eshopy.app</code>), our delivery partner mobile app (<strong>E-Shopy Rider</strong>, package <code>biz.eshopy.delivery</code>), admin interfaces, and API services.
             </Typography>
           </Box>
 
@@ -47,10 +47,12 @@ export default function PrivacyPolicyPage() {
               We collect information necessary to fulfill commercial transactions and maintain secure user accounts:
             </Typography>
             <Box component="ul" sx={{ pl: 3, mt: 1, color: '#475569', fontSize: '0.875rem', lineHeight: 1.8 }}>
-              <li><strong>Personal Identifiers:</strong> Name, verified email address, phone number, and account credentials.</li>
-              <li><strong>Delivery & Billing Data:</strong> Full physical shipping addresses, state, postal pincode, and contact recipient details.</li>
-              <li><strong>Transactional Data:</strong> Order line items, payment settlement identifiers (via Razorpay), and generated GST tax invoice records.</li>
-              <li><strong>Technical Identifiers:</strong> IP addresses, browser client fingerprints, session tokens, and operational access audit logs.</li>
+              <li><strong>Personal Identifiers:</strong> Name, verified email address, phone number, Partner ID, and account credentials.</li>
+              <li><strong>Delivery &amp; Billing Data:</strong> Full physical shipping addresses, state, postal pincode, and contact recipient details.</li>
+              <li><strong>Location Data (Foreground &amp; Background):</strong> For <strong>E-Shopy</strong> customers, approximate/precise location for delivery address selection and order tracking. For <strong>E-Shopy Rider</strong> delivery partners, precise foreground and background GPS coordinates to enable live order dispatch, route navigation, and delivery verification even when the app is closed or running in the background during an active shift.</li>
+              <li><strong>Camera, Photos &amp; KYC Documents:</strong> Driving license, vehicle registration (RC), government ID proof, profile photo, and proof-of-delivery photos/signatures uploaded by delivery partners.</li>
+              <li><strong>Transactional &amp; Payout Data:</strong> Order line items, payment settlement identifiers (via Razorpay/Cashfree/UPI), generated GST tax invoice records, and delivery partner bank account/UPI payout details.</li>
+              <li><strong>Technical &amp; Notification Identifiers:</strong> IP addresses, device identifiers, push notification tokens, and operational access audit logs.</li>
             </Box>
           </Box>
 
