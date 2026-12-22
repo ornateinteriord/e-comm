@@ -9,7 +9,12 @@ import {
   serializeBrandCustomer,
 } from '../utils/brand-db.js';
 import { BrandTargetRole, lookupBrandReferral } from '../utils/brand-referral.js';
-import { signAccessToken, signRefreshToken } from '../utils/jwt.js';
+import {
+  extractRefreshToken,
+  signAccessToken,
+  signRefreshToken,
+  verifyRefreshToken,
+} from '../utils/jwt.js';
 import { createLogger } from '@ornate/logger';
 
 const log = createLogger('brand-auth');
@@ -401,6 +406,41 @@ export async function loginBrandWithEshopy(req: Request, res: Response): Promise
   } catch (err) {
     log.error({ err }, 'Login with E-Shopy failed');
     res.status(500).json({ success: false, error: { code: 'LOGIN_FAILED', message: 'Could not sign in with E-Shopy account.' } });
+  }
+}
+
+/**
+ * POST /api/v1/:brand/auth/refresh
+ */
+export async function refreshBrandCustomer(req: Request, res: Response): Promise<void> {
+  try {
+    const brand = parseBrand(req.params.brand);
+    const token = extractRefreshToken(req, ['refreshToken', `${brand || ''}RefreshToken`]);
+    if (!brand || !token) {
+      res.status(401).json({ success: false, error: { code: 'REFRESH_REQUIRED', message: 'Refresh token required.' } });
+      return;
+    }
+    const decoded = verifyRefreshToken(token);
+    if (!decoded?.userId || !mongoose.Types.ObjectId.isValid(decoded.userId)) {
+      res.status(401).json({ success: false, error: { code: 'INVALID_REFRESH', message: 'Session expired. Please sign in again.' } });
+      return;
+    }
+    const col = getBrandCustomersCollection(brand);
+    const user = await col.findOne({ _id: new mongoose.Types.ObjectId(decoded.userId) });
+    if (!user || user.isActive === false) {
+      res.status(401).json({ success: false, error: { code: 'INVALID_REFRESH', message: 'Account not active.' } });
+      return;
+    }
+    const tokens = issueBrandTokens(String(user._id), String(user.email || ''));
+    res.json({
+      success: true,
+      data: {
+        ...tokens,
+        user: serializeBrandCustomer(user),
+      },
+    });
+  } catch {
+    res.status(401).json({ success: false, error: { code: 'INVALID_REFRESH', message: 'Session expired. Please sign in again.' } });
   }
 }
 

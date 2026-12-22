@@ -100,3 +100,39 @@ body:has(.MuiDrawer-modal:not(.MuiModal-hidden), .MuiDialog-root:not(.MuiModal-h
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
 }
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+.maplibregl-map {
+  font-family: inherit;
+}
+
+@keyframes pulseRing {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
+  70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+
+.online-pulse {
+  animation: pulseRing 2s infinite;
+}
+
+@keyframes radarSweepClockwise {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.radar-sweep-arm {
+  animation: radarSweepClockwise 2.2s linear infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .online-pulse,
+  .radar-sweep-arm {
+    animation: none !important;
+  }
+}

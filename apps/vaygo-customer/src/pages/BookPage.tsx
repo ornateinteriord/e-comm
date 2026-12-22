@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   Alert,
@@ -10,25 +10,31 @@ import {
   Divider,
   FormControlLabel,
   Grid,
+  IconButton,
   MenuItem,
   Stack,
   Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import {
   ArrowBack as BackIcon,
+  GpsFixed as GpsIcon,
   HomeWork as MoversIcon,
   LocalShipping as TruckIcon,
   MyLocation as PinIcon,
   Payments as PayIcon,
+  SwapVert as SwapIcon,
 } from '@mui/icons-material';
-import { MapLibreRouteMap, MapPinPickerDrawer, PickedMapAddress, StopLocation } from '@/components/map/MapLibreRouteMap';
+import { MapLibreRouteMap, MapPinPickerDrawer, PickedMapAddress } from '@/components/map/MapLibreRouteMap';
 import { VAYGO_VEHICLE_MAP } from '@/data/vehicles';
 import { api, getApiErrorMessage } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useBookingStore } from '@/store/useBookingStore';
+import { fetchCurrentGpsAddress } from '@/utils/gpsAddress';
 import { launchVayGoRazorpayCheckout } from '@/utils/razorpay';
 
 const formatInr = (paise?: number) => `₹${Math.round((paise || 0) / 100).toLocaleString('en-IN')}`;
@@ -63,49 +69,65 @@ export const BookPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const { role, user } = useAuthStore();
 
-  const [serviceMode, setServiceMode] = useState<'trucks' | 'packers'>(
-    searchParams.get('service') === 'packers' ? 'packers' : 'trucks',
-  );
-  const [tripScope, setTripScope] = useState<'within_city' | 'outstation'>('within_city');
+  const {
+    serviceMode,
+    tripScope,
+    pickup,
+    drop,
+    selectedKey,
+    withHelper,
+    helperCount,
+    helperServiceType,
+    loadSize,
+    floorsWithoutLift,
+    packingMaterial,
+    packageDescription,
+    setServiceMode,
+    setTripScope,
+    setPickup,
+    setDrop,
+    swapStops,
+    setSelectedKey,
+    setHelperOptions,
+    setPackersOptions,
+    setPackageDescription,
+    resetDraft,
+  } = useBookingStore();
+
   const [step, setStep] = useState<'locations' | 'vehicles' | 'checkout'>('locations');
-
-  const [pickup, setPickup] = useState<StopLocation>({
-    name: user?.name || '',
-    phone: (user?.phone || user?.mobileNumber || '').replace(/\D/g, '').slice(-10),
-    line1: '',
-    city: '',
-    state: '',
-    pincode: '',
-  });
-  const [drop, setDrop] = useState<StopLocation>({
-    name: '',
-    phone: '',
-    line1: '',
-    city: '',
-    state: '',
-    pincode: '',
-  });
-
   const [pickerTarget, setPickerTarget] = useState<'pickup' | 'drop' | null>(null);
+  const [locatingGps, setLocatingGps] = useState(false);
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [quoteError, setQuoteError] = useState('');
-  const [quoteMeta, setQuoteMeta] = useState<{ distanceKm: number; estimatedDurationMin: number; tripScope: string } | null>(null);
+  const [quoteMeta, setQuoteMeta] = useState<{
+    distanceKm: number;
+    estimatedDurationMin: number;
+    tripScope: string;
+  } | null>(null);
   const [vehicles, setVehicles] = useState<QuoteVehicle[]>([]);
-  const [selectedKey, setSelectedKey] = useState<string>(searchParams.get('vehicle') || '');
-
-  // Tata Ace helper options
-  const [withHelper, setWithHelper] = useState(false);
-  const [helperCount, setHelperCount] = useState(1);
-  const [helperServiceType, setHelperServiceType] = useState<'loading' | 'unloading' | 'both'>('both');
-
-  // Packers & Movers options
-  const [loadSize, setLoadSize] = useState<'few_items' | '1bhk' | '2bhk' | '3bhk' | 'office'>('1bhk');
-  const [floorsWithoutLift, setFloorsWithoutLift] = useState(0);
-  const [packingMaterial, setPackingMaterial] = useState(true);
-
-  // Package & booking
-  const [packageDescription, setPackageDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Sync URL query hints if provided
+  useEffect(() => {
+    const qService = searchParams.get('service');
+    const qVehicle = searchParams.get('vehicle');
+    if (qService === 'packers') setServiceMode('packers');
+    if (qVehicle) setSelectedKey(qVehicle);
+  }, [searchParams, setServiceMode, setSelectedKey]);
+
+  // Autofill sender contact from logged-in customer if empty
+  useEffect(() => {
+    if (user) {
+      const cleanUserPhone = (user.phone || user.mobileNumber || '').replace(/\D/g, '').slice(-10);
+      if (!pickup.name || !pickup.phone) {
+        setPickup((p) => ({
+          ...p,
+          name: p.name || user.name || '',
+          phone: p.phone || cleanUserPhone,
+        }));
+      }
+    }
+  }, [user, pickup.name, pickup.phone, setPickup]);
 
   const selectedVehicle = useMemo(
     () => (selectedKey ? vehicles.find((v) => v.vehicleKey === selectedKey) || null : null),
@@ -122,24 +144,45 @@ export const BookPage: React.FC = () => {
       lng: picked.lng,
     };
     if (target === 'pickup') {
-      const next = { ...pickup, ...patch };
-      setPickup(next);
-      if (next.city && drop.city && next.city.trim().toLowerCase() !== drop.city.trim().toLowerCase()) {
-        setTripScope('outstation');
-      }
+      setPickup((p) => {
+        const next = { ...p, ...patch };
+        if (next.city && drop.city && next.city.trim().toLowerCase() !== drop.city.trim().toLowerCase()) {
+          setTripScope('outstation');
+        }
+        return next;
+      });
     } else {
-      const next = { ...drop, ...patch };
-      setDrop(next);
-      if (pickup.city && next.city && pickup.city.trim().toLowerCase() !== next.city.trim().toLowerCase()) {
-        setTripScope('outstation');
-      }
+      setDrop((d) => {
+        const next = { ...d, ...patch };
+        if (pickup.city && next.city && pickup.city.trim().toLowerCase() !== next.city.trim().toLowerCase()) {
+          setTripScope('outstation');
+        }
+        return next;
+      });
     }
   };
 
-  const fetchQuote = async (overrideHelper?: { withHelper: boolean; helperCount: number; serviceType: 'loading' | 'unloading' | 'both' }) => {
+  const handleUseCurrentLocation = async () => {
+    setQuoteError('');
+    setLocatingGps(true);
+    try {
+      const picked = await fetchCurrentGpsAddress();
+      applyPicked('pickup', picked);
+    } catch (err) {
+      setQuoteError(getApiErrorMessage(err));
+    } finally {
+      setLocatingGps(false);
+    }
+  };
+
+  const fetchQuote = async (overrideHelper?: {
+    withHelper: boolean;
+    helperCount: number;
+    serviceType: 'loading' | 'unloading' | 'both';
+  }) => {
     setQuoteError('');
     if (!pickup.line1.trim() || !drop.line1.trim()) {
-      setQuoteError('Please select both pickup and drop locations using the map or address fields.');
+      setQuoteError('Please select both pickup and drop locations using the map, GPS, or address fields.');
       return;
     }
     const pCity = pickup.city.trim() || 'Local';
@@ -157,9 +200,7 @@ export const BookPage: React.FC = () => {
         dropLocation: { ...drop, city: dCity, pincode: drop.pincode || '560001' },
         isPackersMovers: serviceMode === 'packers',
         packersMoversOptions:
-          serviceMode === 'packers'
-            ? { loadSize, floorsWithoutLift, packingMaterial }
-            : undefined,
+          serviceMode === 'packers' ? { loadSize, floorsWithoutLift, packingMaterial } : undefined,
         helperBooking: h.withHelper ? h : undefined,
       });
       const data = resp.data?.data;
@@ -197,7 +238,11 @@ export const BookPage: React.FC = () => {
       return;
     }
     if (!packageDescription.trim()) {
-      setQuoteError(serviceMode === 'packers' ? 'Briefly describe items to shift (e.g. 1BHK furniture & boxes).' : 'Describe the goods you are sending.');
+      setQuoteError(
+        serviceMode === 'packers'
+          ? 'Briefly describe items to shift (e.g. 1BHK furniture & boxes).'
+          : 'Describe the goods you are sending.',
+      );
       return;
     }
 
@@ -205,13 +250,23 @@ export const BookPage: React.FC = () => {
     try {
       const payload = {
         vehicleKey: selectedVehicle.vehicleKey,
-        pickupLocation: { ...pickup, name: pickup.name.trim(), phone: senderPhone, pincode: pickup.pincode || '560001', city: pickup.city || 'Local' },
-        dropLocation: { ...drop, name: drop.name.trim(), phone: receiverPhone, pincode: drop.pincode || '560001', city: drop.city || pickup.city || 'Local' },
+        pickupLocation: {
+          ...pickup,
+          name: pickup.name.trim(),
+          phone: senderPhone,
+          pincode: pickup.pincode || '560001',
+          city: pickup.city || 'Local',
+        },
+        dropLocation: {
+          ...drop,
+          name: drop.name.trim(),
+          phone: receiverPhone,
+          pincode: drop.pincode || '560001',
+          city: drop.city || pickup.city || 'Local',
+        },
         isPackersMovers: serviceMode === 'packers',
         packersMoversOptions:
-          serviceMode === 'packers'
-            ? { loadSize, floorsWithoutLift, packingMaterial }
-            : undefined,
+          serviceMode === 'packers' ? { loadSize, floorsWithoutLift, packingMaterial } : undefined,
         helperBooking:
           selectedVehicle.vehicleKey === 'tata_ace' && withHelper
             ? { withHelper: true, helperCount, serviceType: helperServiceType }
@@ -232,8 +287,9 @@ export const BookPage: React.FC = () => {
         const staleDraft = postErr?.response?.data?.data;
         const staleId = staleDraft?.id || staleDraft?._id || staleDraft?.bookingCode;
         if (postErr?.response?.status === 409 && errCode === 'PENDING_PAYMENT_EXISTS' && staleId) {
-          // Cancel the previous abandoned unpaid draft and retry cleanly
-          await api.post(`/carrier/orders/${staleId}/cancel`, { reason: 'Abandoned before payment; replaced with new checkout.' });
+          await api.post(`/carrier/orders/${staleId}/cancel`, {
+            reason: 'Abandoned before payment; replaced with new checkout.',
+          });
           resp = await api.post('/carrier/orders', payload);
         } else {
           throw postErr;
@@ -247,6 +303,7 @@ export const BookPage: React.FC = () => {
         booking,
         userEmail: user?.email,
         onSuccess: () => {
+          resetDraft();
           navigate(`/orders/${bookingId}`, { replace: true });
         },
         onError: (msg) => {
@@ -255,7 +312,9 @@ export const BookPage: React.FC = () => {
         },
         onDismiss: () => {
           void api
-            .post(`/carrier/orders/${bookingId}/cancel`, { reason: 'Payment closed by user before completion.' })
+            .post(`/carrier/orders/${bookingId}/cancel`, {
+              reason: 'Payment closed by user before completion.',
+            })
             .catch(() => undefined);
           setQuoteError('Payment cancelled. You can edit details or click Pay again anytime.');
           setSubmitting(false);
@@ -271,23 +330,30 @@ export const BookPage: React.FC = () => {
     <Box
       sx={{
         display: 'grid',
-        gridTemplateColumns: { xs: '1fr', md: '460px 1fr' },
+        gridTemplateColumns: { xs: '1fr', md: '470px 1fr' },
         minHeight: 'calc(100vh - 64px)',
-        bgcolor: '#F9FAFB',
+        bgcolor: '#F8FAFC',
         pb: { xs: 9, md: 0 },
       }}
     >
-      {/* Map Panel: top on mobile, right split on desktop */}
-      <Box sx={{ order: { xs: 1, md: 2 }, height: { xs: 250, md: 'calc(100vh - 64px)' }, position: { md: 'sticky' }, top: { md: 64 } }}>
+      {/* Map Panel */}
+      <Box
+        sx={{
+          order: { xs: 1, md: 2 },
+          height: { xs: 235, md: 'calc(100vh - 64px)' },
+          position: { md: 'sticky' },
+          top: { md: 64 },
+        }}
+      >
         <MapLibreRouteMap pickup={pickup} drop={drop} height="100%" />
       </Box>
 
-      {/* Booking Sheet / Deck */}
+      {/* Freight Dispatch Deck */}
       <Box
         sx={{
           order: { xs: 2, md: 1 },
           bgcolor: '#FFFFFF',
-          borderRight: { md: '1px solid #E5E7EB' },
+          borderRight: { md: '1px solid #E2E8F0' },
           borderTopLeftRadius: { xs: 20, md: 0 },
           borderTopRightRadius: { xs: 20, md: 0 },
           mt: { xs: -2.5, md: 0 },
@@ -298,30 +364,55 @@ export const BookPage: React.FC = () => {
           maxHeight: { md: 'calc(100vh - 64px)' },
         }}
       >
-        <Box sx={{ width: 38, height: 4, bgcolor: '#D1D5DB', borderRadius: 99, mx: 'auto', mb: 1.5, display: { xs: 'block', md: 'none' } }} />
+        <Box sx={{ width: 38, height: 4, bgcolor: '#CBD5E1', borderRadius: 99, mx: 'auto', mb: 1.5, display: { xs: 'block', md: 'none' } }} />
 
         <Stack spacing={2}>
-          <Stack direction="row" alignItems="center" spacing={1}>
-            {step !== 'locations' && (
-              <Button
-                size="small"
-                color="inherit"
-                onClick={() => setStep(step === 'checkout' ? 'vehicles' : 'locations')}
-                sx={{ minWidth: 32, px: 0.75 }}
-              >
-                <BackIcon fontSize="small" />
-              </Button>
-            )}
-            <Typography variant="h6" fontWeight={800}>
-              {step === 'locations'
-                ? 'Where are we moving?'
-                : step === 'vehicles'
-                  ? 'Select Vehicle & Fare'
-                  : 'Details & Prepaid Checkout'}
-            </Typography>
+          {/* Header + Step Pills */}
+          <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+            <Stack direction="row" alignItems="center" spacing={0.75}>
+              {step !== 'locations' && (
+                <IconButton
+                  size="small"
+                  onClick={() => setStep(step === 'checkout' ? 'vehicles' : 'locations')}
+                  sx={{ bgcolor: '#F1F5F9' }}
+                >
+                  <BackIcon fontSize="small" />
+                </IconButton>
+              )}
+              <Typography variant="h6" fontWeight={800}>
+                {step === 'locations'
+                  ? 'Where are we moving?'
+                  : step === 'vehicles'
+                    ? 'Select Vehicle'
+                    : 'Prepaid Checkout'}
+              </Typography>
+            </Stack>
+            <Stack direction="row" spacing={0.5}>
+              {(['locations', 'vehicles', 'checkout'] as const).map((s, idx) => (
+                <Box
+                  key={s}
+                  sx={{
+                    width: step === s ? 22 : 8,
+                    height: 6,
+                    borderRadius: 99,
+                    transition: 'width 180ms ease',
+                    bgcolor:
+                      step === s
+                        ? '#DC2626'
+                        : idx < ['locations', 'vehicles', 'checkout'].indexOf(step)
+                          ? '#059669'
+                          : '#E2E8F0',
+                  }}
+                />
+              ))}
+            </Stack>
           </Stack>
 
-          {quoteError && <Alert severity="error" onClose={() => setQuoteError('')} sx={{ borderRadius: 2 }}>{quoteError}</Alert>}
+          {quoteError && (
+            <Alert severity="error" onClose={() => setQuoteError('')} sx={{ borderRadius: 2 }}>
+              {quoteError}
+            </Alert>
+          )}
 
           {step === 'locations' && (
             <>
@@ -332,13 +423,13 @@ export const BookPage: React.FC = () => {
                 value={serviceMode}
                 onChange={(_e, v) => v && setServiceMode(v)}
                 sx={{
-                  bgcolor: '#F3F4F6',
+                  bgcolor: '#F1F5F9',
                   p: 0.5,
-                  borderRadius: '12px',
+                  borderRadius: 2.5,
                   '& .MuiToggleButton-root': {
                     border: 0,
                     borderRadius: '9px !important',
-                    fontWeight: 700,
+                    fontWeight: 800,
                     '&.Mui-selected': { bgcolor: '#DC2626', color: '#FFFFFF', '&:hover': { bgcolor: '#B91C1C' } },
                   },
                 }}
@@ -358,100 +449,163 @@ export const BookPage: React.FC = () => {
                 value={tripScope}
                 onChange={(_e, v) => v && setTripScope(v)}
                 sx={{
-                  '& .MuiToggleButton-root': { fontWeight: 700 },
-                  '& .Mui-selected': { bgcolor: '#111827 !important', color: '#FFFFFF !important' },
+                  '& .MuiToggleButton-root': { fontWeight: 700, borderRadius: '9px !important' },
+                  '& .Mui-selected': { bgcolor: '#0F172A !important', color: '#FFFFFF !important' },
                 }}
               >
                 <ToggleButton value="within_city">Within City</ToggleButton>
                 <ToggleButton value="outstation">Outstation</ToggleButton>
               </ToggleButtonGroup>
 
-              {/* Pickup */}
-              <Box sx={{ p: 1.5, borderRadius: 3, border: '1px solid #E5E7EB', bgcolor: '#F9FAFB' }}>
-                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                  <Chip size="small" label="PICKUP" sx={{ bgcolor: '#ECFDF5', color: '#047857', fontWeight: 800, height: 22 }} />
-                  <Button size="small" startIcon={<PinIcon />} onClick={() => setPickerTarget('pickup')} sx={{ fontWeight: 700 }}>
-                    Pick on Map
-                  </Button>
-                </Stack>
-                <Stack spacing={1}>
-                  <TextField
-                    fullWidth
-                    size="small"
-                    placeholder="Pickup street address / landmark"
-                    value={pickup.line1}
-                    onChange={(e) => setPickup((p) => ({ ...p, line1: e.target.value }))}
-                  />
-                  <Grid container spacing={1}>
-                    <Grid item xs={7}>
-                      <TextField
-                        fullWidth
+              {/* Connected Route Card */}
+              <Box sx={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                {/* Pickup Card */}
+                <Box sx={{ p: 1.5, borderRadius: 2.5, border: '1px solid #E2E8F0', bgcolor: '#F8FAFC' }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.1 }}>
+                    <Stack direction="row" spacing={0.75} alignItems="center">
+                      <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: '#10B981', boxShadow: '0 0 0 3px rgba(16,185,129,0.2)' }} />
+                      <Typography variant="caption" fontWeight={800} color="#047857" letterSpacing="0.04em">
+                        PICKUP POINT
+                      </Typography>
+                    </Stack>
+                    <Stack direction="row" spacing={0.5}>
+                      <Button
                         size="small"
-                        placeholder="Pickup city"
-                        value={pickup.city}
-                        onChange={(e) => setPickup((p) => ({ ...p, city: e.target.value }))}
-                      />
-                    </Grid>
-                    <Grid item xs={5}>
-                      <TextField
-                        fullWidth
+                        variant="outlined"
+                        disabled={locatingGps}
+                        startIcon={locatingGps ? <CircularProgress size={12} /> : <GpsIcon sx={{ fontSize: '14px !important' }} />}
+                        onClick={() => void handleUseCurrentLocation()}
+                        sx={{ minHeight: 28, px: 1, fontSize: '0.72rem' }}
+                      >
+                        Use GPS
+                      </Button>
+                      <Button
                         size="small"
-                        placeholder="Pincode"
-                        value={pickup.pincode}
-                        onChange={(e) => setPickup((p) => ({ ...p, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-                      />
+                        startIcon={<PinIcon sx={{ fontSize: '14px !important' }} />}
+                        onClick={() => setPickerTarget('pickup')}
+                        sx={{ minHeight: 28, px: 1, fontSize: '0.72rem' }}
+                      >
+                        Map
+                      </Button>
+                    </Stack>
+                  </Stack>
+                  <Stack spacing={1}>
+                    <TextField
+                      fullWidth
+                      label="Pickup Street / Landmark"
+                      value={pickup.line1}
+                      onChange={(e) => setPickup((p) => ({ ...p, line1: e.target.value }))}
+                    />
+                    <Grid container spacing={1}>
+                      <Grid item xs={7}>
+                        <TextField
+                          fullWidth
+                          label="City"
+                          value={pickup.city}
+                          onChange={(e) => setPickup((p) => ({ ...p, city: e.target.value }))}
+                        />
+                      </Grid>
+                      <Grid item xs={5}>
+                        <TextField
+                          fullWidth
+                          label="Pincode"
+                          inputProps={{ inputMode: 'numeric' }}
+                          value={pickup.pincode}
+                          onChange={(e) =>
+                            setPickup((p) => ({ ...p, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))
+                          }
+                        />
+                      </Grid>
                     </Grid>
-                  </Grid>
-                </Stack>
-              </Box>
+                  </Stack>
+                </Box>
 
-              {/* Drop */}
-              <Box sx={{ p: 1.5, borderRadius: 3, border: '1px solid #E5E7EB', bgcolor: '#F9FAFB' }}>
-                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                  <Chip size="small" label="DROP" sx={{ bgcolor: '#FEF2F2', color: '#DC2626', fontWeight: 800, height: 22 }} />
-                  <Button size="small" color="secondary" startIcon={<PinIcon />} onClick={() => setPickerTarget('drop')} sx={{ fontWeight: 700 }}>
-                    Pick on Map
-                  </Button>
-                </Stack>
-                <Stack spacing={1}>
-                  <TextField
-                    fullWidth
+                {/* Swap Stops Button */}
+                <Tooltip title="Swap pickup and drop">
+                  <IconButton
                     size="small"
-                    placeholder="Drop street address / landmark"
-                    value={drop.line1}
-                    onChange={(e) => setDrop((d) => ({ ...d, line1: e.target.value }))}
-                  />
-                  <Grid container spacing={1}>
-                    <Grid item xs={7}>
-                      <TextField
-                        fullWidth
-                        size="small"
-                        placeholder="Drop city"
-                        value={drop.city}
-                        onChange={(e) => setDrop((d) => ({ ...d, city: e.target.value }))}
-                      />
+                    onClick={swapStops}
+                    sx={{
+                      position: 'absolute',
+                      right: 16,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      zIndex: 2,
+                      bgcolor: '#FFFFFF',
+                      border: '1px solid #CBD5E1',
+                      boxShadow: '0 2px 6px rgba(15, 23, 42, 0.12)',
+                      '&:hover': { bgcolor: '#FEF2F2', borderColor: '#DC2626', color: '#DC2626' },
+                    }}
+                  >
+                    <SwapIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+
+                {/* Drop Card */}
+                <Box sx={{ p: 1.5, borderRadius: 2.5, border: '1px solid #E2E8F0', bgcolor: '#F8FAFC' }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.1 }}>
+                    <Stack direction="row" spacing={0.75} alignItems="center">
+                      <Box sx={{ width: 10, height: 10, borderRadius: '2px', bgcolor: '#DC2626', boxShadow: '0 0 0 3px rgba(220,38,38,0.18)' }} />
+                      <Typography variant="caption" fontWeight={800} color="#DC2626" letterSpacing="0.04em">
+                        DROP DESTINATION
+                      </Typography>
+                    </Stack>
+                    <Button
+                      size="small"
+                      color="secondary"
+                      startIcon={<PinIcon sx={{ fontSize: '14px !important' }} />}
+                      onClick={() => setPickerTarget('drop')}
+                      sx={{ minHeight: 28, px: 1, fontSize: '0.72rem' }}
+                    >
+                      Pick on Map
+                    </Button>
+                  </Stack>
+                  <Stack spacing={1}>
+                    <TextField
+                      fullWidth
+                      label="Drop Street / Landmark"
+                      value={drop.line1}
+                      onChange={(e) => setDrop((d) => ({ ...d, line1: e.target.value }))}
+                    />
+                    <Grid container spacing={1}>
+                      <Grid item xs={7}>
+                        <TextField
+                          fullWidth
+                          label="City"
+                          value={drop.city}
+                          onChange={(e) => setDrop((d) => ({ ...d, city: e.target.value }))}
+                        />
+                      </Grid>
+                      <Grid item xs={5}>
+                        <TextField
+                          fullWidth
+                          label="Pincode"
+                          inputProps={{ inputMode: 'numeric' }}
+                          value={drop.pincode}
+                          onChange={(e) =>
+                            setDrop((d) => ({ ...d, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))
+                          }
+                        />
+                      </Grid>
                     </Grid>
-                    <Grid item xs={5}>
-                      <TextField
-                        fullWidth
-                        size="small"
-                        placeholder="Pincode"
-                        value={drop.pincode}
-                        onChange={(e) => setDrop((d) => ({ ...d, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-                      />
-                    </Grid>
-                  </Grid>
-                </Stack>
+                  </Stack>
+                </Box>
               </Box>
 
               {serviceMode === 'packers' && (
-                <Box sx={{ p: 1.5, borderRadius: 3, border: '1px solid #FECACA', bgcolor: '#FEF2F2' }}>
-                  <Typography variant="caption" fontWeight={800} color="#991B1B" display="block" sx={{ mb: 1 }}>
+                <Box sx={{ p: 1.5, borderRadius: 2.5, border: '1px solid #FECACA', bgcolor: '#FEF2F2' }}>
+                  <Typography variant="caption" fontWeight={800} color="#991B1B" display="block" sx={{ mb: 1.1 }}>
                     PACKERS &amp; MOVERS DETAILS
                   </Typography>
                   <Grid container spacing={1}>
                     <Grid item xs={7}>
-                      <TextField select fullWidth size="small" label="Home / Load Size" value={loadSize} onChange={(e) => setLoadSize(e.target.value as any)}>
+                      <TextField
+                        select
+                        fullWidth
+                        label="Home / Load Size"
+                        value={loadSize}
+                        onChange={(e) => setPackersOptions({ loadSize: e.target.value as any })}
+                      >
                         <MenuItem value="few_items">Few Items</MenuItem>
                         <MenuItem value="1bhk">1 BHK</MenuItem>
                         <MenuItem value="2bhk">2 BHK</MenuItem>
@@ -462,17 +616,23 @@ export const BookPage: React.FC = () => {
                     <Grid item xs={5}>
                       <TextField
                         fullWidth
-                        size="small"
                         type="number"
                         label="Floors (No Lift)"
                         value={floorsWithoutLift}
-                        onChange={(e) => setFloorsWithoutLift(Math.max(0, Math.min(20, Number(e.target.value) || 0)))}
+                        onChange={(e) =>
+                          setPackersOptions({ floorsWithoutLift: Math.max(0, Math.min(20, Number(e.target.value) || 0)) })
+                        }
                       />
                     </Grid>
                   </Grid>
                   <FormControlLabel
-                    sx={{ mt: 0.5 }}
-                    control={<Switch checked={packingMaterial} onChange={(e) => setPackingMaterial(e.target.checked)} />}
+                    sx={{ mt: 0.75 }}
+                    control={
+                      <Switch
+                        checked={packingMaterial}
+                        onChange={(e) => setPackersOptions({ packingMaterial: e.target.checked })}
+                      />
+                    }
                     label={<Typography variant="caption" fontWeight={700}>Include Bubble Wrap &amp; Packing Material</Typography>}
                   />
                 </Box>
@@ -485,7 +645,7 @@ export const BookPage: React.FC = () => {
                 color="secondary"
                 disabled={loadingQuote}
                 onClick={() => void fetchQuote()}
-                sx={{ py: 1.4, fontWeight: 800 }}
+                sx={{ fontWeight: 800 }}
               >
                 {loadingQuote ? <CircularProgress size={22} color="inherit" /> : 'See Vehicles & Live Fares'}
               </Button>
@@ -495,11 +655,13 @@ export const BookPage: React.FC = () => {
           {step === 'vehicles' && (
             <>
               {quoteMeta && (
-                <Stack direction="row" spacing={1} flexWrap="wrap">
-                  <Chip size="small" label={`${quoteMeta.distanceKm} km`} sx={{ fontWeight: 800 }} />
-                  <Chip size="small" label={`~${quoteMeta.estimatedDurationMin} min`} sx={{ fontWeight: 800 }} />
-                  <Chip size="small" label={quoteMeta.tripScope === 'outstation' ? 'Outstation' : 'Within City'} color="secondary" sx={{ fontWeight: 800 }} />
-                  {serviceMode === 'packers' && <Chip size="small" label="Packers & Movers" sx={{ fontWeight: 800, bgcolor: '#111827', color: '#FFFFFF' }} />}
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  <Chip size="small" className="tnum" label={`${quoteMeta.distanceKm} km`} />
+                  <Chip size="small" className="tnum" label={`~${quoteMeta.estimatedDurationMin} min`} />
+                  <Chip size="small" label={quoteMeta.tripScope === 'outstation' ? 'Outstation' : 'Within City'} color="secondary" />
+                  {serviceMode === 'packers' && (
+                    <Chip size="small" label="Packers & Movers" sx={{ bgcolor: '#0F172A', color: '#FFFFFF' }} />
+                  )}
                 </Stack>
               )}
 
@@ -514,8 +676,9 @@ export const BookPage: React.FC = () => {
                       sx={{
                         p: 1.5,
                         cursor: 'pointer',
-                        border: active ? '2px solid #DC2626' : '1px solid #E5E7EB',
+                        border: active ? '2px solid #DC2626' : '1px solid #E2E8F0',
                         bgcolor: active ? '#FEF2F2' : '#FFFFFF',
+                        transition: 'border-color 140ms ease',
                       }}
                     >
                       <Stack direction="row" spacing={1.5} alignItems="center">
@@ -527,7 +690,7 @@ export const BookPage: React.FC = () => {
                         />
                         <Box sx={{ flex: 1, minWidth: 0 }}>
                           <Typography fontWeight={800} fontSize="0.95rem">{v.label}</Typography>
-                          <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                          <Typography variant="caption" className="tnum" color="text.secondary" fontWeight={600}>
                             {v.capacityKg} kg · ~{v.etaMinutes} min
                           </Typography>
                           {v.nearbyRidersCount > 0 ? (
@@ -540,7 +703,7 @@ export const BookPage: React.FC = () => {
                             </Typography>
                           )}
                         </Box>
-                        <Typography fontWeight={900} fontSize="1.05rem" color="#111827">
+                        <Typography fontWeight={900} fontSize="1.05rem" className="tnum" color="#0F172A">
                           {formatInr(v.totalFarePaise)}
                         </Typography>
                       </Stack>
@@ -553,7 +716,7 @@ export const BookPage: React.FC = () => {
                                 checked={withHelper}
                                 onChange={(e) => {
                                   const next = e.target.checked;
-                                  setWithHelper(next);
+                                  setHelperOptions({ withHelper: next });
                                   void fetchQuote({ withHelper: next, helperCount, serviceType: helperServiceType });
                                 }}
                               />
@@ -566,12 +729,11 @@ export const BookPage: React.FC = () => {
                                 <TextField
                                   select
                                   fullWidth
-                                  size="small"
                                   label="Helpers"
                                   value={helperCount}
                                   onChange={(e) => {
                                     const c = Number(e.target.value);
-                                    setHelperCount(c);
+                                    setHelperOptions({ helperCount: c });
                                     void fetchQuote({ withHelper: true, helperCount: c, serviceType: helperServiceType });
                                   }}
                                 >
@@ -584,12 +746,11 @@ export const BookPage: React.FC = () => {
                                 <TextField
                                   select
                                   fullWidth
-                                  size="small"
                                   label="Helper Work"
                                   value={helperServiceType}
                                   onChange={(e) => {
                                     const st = e.target.value as 'loading' | 'unloading' | 'both';
-                                    setHelperServiceType(st);
+                                    setHelperOptions({ helperServiceType: st });
                                     void fetchQuote({ withHelper: true, helperCount, serviceType: st });
                                   }}
                                 >
@@ -618,16 +779,20 @@ export const BookPage: React.FC = () => {
                 })}
               </Stack>
 
-              {selectedVehicle && (
+              {selectedVehicle ? (
                 <Button
                   fullWidth
                   size="large"
                   variant="contained"
                   color="secondary"
                   onClick={() => setStep('checkout')}
-                  sx={{ py: 1.4, fontWeight: 800, position: 'sticky', bottom: 8 }}
+                  sx={{ fontWeight: 800, position: 'sticky', bottom: 8 }}
                 >
-                  Proceed with {selectedVehicle.label} · {formatInr(selectedVehicle.totalFarePaise)}
+                  Continue with {selectedVehicle.label} · {formatInr(selectedVehicle.totalFarePaise)}
+                </Button>
+              ) : (
+                <Button fullWidth size="large" variant="outlined" disabled sx={{ position: 'sticky', bottom: 8 }}>
+                  Tap a vehicle above to continue
                 </Button>
               )}
             </>
@@ -635,42 +800,41 @@ export const BookPage: React.FC = () => {
 
           {step === 'checkout' && selectedVehicle && (
             <>
-              <Box sx={{ p: 2, borderRadius: 3, bgcolor: '#F9FAFB', border: '1px solid #E5E7EB' }}>
+              <Box sx={{ p: 2, borderRadius: 2.5, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
                 <Stack direction="row" justifyContent="space-between" alignItems="center">
                   <Typography fontWeight={800}>{selectedVehicle.label}</Typography>
-                  <Typography fontWeight={900} color="#DC2626">{formatInr(selectedVehicle.totalFarePaise)}</Typography>
+                  <Typography fontWeight={900} className="tnum" color="#DC2626">{formatInr(selectedVehicle.totalFarePaise)}</Typography>
                 </Stack>
                 <Divider sx={{ my: 1 }} />
                 <Stack spacing={0.4}>
-                  <Stack direction="row" justifyContent="space-between"><Typography variant="caption">Base Fare</Typography><Typography variant="caption" fontWeight={700}>{formatInr(selectedVehicle.baseFarePaise)}</Typography></Stack>
-                  <Stack direction="row" justifyContent="space-between"><Typography variant="caption">Distance Fare</Typography><Typography variant="caption" fontWeight={700}>{formatInr(selectedVehicle.distanceFarePaise)}</Typography></Stack>
+                  <Stack direction="row" justifyContent="space-between"><Typography variant="caption">Base Fare</Typography><Typography variant="caption" className="tnum" fontWeight={700}>{formatInr(selectedVehicle.baseFarePaise)}</Typography></Stack>
+                  <Stack direction="row" justifyContent="space-between"><Typography variant="caption">Distance Fare</Typography><Typography variant="caption" className="tnum" fontWeight={700}>{formatInr(selectedVehicle.distanceFarePaise)}</Typography></Stack>
                   {selectedVehicle.outstationChargePaise > 0 && (
-                    <Stack direction="row" justifyContent="space-between"><Typography variant="caption">Outstation Charge</Typography><Typography variant="caption" fontWeight={700}>{formatInr(selectedVehicle.outstationChargePaise)}</Typography></Stack>
+                    <Stack direction="row" justifyContent="space-between"><Typography variant="caption">Outstation Charge</Typography><Typography variant="caption" className="tnum" fontWeight={700}>{formatInr(selectedVehicle.outstationChargePaise)}</Typography></Stack>
                   )}
                   {selectedVehicle.helperFarePaise > 0 && (
-                    <Stack direction="row" justifyContent="space-between"><Typography variant="caption">{serviceMode === 'packers' ? 'Packing & Floor Charges' : 'Helper Charge'}</Typography><Typography variant="caption" fontWeight={700}>{formatInr(selectedVehicle.helperFarePaise)}</Typography></Stack>
+                    <Stack direction="row" justifyContent="space-between"><Typography variant="caption">{serviceMode === 'packers' ? 'Packing & Floor Charges' : 'Helper Charge'}</Typography><Typography variant="caption" className="tnum" fontWeight={700}>{formatInr(selectedVehicle.helperFarePaise)}</Typography></Stack>
                   )}
-                  <Stack direction="row" justifyContent="space-between"><Typography variant="caption">GST</Typography><Typography variant="caption" fontWeight={700}>{formatInr(selectedVehicle.gstPaise)}</Typography></Stack>
+                  <Stack direction="row" justifyContent="space-between"><Typography variant="caption">GST</Typography><Typography variant="caption" className="tnum" fontWeight={700}>{formatInr(selectedVehicle.gstPaise)}</Typography></Stack>
                 </Stack>
               </Box>
 
               <Grid container spacing={1.25}>
                 <Grid item xs={6}>
-                  <TextField fullWidth size="small" label="Sender Name" value={pickup.name || ''} onChange={(e) => setPickup((p) => ({ ...p, name: e.target.value }))} />
+                  <TextField fullWidth label="Sender Name" value={pickup.name || ''} onChange={(e) => setPickup((p) => ({ ...p, name: e.target.value }))} />
                 </Grid>
                 <Grid item xs={6}>
-                  <TextField fullWidth size="small" label="Sender Phone" value={pickup.phone || ''} onChange={(e) => setPickup((p) => ({ ...p, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))} />
+                  <TextField fullWidth label="Sender Phone" inputProps={{ inputMode: 'numeric' }} value={pickup.phone || ''} onChange={(e) => setPickup((p) => ({ ...p, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))} />
                 </Grid>
                 <Grid item xs={6}>
-                  <TextField fullWidth size="small" label="Receiver Name" value={drop.name || ''} onChange={(e) => setDrop((d) => ({ ...d, name: e.target.value }))} />
+                  <TextField fullWidth label="Receiver Name" value={drop.name || ''} onChange={(e) => setDrop((d) => ({ ...d, name: e.target.value }))} />
                 </Grid>
                 <Grid item xs={6}>
-                  <TextField fullWidth size="small" label="Receiver Phone" value={drop.phone || ''} onChange={(e) => setDrop((d) => ({ ...d, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))} />
+                  <TextField fullWidth label="Receiver Phone" inputProps={{ inputMode: 'numeric' }} value={drop.phone || ''} onChange={(e) => setDrop((d) => ({ ...d, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))} />
                 </Grid>
                 <Grid item xs={12}>
                   <TextField
                     fullWidth
-                    size="small"
                     label="Goods / Shifting Description"
                     placeholder={serviceMode === 'packers' ? 'e.g. 1BHK sofa, fridge, bed & 12 boxes' : 'e.g. Electronics cartons / furniture'}
                     value={packageDescription}
@@ -687,10 +851,10 @@ export const BookPage: React.FC = () => {
                 disabled={submitting}
                 startIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <PayIcon />}
                 onClick={() => void handleCreateAndPay()}
-                sx={{ py: 1.5, fontWeight: 800 }}
+                sx={{ fontWeight: 800 }}
               >
                 {role !== 'customer'
-                  ? 'Login to Pay & Book'
+                  ? 'Sign In to Pay & Book (Route Saved)'
                   : submitting
                     ? 'Processing...'
                     : `Pay ${formatInr(selectedVehicle.totalFarePaise)} & Book Now`}

@@ -4,6 +4,7 @@ import {
   getBrandMe,
   loginBrandCustomer,
   loginBrandWithEshopy,
+  refreshBrandCustomer,
   registerBrandCustomer,
   verifyBrandReferral,
 } from '../controllers/brand-auth.controller.js';
@@ -14,6 +15,7 @@ router.get('/:brand(vaygo|odotaxi)/auth/verify-referral', verifyBrandReferral);
 router.post('/:brand(vaygo|odotaxi)/auth/verify-referral', verifyBrandReferral);
 router.post('/:brand(vaygo|odotaxi)/auth/register', registerBrandCustomer);
 router.post('/:brand(vaygo|odotaxi)/auth/login', loginBrandCustomer);
+router.post('/:brand(vaygo|odotaxi)/auth/refresh', refreshBrandCustomer);
 router.post('/:brand(vaygo|odotaxi)/auth/login-eshopy', loginBrandWithEshopy);
 router.get('/:brand(vaygo|odotaxi)/auth/me', attachUser, requireAuth, getBrandMe);
 

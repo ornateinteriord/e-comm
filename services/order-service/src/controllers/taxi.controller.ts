@@ -16,7 +16,12 @@ import {
   ITaxiRide,
 } from '../models/taxi-ride.model.js';
 import { getDeliverySettings, updateDeliverySettings } from '../models/delivery-settings.model.js';
-import { calculateHaversineKm, generateDeliveryOtp } from '../domain/delivery-lifecycle.js';
+import {
+  DEFAULT_PICKUP_GEOFENCE_METERS,
+  calculateHaversineKm,
+  generateDeliveryOtp,
+  validateStopGeofence,
+} from '../domain/delivery-lifecycle.js';
 import { createThrottledDispatchSweeper, isOnlinePartnerStale } from '../services/dispatch-engine.service.js';
 import { geocodeStopLocation, isBroadCountryCentroid } from '../utils/geocode.js';
 import { createLogger } from '@ornate/logger';
@@ -35,12 +40,18 @@ const TAXI_TRANSITIONS: Record<TaxiRideStatus, readonly TaxiRideStatus[]> = {
   payment_pending: ['searching_driver', 'cancelled'],
   searching_driver: ['driver_assigned', 'cancelled'],
   driver_assigned: ['driver_accepted', 'searching_driver', 'cancelled'],
-  driver_accepted: ['arrived_pickup', 'in_progress', 'searching_driver', 'cancelled'],
+  driver_accepted: ['arrived_pickup', 'searching_driver', 'cancelled'],
   arrived_pickup: ['in_progress', 'cancelled'],
   in_progress: ['completed', 'cancelled'],
   completed: [],
   cancelled: [],
 };
+
+function sanitizeRideForPartner(ride: Record<string, any>) {
+  const obj: Record<string, any> = { ...ride, id: ride.id || String(ride._id) };
+  delete obj.startOtp;
+  return obj;
+}
 
 function getAuthDb() {
   const conn = mongoose.connection as unknown as {
@@ -746,7 +757,7 @@ export async function listPartnerTaxiRides(req: Request, res: Response, next: Ne
 
     res.json({
       success: true,
-      data: { items: items.map((d) => ({ ...d, id: String(d._id) })) },
+      data: { items: items.map((d) => sanitizeRideForPartner(d)) },
     });
   } catch (err) {
     next(err);
@@ -758,6 +769,47 @@ export async function acceptPartnerTaxiRide(req: Request, res: Response, next: N
     const partnerId = ensureTaxiPartner(req, res);
     if (!partnerId) return;
 
+    const authDb = getAuthDb();
+    const partnerDoc = await authDb
+      .collection('taxi_partners')
+      .findOne({ partnerId });
+
+    if (!partnerDoc || partnerDoc.status !== 'active' || !partnerDoc.isActive) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'ACCOUNT_NOT_ACTIVE', message: 'Your driver account is pending approval or inactive.' },
+      });
+      return;
+    }
+    if (partnerDoc.kycStatus !== 'verified') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'KYC_NOT_VERIFIED', message: 'Complete KYC verification before accepting rides.' },
+      });
+      return;
+    }
+    if (partnerDoc.availabilityStatus === 'offline') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'DRIVER_OFFLINE', message: 'Go Online with live GPS before accepting rides.' },
+      });
+      return;
+    }
+
+    const bodyLat = typeof req.body?.lat === 'number' && !Number.isNaN(req.body.lat) ? req.body.lat : undefined;
+    const bodyLng = typeof req.body?.lng === 'number' && !Number.isNaN(req.body.lng) ? req.body.lng : undefined;
+    const hasLiveGps =
+      (typeof bodyLat === 'number' && typeof bodyLng === 'number') ||
+      (typeof partnerDoc.currentLocation?.lat === 'number' &&
+        typeof partnerDoc.currentLocation?.lng === 'number');
+    if (!hasLiveGps) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'GPS_REQUIRED', message: 'Live GPS location is required before accepting rides.' },
+      });
+      return;
+    }
+
     const ride = await TaxiRide.findOne(getTaxiRideQuery(req.params.id));
     if (!ride || ride.driverDetails?.partnerId !== partnerId) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Assigned ride not found.' } });
@@ -768,9 +820,31 @@ export async function acceptPartnerTaxiRide(req: Request, res: Response, next: N
       return;
     }
 
-    const nowIso = new Date().toISOString();
+    const otherActiveRide = await TaxiRide.findOne({
+      'driverDetails.partnerId': partnerId,
+      _id: { $ne: ride._id },
+      status: { $in: [...ACTIVE_TAXI_STATUSES] },
+    })
+      .select('rideCode')
+      .lean();
+    if (otherActiveRide) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'ACTIVE_RIDE_IN_PROGRESS',
+          message: `Complete your active ride (#${otherActiveRide.rideCode}) before accepting another ride.`,
+        },
+      });
+      return;
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
     ride.status = 'driver_accepted';
     ride.driverDetails.acceptedAt = nowIso;
+    if (typeof bodyLat === 'number' && typeof bodyLng === 'number') {
+      ride.driverDetails.lastKnownLocation = { lat: bodyLat, lng: bodyLng, updatedAt: nowIso };
+    }
     ride.markModified('driverDetails');
     ride.statusHistory.push({
       status: 'driver_accepted',
@@ -780,7 +854,27 @@ export async function acceptPartnerTaxiRide(req: Request, res: Response, next: N
     });
     await ride.save();
 
-    res.json({ success: true, data: ride, message: 'Ride accepted! Navigate to pickup.' });
+    await authDb
+      .collection('taxi_partners')
+      .updateOne(
+        { _id: partnerDoc._id },
+        {
+          $set: {
+            availabilityStatus: 'on_ride',
+            lastActiveAt: now,
+            ...(typeof bodyLat === 'number' && typeof bodyLng === 'number'
+              ? { currentLocation: { lat: bodyLat, lng: bodyLng, updatedAt: nowIso } }
+              : {}),
+          },
+        },
+      )
+      .catch(() => undefined);
+
+    res.json({
+      success: true,
+      data: sanitizeRideForPartner(ride.toObject()),
+      message: 'Ride accepted! Navigate to pickup.',
+    });
   } catch (err) {
     next(err);
   }
@@ -838,8 +932,8 @@ export async function updatePartnerTaxiRideStatus(
     const partnerId = ensureTaxiPartner(req, res);
     if (!partnerId) return;
 
-    const { status, startOtp } = req.body || {};
-    const allowedNext: TaxiRideStatus[] = ['arrived_pickup', 'in_progress', 'completed'];
+    const { status, startOtp, reason, lat, lng } = req.body || {};
+    const allowedNext: TaxiRideStatus[] = ['arrived_pickup', 'in_progress', 'completed', 'cancelled'];
     if (!allowedNext.includes(status)) {
       res.status(422).json({ success: false, error: { code: 'INVALID_STATUS', message: 'Invalid status transition.' } });
       return;
@@ -854,9 +948,108 @@ export async function updatePartnerTaxiRideStatus(
     if (!TAXI_TRANSITIONS[ride.status]?.includes(status)) {
       res.status(409).json({
         success: false,
-        error: { code: 'INVALID_TRANSITION', message: `Cannot move ride from '${ride.status}' to '${status}'.` },
+        error: {
+          code: 'INVALID_TRANSITION',
+          message: `Cannot move ride from '${ride.status.replace(/_/g, ' ')}' to '${String(status).replace(/_/g, ' ')}'.`,
+        },
       });
       return;
+    }
+
+    if (status === 'cancelled') {
+      const cleanReason = String(reason || '').trim();
+      if (!cleanReason) {
+        res.status(422).json({
+          success: false,
+          error: { code: 'REASON_REQUIRED', message: 'Enter a cancellation reason (e.g. Passenger no-show).' },
+        });
+        return;
+      }
+      if (ride.status === 'in_progress') {
+        res.status(409).json({
+          success: false,
+          error: { code: 'INVALID_STATE', message: 'Cannot cancel a ride already in progress.' },
+        });
+        return;
+      }
+    }
+
+    // Lazily resolve stop coordinates if missing before running geofence checks
+    if ((status === 'arrived_pickup' || status === 'in_progress') && ride.pickupLocation) {
+      const pIsCentroid = isBroadCountryCentroid(ride.pickupLocation.lat, ride.pickupLocation.lng);
+      if (typeof ride.pickupLocation.lat !== 'number' || typeof ride.pickupLocation.lng !== 'number' || pIsCentroid) {
+        const geo = await geocodeStopLocation(ride.pickupLocation, { timeoutMs: 1100, maxQueries: 2 });
+        if (geo) {
+          ride.pickupLocation.lat = geo.lat;
+          ride.pickupLocation.lng = geo.lng;
+          ride.markModified('pickupLocation');
+        }
+      }
+    } else if (status === 'completed' && ride.dropLocation) {
+      const dIsCentroid = isBroadCountryCentroid(ride.dropLocation.lat, ride.dropLocation.lng);
+      if (typeof ride.dropLocation.lat !== 'number' || typeof ride.dropLocation.lng !== 'number' || dIsCentroid) {
+        const geo = await geocodeStopLocation(ride.dropLocation, { timeoutMs: 1100, maxQueries: 2 });
+        if (geo) {
+          ride.dropLocation.lat = geo.lat;
+          ride.dropLocation.lng = geo.lng;
+          ride.markModified('dropLocation');
+        }
+      }
+    }
+
+    // Enforce GPS + 300m stop geofence for arrived_pickup, in_progress (pickup), and completed (drop)
+    const parsedLat = typeof lat === 'number' && !Number.isNaN(lat) ? lat : undefined;
+    const parsedLng = typeof lng === 'number' && !Number.isNaN(lng) ? lng : undefined;
+    if (status === 'arrived_pickup' || status === 'in_progress' || status === 'completed') {
+      const radiusEnv = Number(
+        status === 'completed'
+          ? process.env.TAXI_DROP_RADIUS_METERS ?? process.env.DELIVERY_CUSTOMER_RADIUS_METERS ?? process.env.DELIVERY_PICKUP_RADIUS_METERS
+          : process.env.TAXI_PICKUP_RADIUS_METERS ?? process.env.DELIVERY_PICKUP_RADIUS_METERS,
+      );
+      const maxRadiusMeters =
+        Number.isFinite(radiusEnv) && radiusEnv > 0
+          ? radiusEnv
+          : DEFAULT_PICKUP_GEOFENCE_METERS;
+
+      const mappedStatus =
+        status === 'arrived_pickup'
+          ? 'arrived_pickup'
+          : status === 'in_progress'
+            ? 'picked_up'
+            : 'delivered';
+
+      const geofence = validateStopGeofence({
+        status: mappedStatus,
+        riderLat: parsedLat,
+        riderLng: parsedLng,
+        pickupLat: ride.pickupLocation?.lat,
+        pickupLng: ride.pickupLocation?.lng,
+        pickupName: 'pickup point',
+        pickupLine1: ride.pickupLocation?.line1,
+        dropLat: ride.dropLocation?.lat,
+        dropLng: ride.dropLocation?.lng,
+        dropName: 'drop destination',
+        dropLine1: ride.dropLocation?.line1,
+        maxRadiusMeters,
+      });
+
+      if (!geofence.ok) {
+        res.status(422).json({
+          success: false,
+          error: {
+            code: geofence.code,
+            message: geofence.message
+              .replace(/the pickup store/g, 'the passenger pickup point')
+              .replace(/the customer address/g, 'the drop destination')
+              .replace(/pickup store/g, 'pickup point'),
+            details: {
+              distanceMeters: geofence.distanceMeters,
+              maxRadiusMeters: geofence.maxRadiusMeters,
+            },
+          },
+        });
+        return;
+      }
     }
 
     if (status === 'in_progress') {
@@ -876,12 +1069,25 @@ export async function updatePartnerTaxiRideStatus(
     const nowIso = now.toISOString();
     ride.status = status;
 
+    if (typeof parsedLat === 'number' && typeof parsedLng === 'number') {
+      ride.driverDetails.lastKnownLocation = { lat: parsedLat, lng: parsedLng, updatedAt: nowIso };
+    }
+
     if (status === 'arrived_pickup') {
       ride.driverDetails.arrivedAt = nowIso;
     }
     if (status === 'completed') {
       ride.completedAt = now;
       ride.driverDetails.completedAt = nowIso;
+    }
+    if (status === 'cancelled') {
+      const cleanReason = String(reason || '').trim();
+      ride.cancellationReason = cleanReason;
+      ride.cancelledBy = ride.driverDetails.name || partnerId;
+      ride.cancelledAt = now;
+      if (ride.paymentStatus === 'paid') {
+        ride.paymentStatus = 'refunded';
+      }
     }
 
     ride.markModified('driverDetails');
@@ -894,12 +1100,14 @@ export async function updatePartnerTaxiRideStatus(
           ? 'Driver arrived at pickup location.'
           : status === 'in_progress'
             ? 'Start OTP verified. Trip started.'
-            : 'Trip completed successfully.',
+            : status === 'cancelled'
+              ? `Driver reported issue: ${String(reason || '').trim()}`
+              : 'Trip completed successfully.',
     });
     await ride.save();
 
-    if (status === 'completed') {
-      const authDb = getAuthDb();
+    const authDb = getAuthDb();
+    if (status === 'completed' || status === 'cancelled') {
       await authDb
         .collection('taxi_partners')
         .updateOne(
@@ -907,21 +1115,40 @@ export async function updatePartnerTaxiRideStatus(
             ? { _id: new mongoose.Types.ObjectId(ride.driverDetails.partnerMongoId) }
             : { partnerId },
           {
-            $inc: {
-              totalTrips: 1,
-              totalEarningsPaise: ride.pricing.driverPayoutPaise || 0,
-            },
+            ...(status === 'completed'
+              ? {
+                  $inc: {
+                    totalTrips: 1,
+                    totalEarningsPaise: ride.pricing.driverPayoutPaise || 0,
+                  },
+                }
+              : {}),
             $set: {
               availabilityStatus: 'online',
               lastActiveAt: now,
+              ...(typeof parsedLat === 'number' && typeof parsedLng === 'number'
+                ? { currentLocation: { lat: parsedLat, lng: parsedLng, updatedAt: nowIso } }
+                : {}),
             },
           },
         )
         .catch(() => undefined);
       void triggerThrottledTaxiSweep({ force: true });
+    } else if (typeof parsedLat === 'number' && typeof parsedLng === 'number') {
+      await authDb
+        .collection('taxi_partners')
+        .updateOne(
+          { partnerId },
+          { $set: { currentLocation: { lat: parsedLat, lng: parsedLng, updatedAt: nowIso }, lastActiveAt: now } },
+        )
+        .catch(() => undefined);
     }
 
-    res.json({ success: true, data: ride, message: `Ride updated to ${status.replace(/_/g, ' ')}.` });
+    res.json({
+      success: true,
+      data: sanitizeRideForPartner(ride.toObject()),
+      message: `Ride updated to ${status.replace(/_/g, ' ')}.`,
+    });
   } catch (err) {
     next(err);
   }

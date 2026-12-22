@@ -63,7 +63,8 @@ interface AuthState {
   partner: VayGoPartnerProfile | null;
   setCustomerSession: (payload: { accessToken: string; refreshToken?: string; user: CustomerProfile }) => void;
   setPartnerSession: (payload: { accessToken: string; refreshToken?: string; partner: VayGoPartnerProfile }) => void;
-  updatePartner: (partner: VayGoPartnerProfile) => void;
+  setTokens: (accessToken: string, refreshToken?: string) => void;
+  updatePartner: (patch: Partial<VayGoPartnerProfile>) => void;
   clearAuth: () => void;
 }
 
@@ -91,7 +92,15 @@ export const useAuthStore = create<AuthState>()(
           user: null,
           partner,
         }),
-      updatePartner: (partner) => set({ partner }),
+      setTokens: (accessToken, refreshToken) =>
+        set((state) => ({
+          accessToken,
+          refreshToken: refreshToken || state.refreshToken,
+        })),
+      updatePartner: (patch) =>
+        set((state) => ({
+          partner: state.partner ? { ...state.partner, ...patch } : (patch as VayGoPartnerProfile),
+        })),
       clearAuth: () =>
         set({
           role: null,

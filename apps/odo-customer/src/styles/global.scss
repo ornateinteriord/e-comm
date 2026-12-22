@@ -100,3 +100,12 @@ body:has(.MuiDrawer-modal:not(.MuiModal-hidden), .MuiDialog-root:not(.MuiModal-h
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
 }
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+.maplibregl-map {
+  font-family: inherit;
+}

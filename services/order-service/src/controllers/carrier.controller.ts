@@ -10,10 +10,21 @@ import type {
   DeliveryStopLocation,
 } from '@ornate/types';
 import { CarrierOrder } from '../models/carrier-order.model.js';
-import { DeliveryAssignment } from '../models/delivery-assignment.model.js';
+import {
+  DeliveryAssignment,
+  sanitizeAssignmentForPartner,
+} from '../models/delivery-assignment.model.js';
 import { getDeliverySettings, updateDeliverySettings } from '../models/delivery-settings.model.js';
 import { triggerThrottledDispatchSweep } from './delivery.controller.js';
-import { ACTIVE_DELIVERY_STATUSES, calculateHaversineKm, generateDeliveryOtp } from '../domain/delivery-lifecycle.js';
+import {
+  ACTIVE_DELIVERY_STATUSES,
+  DEFAULT_PICKUP_GEOFENCE_METERS,
+  calculateHaversineKm,
+  canTransitionDelivery,
+  generateDeliveryOtp,
+  nextDeliveryStatuses,
+  validateStopGeofence,
+} from '../domain/delivery-lifecycle.js';
 import {
   ACTIVE_CARRIER_STATUSES,
   CARRIER_PACKAGE_CATEGORIES,
@@ -796,18 +807,32 @@ export async function getCarrierBookingById(
       orderId: String(carrierOrder._id),
       status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
     })
-      .select('assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtpVerified trackingHistory')
+      .select('assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
       .lean();
+
+    const latestAssignment =
+      activeAssignment ||
+      (await DeliveryAssignment.findOne({ orderId: String(carrierOrder._id) })
+        .sort({ createdAt: -1 })
+        .select('assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
+        .lean());
+
+    const showDeliveryOtp =
+      Boolean(latestAssignment?.deliveryOtp) &&
+      !latestAssignment?.otpVerified &&
+      ['picked_up', 'in_transit', 'arrived_drop'].includes(carrierOrder.status);
 
     res.json({
       success: true,
       data: {
         ...carrierOrder,
         id: String(carrierOrder._id),
-        activeAssignment: activeAssignment
+        deliveryOtp: showDeliveryOtp ? latestAssignment?.deliveryOtp : undefined,
+        activeAssignment: latestAssignment
           ? {
-              ...activeAssignment,
-              id: String(activeAssignment._id),
+              ...latestAssignment,
+              id: String(latestAssignment._id),
+              deliveryOtp: showDeliveryOtp ? latestAssignment.deliveryOtp : undefined,
             }
           : null,
       },
@@ -1570,6 +1595,29 @@ async function resolveVayGoPartnerForRequest(req: Request, res: Response) {
     });
     return null;
   }
+  if (
+    partner.activeSessionId &&
+    (!req.user?.sessionId || partner.activeSessionId !== req.user.sessionId)
+  ) {
+    res.status(401).json({
+      success: false,
+      error: {
+        code: 'SESSION_REVOKED',
+        message: 'Your session is no longer active on this device. Please sign in again.',
+      },
+    });
+    return null;
+  }
+  if (partner.status !== 'active' || !partner.isActive) {
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'ACCOUNT_NOT_ACTIVE',
+        message: 'Your VayGo partner account is pending Admin approval or suspended.',
+      },
+    });
+    return null;
+  }
   return partner;
 }
 
@@ -1591,13 +1639,12 @@ export async function listVayGoPartnerAssignments(
       taskType: 'carrier',
     })
       .sort({ createdAt: -1 })
-      .limit(50)
-      .lean();
+      .limit(50);
 
     res.json({
       success: true,
       data: {
-        items: items.map((d) => ({ ...d, id: String(d._id) })),
+        items: items.map((d) => sanitizeAssignmentForPartner(d)),
       },
     });
   } catch (err) {
@@ -1614,6 +1661,46 @@ export async function acceptVayGoPartnerAssignment(
     const partner = await resolveVayGoPartnerForRequest(req, res);
     if (!partner) return;
 
+    if (partner.kycStatus !== 'verified') {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'KYC_NOT_VERIFIED',
+          message: 'Complete KYC verification before accepting VayGo bookings.',
+        },
+      });
+      return;
+    }
+
+    if (partner.availabilityStatus === 'offline') {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'RIDER_OFFLINE',
+          message: 'Go Online with live GPS before accepting a booking.',
+        },
+      });
+      return;
+    }
+
+    const bodyLat = typeof req.body?.lat === 'number' && !Number.isNaN(req.body.lat) ? req.body.lat : undefined;
+    const bodyLng = typeof req.body?.lng === 'number' && !Number.isNaN(req.body.lng) ? req.body.lng : undefined;
+    const hasLiveGps =
+      (typeof bodyLat === 'number' && typeof bodyLng === 'number') ||
+      (typeof partner.currentLocation?.lat === 'number' &&
+        typeof partner.currentLocation?.lng === 'number');
+
+    if (!hasLiveGps) {
+      res.status(422).json({
+        success: false,
+        error: {
+          code: 'GPS_REQUIRED',
+          message: 'Live GPS location is required before accepting VayGo bookings.',
+        },
+      });
+      return;
+    }
+
     const id = String(req.params.id || '');
     const query = mongoose.Types.ObjectId.isValid(id)
       ? { _id: new mongoose.Types.ObjectId(id), partnerId: partner.partnerId, taskType: 'carrier' }
@@ -1629,12 +1716,35 @@ export async function acceptVayGoPartnerAssignment(
       return;
     }
 
+    const otherActive = await DeliveryAssignment.findOne({
+      partnerId: partner.partnerId,
+      _id: { $ne: assignment._id },
+      status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
+    })
+      .select('orderNumber')
+      .lean();
+    if (otherActive) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'ACTIVE_TRIP_IN_PROGRESS',
+          message: `Complete your active trip (#${otherActive.orderNumber}) before accepting another booking.`,
+        },
+      });
+      return;
+    }
+
     const now = new Date();
     assignment.status = 'accepted';
     assignment.acceptedAt = now;
+    if (typeof bodyLat === 'number' && typeof bodyLng === 'number') {
+      assignment.lastKnownLocation = { lat: bodyLat, lng: bodyLng, updatedAt: now.toISOString() };
+    }
     assignment.trackingHistory.push({
       status: 'accepted',
       note: `Accepted by VayGo partner ${partner.name}`,
+      lat: bodyLat,
+      lng: bodyLng,
       changedBy: partner.name,
       timestamp: now.toISOString(),
     });
@@ -1645,6 +1755,8 @@ export async function acceptVayGoPartnerAssignment(
       nextAssignmentStatus: 'accepted',
       actor: partner.name,
       note: `VayGo partner ${partner.name} accepted your booking.`,
+      lat: bodyLat,
+      lng: bodyLng,
     });
 
     const authDb = getAuthDbForCarrier();
@@ -1652,11 +1764,23 @@ export async function acceptVayGoPartnerAssignment(
       .collection('delivery_partners')
       .updateOne(
         { _id: partner._id },
-        { $set: { availabilityStatus: 'on_delivery', lastActiveAt: now } },
+        {
+          $set: {
+            availabilityStatus: 'on_delivery',
+            lastActiveAt: now,
+            ...(typeof bodyLat === 'number' && typeof bodyLng === 'number'
+              ? { currentLocation: { lat: bodyLat, lng: bodyLng, updatedAt: now.toISOString() } }
+              : {}),
+          },
+        },
       )
       .catch(() => undefined);
 
-    res.json({ success: true, data: assignment, message: 'Booking accepted! Navigate to pickup.' });
+    res.json({
+      success: true,
+      data: sanitizeAssignmentForPartner(assignment),
+      message: 'Booking accepted! Navigate to pickup.',
+    });
   } catch (err) {
     next(err);
   }
@@ -1734,16 +1858,29 @@ export async function updateVayGoPartnerAssignmentStatus(
     const partner = await resolveVayGoPartnerForRequest(req, res);
     if (!partner) return;
 
-    const { status, pickupOtp, note } = req.body || {};
-    const allowed: Array<'arrived_pickup' | 'picked_up' | 'in_transit' | 'arrived_customer' | 'delivered'> = [
-      'arrived_pickup',
-      'picked_up',
-      'in_transit',
-      'arrived_customer',
-      'delivered',
-    ];
+    const {
+      status,
+      pickupOtp,
+      deliveryOtp,
+      otp,
+      photoUrl,
+      signatureDataUrl,
+      recipientName,
+      note,
+      reason,
+      lat,
+      lng,
+    } = req.body || {};
+
+    const allowed: Array<
+      'arrived_pickup' | 'picked_up' | 'in_transit' | 'arrived_customer' | 'delivered' | 'failed'
+    > = ['arrived_pickup', 'picked_up', 'in_transit', 'arrived_customer', 'delivered', 'failed'];
+
     if (!allowed.includes(status)) {
-      res.status(422).json({ success: false, error: { code: 'INVALID_STATUS', message: 'Invalid status update.' } });
+      res.status(422).json({
+        success: false,
+        error: { code: 'INVALID_STATUS', message: 'Invalid VayGo trip status transition.' },
+      });
       return;
     }
 
@@ -1758,18 +1895,172 @@ export async function updateVayGoPartnerAssignmentStatus(
       return;
     }
 
+    if (!canTransitionDelivery(assignment.status, status)) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'INVALID_TRANSITION',
+          message: `Cannot move trip from '${assignment.status.replace(/_/g, ' ')}' to '${String(status).replace(/_/g, ' ')}'.`,
+          details: { allowed: nextDeliveryStatuses(assignment.status) },
+        },
+      });
+      return;
+    }
+
+    const carrierCheck = await CarrierOrder.findOne(getCarrierOrderQuery(assignment.orderId))
+      .select('status')
+      .lean();
+    if (carrierCheck?.status === 'cancelled') {
+      res.status(409).json({
+        success: false,
+        error: { code: 'ORDER_CANCELLED', message: 'This VayGo booking was cancelled.' },
+      });
+      return;
+    }
+
+    if (status === 'failed' && !String(reason || note || '').trim()) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'REASON_REQUIRED', message: 'Please provide an issue reason.' },
+      });
+      return;
+    }
+
+    // Strict Pickup OTP validation before parcel collection / transit
     if (status === 'picked_up' && !assignment.pickupOtpVerified) {
       const code = String(pickupOtp || '').replace(/\D/g, '').trim();
-      const expected = String(assignment.pickupOtp || '').replace(/\D/g, '').trim();
-      if (expected && code && code !== expected) {
-        res.status(400).json({ success: false, error: { code: 'INVALID_PICKUP_OTP', message: 'Incorrect Pickup OTP.' } });
+      if (code.length !== 4) {
+        res.status(422).json({
+          success: false,
+          error: {
+            code: 'PICKUP_OTP_REQUIRED',
+            message: 'Ask the sender for the 4-digit Pickup OTP shown on their screen.',
+          },
+        });
         return;
       }
-      if (expected && code === expected) {
-        assignment.pickupOtpVerified = true;
-        assignment.pickupOtpVerifiedAt = new Date();
-        assignment.pickupOtpVerifiedBy = partner.name;
+      const expected = String(assignment.pickupOtp || '').replace(/\D/g, '').trim();
+      if (!expected || code !== expected) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'INVALID_PICKUP_OTP',
+            message: 'Incorrect 4-digit Pickup OTP. Confirm the code with the sender.',
+          },
+        });
+        return;
       }
+      assignment.pickupOtpVerified = true;
+      assignment.pickupOtpVerifiedAt = new Date();
+      assignment.pickupOtpVerifiedBy = partner.name || partner.partnerId;
+    } else if (
+      (status === 'in_transit' || status === 'arrived_customer' || status === 'delivered') &&
+      !assignment.pickupOtpVerified
+    ) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'PICKUP_OTP_NOT_VERIFIED',
+          message: 'Collect and verify the 4-digit Pickup OTP from the sender first.',
+        },
+      });
+      return;
+    }
+
+    // Geocode pickup / drop coords lazily if missing so geofence checks accurately
+    if ((status === 'arrived_pickup' || status === 'picked_up') && assignment.pickupLocation) {
+      const pIsCentroid = isBroadCountryCentroid(assignment.pickupLocation.lat, assignment.pickupLocation.lng);
+      if (typeof assignment.pickupLocation.lat !== 'number' || typeof assignment.pickupLocation.lng !== 'number' || pIsCentroid) {
+        const geo = await geocodeStopLocation(assignment.pickupLocation, { timeoutMs: 1100, maxQueries: 2 });
+        if (geo) {
+          assignment.pickupLocation.lat = geo.lat;
+          assignment.pickupLocation.lng = geo.lng;
+        }
+      }
+    } else if ((status === 'arrived_customer' || status === 'delivered') && assignment.dropLocation) {
+      const dIsCentroid = isBroadCountryCentroid(assignment.dropLocation.lat, assignment.dropLocation.lng);
+      if (typeof assignment.dropLocation.lat !== 'number' || typeof assignment.dropLocation.lng !== 'number' || dIsCentroid) {
+        const geo = await geocodeStopLocation(assignment.dropLocation, { timeoutMs: 1100, maxQueries: 2 });
+        if (geo) {
+          assignment.dropLocation.lat = geo.lat;
+          assignment.dropLocation.lng = geo.lng;
+        }
+      }
+    }
+
+    // Enforce GPS + 300m stop geofence (same rule as E-Shopy Delivery)
+    const parsedLat = typeof lat === 'number' && !Number.isNaN(lat) ? lat : undefined;
+    const parsedLng = typeof lng === 'number' && !Number.isNaN(lng) ? lng : undefined;
+    const radiusEnv = Number(
+      status === 'arrived_customer' || status === 'delivered'
+        ? process.env.VAYGO_DROP_RADIUS_METERS ?? process.env.DELIVERY_CUSTOMER_RADIUS_METERS ?? process.env.DELIVERY_PICKUP_RADIUS_METERS
+        : process.env.VAYGO_PICKUP_RADIUS_METERS ?? process.env.DELIVERY_PICKUP_RADIUS_METERS,
+    );
+    const maxRadiusMeters =
+      Number.isFinite(radiusEnv) && radiusEnv > 0
+        ? radiusEnv
+        : DEFAULT_PICKUP_GEOFENCE_METERS;
+
+    const geofence = validateStopGeofence({
+      status,
+      riderLat: parsedLat,
+      riderLng: parsedLng,
+      pickupLat: assignment.pickupLocation?.lat,
+      pickupLng: assignment.pickupLocation?.lng,
+      pickupName: assignment.pickupLocation?.name,
+      pickupLine1: assignment.pickupLocation?.line1,
+      dropLat: assignment.dropLocation?.lat,
+      dropLng: assignment.dropLocation?.lng,
+      dropName: assignment.dropLocation?.name,
+      dropLine1: assignment.dropLocation?.line1,
+      maxRadiusMeters,
+    });
+    if (!geofence.ok) {
+      res.status(422).json({
+        success: false,
+        error: {
+          code: geofence.code,
+          message: geofence.message,
+          details: {
+            distanceMeters: geofence.distanceMeters,
+            maxRadiusMeters: geofence.maxRadiusMeters,
+          },
+        },
+      });
+      return;
+    }
+
+    // Strict Delivery OTP verification on completion
+    if (status === 'delivered') {
+      const submittedDeliveryOtp = String(deliveryOtp ?? otp ?? '').replace(/\D/g, '').trim();
+      const expectedDeliveryOtp = String(assignment.deliveryOtp ?? '').replace(/\D/g, '').trim();
+      if (expectedDeliveryOtp) {
+        if (submittedDeliveryOtp.length !== 4) {
+          res.status(422).json({
+            success: false,
+            error: {
+              code: 'DELIVERY_OTP_REQUIRED',
+              message: 'Enter the 4-digit Delivery Handover OTP from the booking customer.',
+            },
+          });
+          return;
+        }
+        if (submittedDeliveryOtp !== expectedDeliveryOtp) {
+          res.status(400).json({
+            success: false,
+            error: {
+              code: 'INVALID_OTP',
+              message: 'Incorrect 4-digit Delivery OTP. Confirm with the customer/receiver.',
+            },
+          });
+          return;
+        }
+      }
+      assignment.otpVerified = true;
+      assignment.podPhotoUrl = photoUrl || assignment.podPhotoUrl;
+      assignment.podSignatureUrl = signatureDataUrl || assignment.podSignatureUrl;
+      assignment.podRecipientName = String(recipientName || assignment.dropLocation?.name || '').trim();
+      assignment.podNotes = note ? String(note).trim() : assignment.podNotes;
     }
 
     const now = new Date();
@@ -1778,10 +2069,20 @@ export async function updateVayGoPartnerAssignmentStatus(
     if (status === 'picked_up') assignment.pickedUpAt = now;
     if (status === 'arrived_customer') assignment.arrivedCustomerAt = now;
     if (status === 'delivered') assignment.deliveredAt = now;
+    if (status === 'failed') {
+      assignment.failedAt = now;
+      assignment.failureReason = String(reason || note).trim();
+    }
+
+    if (typeof parsedLat === 'number' && typeof parsedLng === 'number') {
+      assignment.lastKnownLocation = { lat: parsedLat, lng: parsedLng, updatedAt: now.toISOString() };
+    }
 
     assignment.trackingHistory.push({
       status,
-      note: String(note || `VayGo status: ${status.replace(/_/g, ' ')}`),
+      note: String(note || reason || `VayGo status: ${status.replace(/_/g, ' ')}`),
+      lat: parsedLat,
+      lng: parsedLng,
       changedBy: partner.name,
       timestamp: now.toISOString(),
     });
@@ -1791,31 +2092,53 @@ export async function updateVayGoPartnerAssignmentStatus(
       assignment,
       nextAssignmentStatus: status,
       actor: partner.name,
-      note: String(note || `Trip updated to ${status.replace(/_/g, ' ')}`),
+      note: String(note || reason || `Trip updated to ${status.replace(/_/g, ' ')}`),
+      lat: parsedLat,
+      lng: parsedLng,
     });
 
-    if (status === 'delivered') {
+    if (status === 'delivered' || status === 'failed') {
       const authDb = getAuthDbForCarrier();
       await authDb
         .collection('delivery_partners')
         .updateOne(
           { _id: partner._id },
           {
-            $inc: {
-              totalDeliveries: 1,
-              totalEarningsPaise: assignment.payoutPaise || 0,
-            },
+            ...(status === 'delivered'
+              ? {
+                  $inc: {
+                    totalDeliveries: 1,
+                    totalEarningsPaise: assignment.payoutPaise || 0,
+                  },
+                }
+              : {}),
             $set: {
               availabilityStatus: 'online',
               lastActiveAt: now,
+              ...(typeof parsedLat === 'number' && typeof parsedLng === 'number'
+                ? { currentLocation: { lat: parsedLat, lng: parsedLng, updatedAt: now.toISOString() } }
+                : {}),
             },
           },
         )
         .catch(() => undefined);
       void triggerThrottledDispatchSweep({ force: true });
+    } else if (typeof parsedLat === 'number' && typeof parsedLng === 'number') {
+      const authDb = getAuthDbForCarrier();
+      await authDb
+        .collection('delivery_partners')
+        .updateOne(
+          { _id: partner._id },
+          { $set: { currentLocation: { lat: parsedLat, lng: parsedLng, updatedAt: now.toISOString() }, lastActiveAt: now } },
+        )
+        .catch(() => undefined);
     }
 
-    res.json({ success: true, data: assignment, message: `Trip updated to ${status.replace(/_/g, ' ')}.` });
+    res.json({
+      success: true,
+      data: sanitizeAssignmentForPartner(assignment),
+      message: `Trip updated to ${status.replace(/_/g, ' ')}.`,
+    });
   } catch (err) {
     next(err);
   }
