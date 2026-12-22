@@ -12,6 +12,7 @@ import type {
 import { CarrierOrder } from '../models/carrier-order.model.js';
 import { DeliveryAssignment } from '../models/delivery-assignment.model.js';
 import { getDeliverySettings, updateDeliverySettings } from '../models/delivery-settings.model.js';
+import { triggerThrottledDispatchSweep } from './delivery.controller.js';
 import { ACTIVE_DELIVERY_STATUSES, calculateHaversineKm, generateDeliveryOtp } from '../domain/delivery-lifecycle.js';
 import {
   ACTIVE_CARRIER_STATUSES,
@@ -774,7 +775,7 @@ export async function getCarrierBookingById(
       req.user?.role || '',
     );
 
-    const carrierOrder = await CarrierOrder.findOne(getCarrierOrderQuery(req.params.id)).lean();
+    let carrierOrder = await CarrierOrder.findOne(getCarrierOrderQuery(req.params.id)).lean();
     if (!carrierOrder) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Carrier booking not found.' } });
       return;
@@ -783,6 +784,12 @@ export async function getCarrierBookingById(
     if (!isAdmin && carrierOrder.userId !== userId) {
       res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Access denied.' } });
       return;
+    }
+
+    if (carrierOrder.paymentStatus === 'paid' && carrierOrder.status === 'searching_rider') {
+      await triggerThrottledDispatchSweep().catch(() => undefined);
+      const refreshed = await CarrierOrder.findById(carrierOrder._id).lean();
+      if (refreshed) carrierOrder = refreshed;
     }
 
     const activeAssignment = await DeliveryAssignment.findOne({
@@ -1575,6 +1582,10 @@ export async function listVayGoPartnerAssignments(
     const partner = await resolveVayGoPartnerForRequest(req, res);
     if (!partner) return;
 
+    if (partner.availabilityStatus === 'online') {
+      await triggerThrottledDispatchSweep({ force: req.query.sweep === '1' }).catch(() => undefined);
+    }
+
     const items = await DeliveryAssignment.find({
       partnerId: partner.partnerId,
       taskType: 'carrier',
@@ -1801,6 +1812,7 @@ export async function updateVayGoPartnerAssignmentStatus(
           },
         )
         .catch(() => undefined);
+      void triggerThrottledDispatchSweep({ force: true });
     }
 
     res.json({ success: true, data: assignment, message: `Trip updated to ${status.replace(/_/g, ' ')}.` });

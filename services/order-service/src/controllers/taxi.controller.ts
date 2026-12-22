@@ -17,6 +17,7 @@ import {
 } from '../models/taxi-ride.model.js';
 import { getDeliverySettings, updateDeliverySettings } from '../models/delivery-settings.model.js';
 import { calculateHaversineKm, generateDeliveryOtp } from '../domain/delivery-lifecycle.js';
+import { createThrottledDispatchSweeper, isOnlinePartnerStale } from '../services/dispatch-engine.service.js';
 import { geocodeStopLocation, isBroadCountryCentroid } from '../utils/geocode.js';
 import { createLogger } from '@ornate/logger';
 
@@ -197,7 +198,7 @@ async function fetchEligibleTaxiDrivers(params: {
   const [partners, activeRides] = await Promise.all([
     authDb
       .collection('taxi_partners')
-      .find({ status: 'active', isActive: true })
+      .find({ status: 'active', isActive: true, kycStatus: 'verified' })
       .toArray() as unknown as Promise<TaxiPartnerDoc[]>,
     TaxiRide.find({ status: { $in: [...ACTIVE_TAXI_STATUSES] } })
       .select('driverDetails.partnerId rideCode')
@@ -208,6 +209,21 @@ async function fetchEligibleTaxiDrivers(params: {
   for (const r of activeRides) {
     const pid = r.driverDetails?.partnerId;
     if (pid) busyMap.set(pid, r.rideCode);
+  }
+
+  const nowMs = Date.now();
+  const staleIds: mongoose.Types.ObjectId[] = [];
+  for (const p of partners) {
+    if (p.availabilityStatus === 'online' && !busyMap.has(p.partnerId) && isOnlinePartnerStale(p, nowMs)) {
+      p.availabilityStatus = 'offline';
+      staleIds.push(p._id);
+    }
+  }
+  if (staleIds.length > 0) {
+    await authDb
+      .collection('taxi_partners')
+      .updateMany({ _id: { $in: staleIds }, availabilityStatus: 'online' }, { $set: { availabilityStatus: 'offline' } })
+      .catch(() => undefined);
   }
 
   const declined = new Set(params.declinedPartnerIds || []);
@@ -316,6 +332,24 @@ async function tryAutoAssignTaxiDriver(
 
   return { assigned: true };
 }
+
+async function sweepPendingTaxiRidesInternal(): Promise<void> {
+  const pendingRides = await TaxiRide.find({
+    paymentStatus: 'paid',
+    status: 'searching_driver',
+  })
+    .sort({ createdAt: 1 })
+    .limit(20);
+
+  for (const ride of pendingRides) {
+    await tryAutoAssignTaxiDriver(ride, 'ODOO Auto-Dispatch Sweeper').catch(() => undefined);
+  }
+}
+
+export const triggerThrottledTaxiSweep = createThrottledDispatchSweeper(
+  sweepPendingTaxiRidesInternal,
+  15_000,
+);
 
 async function releaseTaxiDriver(partnerId?: string, partnerMongoId?: string) {
   if (!partnerId && !partnerMongoId) return;
@@ -599,7 +633,7 @@ export async function listMyTaxiRides(req: Request, res: Response, next: NextFun
 
 export async function getTaxiRideById(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const ride = await TaxiRide.findOne(getTaxiRideQuery(req.params.id)).lean();
+    let ride = await TaxiRide.findOne(getTaxiRideQuery(req.params.id)).lean();
     if (!ride) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Ride not found.' } });
       return;
@@ -613,6 +647,12 @@ export async function getTaxiRideById(req: Request, res: Response, next: NextFun
     if (!isAdmin && !isDriver && !isOwner) {
       res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Access denied.' } });
       return;
+    }
+
+    if (ride.paymentStatus === 'paid' && ride.status === 'searching_driver') {
+      await triggerThrottledTaxiSweep().catch(() => undefined);
+      const refreshed = await TaxiRide.findById(ride._id).lean();
+      if (refreshed) ride = refreshed;
     }
 
     res.json({ success: true, data: { ...ride, id: String(ride._id) } });
@@ -690,6 +730,14 @@ export async function listPartnerTaxiRides(req: Request, res: Response, next: Ne
   try {
     const partnerId = ensureTaxiPartner(req, res);
     if (!partnerId) return;
+
+    const authDb = getAuthDb();
+    const partnerDoc = await authDb
+      .collection('taxi_partners')
+      .findOne({ partnerId }, { projection: { availabilityStatus: 1 } });
+    if (partnerDoc?.availabilityStatus === 'online') {
+      await triggerThrottledTaxiSweep({ force: req.query.sweep === '1' }).catch(() => undefined);
+    }
 
     const items = await TaxiRide.find({ 'driverDetails.partnerId': partnerId })
       .sort({ createdAt: -1 })
@@ -870,6 +918,7 @@ export async function updatePartnerTaxiRideStatus(
           },
         )
         .catch(() => undefined);
+      void triggerThrottledTaxiSweep({ force: true });
     }
 
     res.json({ success: true, data: ride, message: `Ride updated to ${status.replace(/_/g, ' ')}.` });

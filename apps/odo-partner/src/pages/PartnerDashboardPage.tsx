@@ -71,11 +71,13 @@ export const PartnerDashboardPage: React.FC = () => {
 
   const isOnline = partner?.availabilityStatus === 'online' || partner?.availabilityStatus === 'on_ride';
 
-  const refresh = async () => {
+  const refresh = async (forceSweep = false) => {
     try {
       const [meRes, ridesRes] = await Promise.all([
         api.get('/taxi-partners/me').catch(() => null),
-        api.get('/taxi/partner/rides').catch(() => ({ data: { data: { items: [] } } })),
+        api.get('/taxi/partner/rides', {
+          params: forceSweep ? { sweep: '1' } : undefined,
+        }).catch(() => ({ data: { data: { items: [] } } })),
       ]);
       if (meRes?.data?.data) updatePartner(meRes.data.data);
       setRides(ridesRes?.data?.data?.items || []);
@@ -146,6 +148,9 @@ export const PartnerDashboardPage: React.FC = () => {
         severity: 'success',
         text: checked ? 'You are ONLINE and ready for ride requests.' : 'You are OFFLINE.',
       });
+      if (checked) {
+        await refresh(true);
+      }
     } catch (err) {
       setBanner({ severity: 'error', text: getApiErrorMessage(err) });
     } finally {

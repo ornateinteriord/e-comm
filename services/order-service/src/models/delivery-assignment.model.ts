@@ -16,6 +16,22 @@ import {
   isDropLocationUnlocked,
   maskDropLocationUntilPickup,
 } from '../domain/delivery-lifecycle.js';
+import { CARRIER_VEHICLE_KEYS } from '../domain/carrier-lifecycle.js';
+
+const ASSIGNMENT_VEHICLE_TYPES = Array.from(
+  new Set([
+    ...DELIVERY_VEHICLE_TYPES,
+    ...CARRIER_VEHICLE_KEYS,
+    'truck',
+    'three_wheeler',
+    'mini_truck',
+    'bike',
+    'scooter',
+    'car',
+    'van',
+    'bicycle',
+  ]),
+);
 
 export interface IDeliveryAssignment extends Document {
   assignmentCode: string;
@@ -120,8 +136,8 @@ const deliveryAssignmentSchema = new Schema<IDeliveryAssignment>(
     partnerPhone: { type: String, required: true },
     vehicleType: {
       type: String,
-      enum: [...DELIVERY_VEHICLE_TYPES],
-      default: 'bike',
+      enum: ASSIGNMENT_VEHICLE_TYPES,
+      default: 'two_wheeler_gear',
     },
     vehicleNumber: { type: String },
     assignmentMode: {
