@@ -11,6 +11,13 @@ interface PullToRefreshContainerProps {
 
 const THRESHOLD_PX = 58;
 const MAX_PULL_PX = 84;
+const BLOCKED_TARGET_SELECTOR =
+  '.maplibregl-map, input, textarea, select, canvas, [role="dialog"], [aria-modal="true"], .MuiDrawer-root, .MuiDrawer-modal, .MuiDrawer-paper, .MuiDialog-root, .MuiDialog-paper, .MuiModal-root, .MuiBackdrop-root, [data-no-pull-refresh]';
+const OPEN_OVERLAY_SELECTOR =
+  '.MuiDrawer-modal:not(.MuiModal-hidden), .MuiDialog-root:not(.MuiModal-hidden), .MuiModal-root:not(.MuiModal-hidden), [aria-modal="true"]:not([aria-hidden="true"]), [role="dialog"]:not([aria-hidden="true"])';
+
+const hasOpenOverlay = () =>
+  typeof document !== 'undefined' && Boolean(document.querySelector(OPEN_OVERLAY_SELECTOR));
 
 export default function PullToRefreshContainer({
   onRefresh,
@@ -29,10 +36,13 @@ export default function PullToRefreshContainer({
     return window.scrollY || document.documentElement.scrollTop || 0;
   };
 
-  const canStartPull = (target: EventTarget | null) => {
-    if (disabled || isRefreshing || getScrollTop() > 2) return false;
+  const canStartPull = (target: EventTarget | null, container: EventTarget | null) => {
+    if (disabled || isRefreshing || getScrollTop() > 2 || hasOpenOverlay()) return false;
+    if (target instanceof Node && container instanceof Node && !container.contains(target)) {
+      return false;
+    }
     if (target instanceof Element) {
-      if (target.closest('.maplibregl-map, input, textarea, select, canvas, [role="dialog"]')) {
+      if (target.closest(BLOCKED_TARGET_SELECTOR)) {
         return false;
       }
     }
@@ -40,7 +50,7 @@ export default function PullToRefreshContainer({
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length !== 1 || !canStartPull(e.target)) {
+    if (e.touches.length !== 1 || !canStartPull(e.target, e.currentTarget)) {
       startYRef.current = null;
       return;
     }
@@ -49,7 +59,7 @@ export default function PullToRefreshContainer({
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
     if (startYRef.current === null || isRefreshing) return;
-    if (getScrollTop() > 2) {
+    if (getScrollTop() > 2 || hasOpenOverlay()) {
       startYRef.current = null;
       setPullPx(0);
       return;

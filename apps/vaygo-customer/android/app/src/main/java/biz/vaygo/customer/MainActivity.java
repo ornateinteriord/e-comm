@@ -73,6 +73,7 @@ public class MainActivity extends BridgeActivity {
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
         AppUpdatePlugin.prepareOtaBeforeBridgeLoad(this);
         registerPlugin(AppUpdatePlugin.class);
+        registerPlugin(AppPermissionsPlugin.class);
         super.onCreate(savedInstanceState);
         AppUpdatePlugin.startBootWatchdog(getApplicationContext(), getBridge());
 

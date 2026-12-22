@@ -640,6 +640,63 @@ export async function verifyUnifiedPayment(req: Request, res: Response, next: Ne
   }
 }
 
+// ─── POST /api/v1/payments/check-razorpay-status ─────────────────────────────
+export async function checkRazorpayOrderStatus(req: Request, res: Response): Promise<void> {
+  try {
+    const razorpayOrderId = String(req.body?.razorpayOrderId || req.query?.razorpayOrderId || '').trim();
+    if (!razorpayOrderId) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_INPUT', message: 'razorpayOrderId is required.' },
+      });
+      return;
+    }
+
+    const rzp = getRazorpayClient();
+    const paymentsResp: any = await rzp.orders.fetchPayments(razorpayOrderId);
+    const items: any[] = Array.isArray(paymentsResp?.items) ? paymentsResp.items : [];
+    const paidPayment = items.find((p) => p?.status === 'captured' || p?.status === 'authorized');
+
+    if (paidPayment) {
+      const paymentId = String(paidPayment.id || '');
+      const txn = await PaymentTransaction.findOne({
+        $or: [{ razorpayOrderId }, { gatewayOrderId: razorpayOrderId }],
+      });
+      if (txn && txn.status !== 'success') {
+        txn.status = 'success';
+        txn.razorpayPaymentId = paymentId || txn.razorpayPaymentId;
+        txn.gatewayPaymentId = paymentId || txn.gatewayPaymentId;
+        await txn.save();
+      }
+      res.json({
+        success: true,
+        data: {
+          paid: true,
+          razorpayOrderId,
+          paymentId,
+          status: String(paidPayment.status || 'captured'),
+        },
+      });
+      return;
+    }
+
+    res.json({
+      success: true,
+      data: {
+        paid: false,
+        razorpayOrderId,
+        status: items[0]?.status || 'pending',
+      },
+    });
+  } catch (err: any) {
+    log.warn({ err: err?.message }, 'Failed to fetch Razorpay order payment status');
+    res.status(502).json({
+      success: false,
+      error: { code: 'RAZORPAY_STATUS_ERROR', message: 'Unable to check Razorpay payment status.' },
+    });
+  }
+}
+
 // ─── POST /api/v1/webhooks/razorpay ──────────────────────────────────────────
 export async function razorpayWebhook(req: Request, res: Response, _next: NextFunction): Promise<void> {
   try {
