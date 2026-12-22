@@ -13,6 +13,7 @@ import {
   getPaymentGatewayConfig,
 } from '../controllers/gateway-config.controller.js';
 import {
+  checkRazorpayOrderStatus,
   createUnifiedPaymentOrder,
   verifyUnifiedPayment,
   razorpayWebhook,
@@ -38,6 +39,8 @@ router.post('/payments/create-order', attachUser, createUnifiedPaymentOrder);
 router.post('/create-order', attachUser, createUnifiedPaymentOrder);
 router.post('/payments/verify', verifyUnifiedPayment);
 router.post('/verify-payment', verifyUnifiedPayment);
+router.post('/payments/check-razorpay-status', checkRazorpayOrderStatus);
+router.post('/check-razorpay-status', checkRazorpayOrderStatus);
 
 // ── Cashfree routes (retained for backward compatibility) ───────
 router.post('/payments/cashfree/create-order', attachUser, createCashfreeOrder);

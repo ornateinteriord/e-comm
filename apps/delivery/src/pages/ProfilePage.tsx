@@ -6,11 +6,18 @@ import {
   Badge,
   Box,
   Button,
+  Checkbox,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Divider,
+  FormControlLabel,
   Grid,
   InputAdornment,
+  Link,
   MenuItem,
   Paper,
   Stack,
@@ -20,10 +27,12 @@ import {
 import {
   Android as AndroidIcon,
   CheckCircle as VerifiedIcon,
+  DeleteForever as DeleteIcon,
   Download as DownloadIcon,
   Lock as LockIcon,
   Logout as LogoutIcon,
   OpenInNew as OpenIcon,
+  Policy as PolicyIcon,
   Save as SaveIcon,
   Send as SendIcon,
   SupportAgent as SupportIcon,
@@ -66,6 +75,64 @@ export default function ProfilePage() {
   const [uploadingField, setUploadingField] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [permReport, setPermReport] = useState<NativePermissionsReport | null>(null);
+  const [deletionDialogOpen, setDeletionDialogOpen] = useState(false);
+  const [deletionReason, setDeletionReason] = useState('No longer delivering with E-Shopy');
+  const [deletionNotes, setDeletionNotes] = useState('');
+  const [deletionConfirmed, setDeletionConfirmed] = useState(false);
+  const [deletionBusy, setDeletionBusy] = useState(false);
+  const [deletionError, setDeletionError] = useState<string | null>(null);
+
+  const { data: deletionRequest, refetch: refetchDeletionRequest } = useQuery({
+    queryKey: ['delivery-deletion-request'],
+    queryFn: async () => {
+      try {
+        const resp = await api.get('/delivery/me/deletion-request');
+        return resp.data?.data ?? null;
+      } catch {
+        return null;
+      }
+    },
+  });
+
+  const handleSubmitDeletion = async () => {
+    if (!deletionConfirmed) return;
+    setDeletionBusy(true);
+    setDeletionError(null);
+    try {
+      await api.post('/delivery/me/deletion-request', {
+        reason: deletionReason,
+        notes: deletionNotes.trim() || undefined,
+      });
+      await refetchDeletionRequest();
+      setDeletionDialogOpen(false);
+      setDeletionConfirmed(false);
+      setDeletionNotes('');
+      setMessage({
+        type: 'success',
+        text: 'Your account & data deletion request has been submitted for compliance review.',
+      });
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { error?: { message?: string } } } };
+      setDeletionError(
+        axiosErr.response?.data?.error?.message || 'Failed to submit account deletion request.',
+      );
+    } finally {
+      setDeletionBusy(false);
+    }
+  };
+
+  const handleCancelDeletion = async () => {
+    setDeletionBusy(true);
+    try {
+      await api.delete('/delivery/me/deletion-request');
+      await refetchDeletionRequest();
+      setMessage({ type: 'success', text: 'Your pending account deletion request has been cancelled.' });
+    } catch {
+      setMessage({ type: 'error', text: 'Could not cancel the deletion request.' });
+    } finally {
+      setDeletionBusy(false);
+    }
+  };
 
   const kycStatus = partner?.kycStatus || 'unverified';
   const effectiveVehicleType = partner?.vehicleType || vehicleType;
@@ -910,6 +977,141 @@ export default function ProfilePage() {
           </Alert>
         )}
       </Paper>
+
+      {/* Legal, Privacy & Account Deletion Card */}
+      <Paper elevation={0} sx={{ p: { xs: 1.75, sm: 2.5 }, border: '1px solid #E2E8F0', borderRadius: 2.5, mb: 1.75 }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+          <PolicyIcon sx={{ color: '#FF7900', fontSize: 19 }} />
+          <Typography variant="subtitle1" sx={{ fontWeight: 800, fontSize: '0.94rem' }}>
+            Legal, Privacy &amp; Account Deletion
+          </Typography>
+        </Stack>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5, lineHeight: 1.4 }}>
+          Review our policies or request permanent deletion of your delivery partner account and personal data.
+        </Typography>
+
+        <Stack direction="row" spacing={1.5} flexWrap="wrap" sx={{ mb: 1.75 }}>
+          <Link
+            href="https://eshopy.biz/privacy-policy"
+            target="_blank"
+            rel="noopener noreferrer"
+            variant="caption"
+            sx={{ fontWeight: 700, color: '#FF7900' }}
+          >
+            Privacy Policy
+          </Link>
+          <Link
+            href="https://eshopy.biz/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            variant="caption"
+            sx={{ fontWeight: 700, color: '#FF7900' }}
+          >
+            Terms &amp; Conditions
+          </Link>
+          <Link
+            href="https://eshopy.biz/data-deletion-requests"
+            target="_blank"
+            rel="noopener noreferrer"
+            variant="caption"
+            sx={{ fontWeight: 700, color: '#FF7900' }}
+          >
+            Data Deletion Instructions
+          </Link>
+        </Stack>
+
+        {deletionRequest?.status === 'pending' ? (
+          <Alert
+            severity="warning"
+            sx={{ borderRadius: 2 }}
+            action={
+              <Button size="small" color="inherit" disabled={deletionBusy} onClick={handleCancelDeletion}>
+                Cancel Request
+              </Button>
+            }
+          >
+            Account deletion request submitted ({new Date(deletionRequest.requestedAt).toLocaleDateString()}). Under compliance review.
+          </Alert>
+        ) : (
+          <Button
+            size="small"
+            variant="outlined"
+            color="error"
+            startIcon={<DeleteIcon />}
+            onClick={() => {
+              setDeletionError(null);
+              setDeletionDialogOpen(true);
+            }}
+          >
+            Request Account &amp; Data Deletion
+          </Button>
+        )}
+      </Paper>
+
+      <Dialog open={deletionDialogOpen} onClose={() => !deletionBusy && setDeletionDialogOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 800 }}>Request Account &amp; Data Deletion</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2, lineHeight: 1.55 }}>
+            Submitting this request will permanently deactivate your E-Shopy Rider account and erase/anonymize your profile, KYC documents, and bank details once any pending COD balance is settled. Statutory tax &amp; payout records are retained for 7 years under Indian law.
+          </Typography>
+          {deletionError && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {deletionError}
+            </Alert>
+          )}
+          <Stack spacing={2}>
+            <TextField
+              select
+              fullWidth
+              size="small"
+              label="Reason"
+              value={deletionReason}
+              onChange={(e) => setDeletionReason(e.target.value)}
+            >
+              <MenuItem value="No longer delivering with E-Shopy">No longer delivering with E-Shopy</MenuItem>
+              <MenuItem value="Privacy concerns & personal data preference">Privacy concerns &amp; personal data preference</MenuItem>
+              <MenuItem value="Duplicate partner account">Duplicate partner account</MenuItem>
+              <MenuItem value="Other">Other</MenuItem>
+            </TextField>
+            <TextField
+              fullWidth
+              size="small"
+              multiline
+              rows={2}
+              label="Additional Notes (Optional)"
+              value={deletionNotes}
+              onChange={(e) => setDeletionNotes(e.target.value)}
+            />
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={deletionConfirmed}
+                  onChange={(e) => setDeletionConfirmed(e.target.checked)}
+                  color="error"
+                />
+              }
+              label={
+                <Typography variant="caption" color="text.secondary">
+                  I understand this action will deactivate my rider account and cannot be undone once processed.
+                </Typography>
+              }
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeletionDialogOpen(false)} disabled={deletionBusy}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={!deletionConfirmed || deletionBusy}
+            onClick={handleSubmitDeletion}
+          >
+            {deletionBusy ? 'Submitting...' : 'Submit Deletion Request'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {(signOutBlockReason || signOutError) && (
         <Alert severity="warning" sx={{ mb: 1.25, borderRadius: 2 }}>

@@ -1461,11 +1461,33 @@ export async function confirmCarrierOrderPayment(
     }
 
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
-    const verification = verifyCarrierRazorpaySignature(
+    let verification = verifyCarrierRazorpaySignature(
       razorpay_order_id,
       razorpay_payment_id,
       razorpay_signature,
     );
+    if (!verification.ok && razorpay_order_id) {
+      try {
+        const paymentServiceUrl = (process.env.PAYMENT_SERVICE_URL || 'http://localhost:4007').replace(/\/+$/, '');
+        const checkResp = await fetch(`${paymentServiceUrl}/api/v1/payments/check-razorpay-status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ razorpayOrderId: String(razorpay_order_id) }),
+        });
+        const checkJson = (await checkResp.json().catch(() => null)) as {
+          success?: boolean;
+          data?: { paid?: boolean; paymentId?: string };
+        } | null;
+        if (checkJson?.success && checkJson?.data?.paid) {
+          verification = {
+            ok: true,
+            paymentRef: checkJson.data.paymentId || String(razorpay_payment_id || razorpay_order_id),
+          };
+        }
+      } catch (verifyErr) {
+        log.warn({ err: verifyErr, razorpay_order_id }, 'Server-side Razorpay status fallback failed');
+      }
+    }
     if (!verification.ok) {
       res.status(400).json({
         success: false,

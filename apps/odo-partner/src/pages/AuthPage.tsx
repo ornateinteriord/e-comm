@@ -129,6 +129,10 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
           password,
         });
         const data = resp.data?.data;
+        if (!data?.accessToken) {
+          setError('Unexpected response from server. Please check your connection and try again.');
+          return;
+        }
         setPartnerSession({
           accessToken: data.accessToken,
           refreshToken: data.refreshToken,

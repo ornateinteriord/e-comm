@@ -16,6 +16,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    buildFeatures {
+        buildConfig true
+    }
+
+    flavorDimensions "distribution"
+    productFlavors {
+        sideload {
+            dimension "distribution"
+            isDefault true
+            buildConfigField "boolean", "IS_PLAY_STORE", "false"
+        }
+        playstore {
+            dimension "distribution"
+            buildConfigField "boolean", "IS_PLAY_STORE", "true"
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false

@@ -39,6 +39,11 @@ import {
   adminUpdateRiderSupportTicket,
 } from '../controllers/rider-support.controller.js';
 import { attachUser, requireAuth, requireRole } from '../middleware/auth.middleware.js';
+import {
+  submitDeletionRequest,
+  getMyDeletionRequest,
+  cancelMyDeletionRequest,
+} from '../controllers/privacy.controller.js';
 import { uploadAvatarMiddleware } from '../utils/imagekit.js';
 
 const router: Router = Router();
@@ -72,6 +77,9 @@ router.post(
 router.patch('/delivery/me/availability', attachUser, requireAuth, updateDeliveryAvailability);
 router.post('/delivery/me/location', attachUser, requireAuth, updateDeliveryLocation);
 router.post('/delivery/me/heartbeat', attachUser, requireAuth, heartbeatDeliveryPartner);
+router.post('/delivery/me/deletion-request', attachUser, requireAuth, submitDeletionRequest);
+router.get('/delivery/me/deletion-request', attachUser, requireAuth, getMyDeletionRequest);
+router.delete('/delivery/me/deletion-request', attachUser, requireAuth, cancelMyDeletionRequest);
 
 // Rider Support / Query endpoints (authenticated delivery partner)
 router.get('/delivery/support', attachUser, requireAuth, listMyRiderSupportTickets);

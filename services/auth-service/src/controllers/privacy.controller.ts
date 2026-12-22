@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import { Customer } from '../models/customer.model.js';
+import { DeliveryPartner } from '../models/delivery-partner.model.js';
 import { Address } from '../models/address.model.js';
 import { Wishlist } from '../models/wishlist.model.js';
 import { DataDeletionRequest } from '../models/data-deletion-request.model.js';
@@ -57,10 +58,63 @@ export async function submitDeletionRequest(req: Request, res: Response, next: N
       return;
     }
 
+    if (req.user?.role === 'delivery_partner') {
+      const partner = await DeliveryPartner.findById(userId);
+      if (!partner) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Delivery partner account not found.' },
+        });
+        return;
+      }
+
+      if ((partner.cashInHandPaise || 0) > 0) {
+        const pendingRupees = (partner.cashInHandPaise / 100).toFixed(2);
+        res.status(409).json({
+          success: false,
+          error: {
+            code: 'PENDING_COD_SETTLEMENT',
+            message: `Please settle your pending COD balance of ₹${pendingRupees} before requesting account deletion.`,
+          },
+        });
+        return;
+      }
+
+      const fallbackEmail =
+        partner.email?.trim().toLowerCase() ||
+        `${(partner.partnerId || userId).toLowerCase()}@rider.eshopy.local`;
+
+      const newRequest = await DataDeletionRequest.create({
+        userId,
+        accountType: 'delivery_partner',
+        customerId: partner.partnerId || partner._id?.toString(),
+        customerName: partner.name || 'Delivery Partner',
+        customerEmail: fallbackEmail,
+        customerPhone: partner.mobileNumber || '',
+        reason: reason.trim(),
+        notes: typeof notes === 'string' ? notes.trim() : '',
+        status: 'pending',
+        requestedAt: new Date(),
+      });
+
+      log.info(
+        { userId, partnerId: partner.partnerId, requestId: newRequest._id },
+        'DPDP delivery partner data deletion request submitted',
+      );
+
+      res.status(201).json({
+        success: true,
+        message: 'Your partner account & data deletion request has been submitted and is under compliance review.',
+        data: newRequest,
+      });
+      return;
+    }
+
     const customer = await Customer.findOne(getCustomerQuery(userId));
 
     const newRequest = await DataDeletionRequest.create({
       userId,
+      accountType: 'customer',
       customerId: customer?.customerId || customer?.customer_id || customer?._id?.toString(),
       customerName: customer?.fullName || customer?.name || req.user?.email || 'Customer',
       customerEmail: (customer?.email || req.user?.email || '').toLowerCase().trim(),
@@ -216,42 +270,67 @@ export async function adminExecuteDataDeletion(req: Request, res: Response, next
       return;
     }
 
-    // Locate customer by userId or email
-    const customer = await Customer.findOne({
-      $or: [
-        ...getCustomerQuery(request.userId).$or,
-        { email: request.customerEmail.toLowerCase().trim() },
-      ],
-    });
+    // Locate customer or delivery partner
+    if (request.accountType === 'delivery_partner') {
+      const partner = mongoose.Types.ObjectId.isValid(request.userId)
+        ? await DeliveryPartner.findById(request.userId)
+        : await DeliveryPartner.findOne({ partnerId: request.customerId });
 
-    const targetUserIds = [request.userId];
-    if (customer?._id) targetUserIds.push(customer._id.toString());
-    if (customer?.userId) targetUserIds.push(customer.userId);
+      if (partner) {
+        const maskedId = partner._id.toString();
+        partner.name = 'Erased Delivery Partner';
+        partner.email = `deleted_${maskedId}_${Date.now()}@anonymized.local`;
+        partner.mobileNumber = `DEL_${maskedId.slice(-8)}_${Date.now().toString().slice(-4)}`;
+        partner.passwordHash = 'ERASED_DPDP_SECTION_12';
+        partner.vehicleNumber = 'ERASED';
+        partner.city = 'Erased';
+        partner.state = 'Erased';
+        partner.pincode = '000000';
+        partner.servicePincodes = [];
+        partner.kycDocuments = {};
+        partner.bankDetails = {};
+        partner.isActive = false;
+        partner.availabilityStatus = 'offline';
+        partner.activeSessionId = undefined;
+        await partner.save();
+      }
+    } else {
+      const customer = await Customer.findOne({
+        $or: [
+          ...getCustomerQuery(request.userId).$or,
+          { email: request.customerEmail.toLowerCase().trim() },
+        ],
+      });
 
-    // 1. Permanently delete addresses and wishlist in parallel
-    await Promise.all([
-      Address.deleteMany({ userId: { $in: targetUserIds } }),
-      Wishlist.deleteMany({ userId: { $in: targetUserIds } }),
-    ]);
+      const targetUserIds = [request.userId];
+      if (customer?._id) targetUserIds.push(customer._id.toString());
+      if (customer?.userId) targetUserIds.push(customer.userId);
 
-    // 2. Anonymize customer personal identification records (preserving transaction references without PII)
-    if (customer) {
-      const maskedId = customer._id.toString();
-      customer.name = 'Erased Customer';
-      customer.fullName = 'Erased Customer (DPDP)';
-      customer.email = `deleted_${maskedId}_${Date.now()}@anonymized.local`;
-      customer.mobileNumber = undefined;
-      customer.phone = undefined;
-      customer.username = undefined;
-      customer.avatar = undefined;
-      customer.profilePicture = undefined;
-      customer.city = undefined;
-      customer.state = undefined;
-      customer.pincode = undefined;
-      customer.country = undefined;
-      customer.passwordHash = 'ERASED_DPDP_SECTION_12';
-      customer.isActive = false;
-      await customer.save();
+      // 1. Permanently delete addresses and wishlist in parallel
+      await Promise.all([
+        Address.deleteMany({ userId: { $in: targetUserIds } }),
+        Wishlist.deleteMany({ userId: { $in: targetUserIds } }),
+      ]);
+
+      // 2. Anonymize customer personal identification records (preserving transaction references without PII)
+      if (customer) {
+        const maskedId = customer._id.toString();
+        customer.name = 'Erased Customer';
+        customer.fullName = 'Erased Customer (DPDP)';
+        customer.email = `deleted_${maskedId}_${Date.now()}@anonymized.local`;
+        customer.mobileNumber = undefined;
+        customer.phone = undefined;
+        customer.username = undefined;
+        customer.avatar = undefined;
+        customer.profilePicture = undefined;
+        customer.city = undefined;
+        customer.state = undefined;
+        customer.pincode = undefined;
+        customer.country = undefined;
+        customer.passwordHash = 'ERASED_DPDP_SECTION_12';
+        customer.isActive = false;
+        await customer.save();
+      }
     }
 
     // 3. Update deletion request record

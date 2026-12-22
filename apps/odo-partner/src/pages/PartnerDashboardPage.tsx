@@ -25,6 +25,8 @@ import {
   UploadFile as UploadIcon,
   VerifiedUser as KycBadgeIcon,
 } from '@mui/icons-material';
+import { Geolocation } from '@capacitor/geolocation';
+import { Capacitor } from '@capacitor/core';
 import { api, getApiErrorMessage } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { openGoogleMapsNavigation } from '@/utils/googleMaps';
@@ -38,6 +40,34 @@ export const PartnerDashboardPage: React.FC = () => {
   const [banner, setBanner] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
   const [startOtp, setStartOtp] = useState('');
   const [uploadingDoc, setUploadingDoc] = useState<string | null>(null);
+  const [togglingDuty, setTogglingDuty] = useState(false);
+
+  const getCurrentGpsCoords = async (): Promise<{ lat: number; lng: number } | null> => {
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const perm = await Geolocation.checkPermissions().catch(() => null);
+        if (perm && perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
+          await Geolocation.requestPermissions().catch(() => null);
+        }
+        const pos = await Geolocation.getCurrentPosition({
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 15000,
+        });
+        return { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      }
+    } catch {
+      // Fall through to browser geolocation
+    }
+    if (!navigator.geolocation) return null;
+    return await new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => resolve(null),
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 },
+      );
+    });
+  };
 
   const isOnline = partner?.availabilityStatus === 'online' || partner?.availabilityStatus === 'on_ride';
 
@@ -95,14 +125,31 @@ export const PartnerDashboardPage: React.FC = () => {
 
   const toggleDuty = async (checked: boolean) => {
     setBanner(null);
+    setTogglingDuty(true);
     try {
       const status = checked ? 'online' : 'offline';
-      const resp = await api.patch('/taxi-partners/me/availability', { availabilityStatus: status });
+      const coords = checked ? await getCurrentGpsCoords() : null;
+      if (checked && !coords) {
+        setBanner({
+          severity: 'error',
+          text: 'Live GPS fix could not be obtained. Turn on Location Services (GPS) and try again.',
+        });
+        return;
+      }
+      const resp = await api.patch('/taxi-partners/me/availability', {
+        availabilityStatus: status,
+        ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+      });
       if (resp.data?.data) updatePartner(resp.data.data);
       else if (partner) updatePartner({ ...partner, availabilityStatus: status });
-      setBanner({ severity: 'success', text: checked ? 'You are ONLINE and ready for ride requests.' : 'You are OFFLINE.' });
+      setBanner({
+        severity: 'success',
+        text: checked ? 'You are ONLINE and ready for ride requests.' : 'You are OFFLINE.',
+      });
     } catch (err) {
       setBanner({ severity: 'error', text: getApiErrorMessage(err) });
+    } finally {
+      setTogglingDuty(false);
     }
   };
 
@@ -270,7 +317,7 @@ export const PartnerDashboardPage: React.FC = () => {
                     control={
                       <Switch
                         checked={Boolean(isOnline)}
-                        disabled={!isActive}
+                        disabled={!isActive || togglingDuty}
                         onChange={(e) => void toggleDuty(e.target.checked)}
                         color="success"
                       />

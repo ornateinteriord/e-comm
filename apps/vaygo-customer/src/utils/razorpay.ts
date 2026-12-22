@@ -101,7 +101,60 @@ export async function launchVayGoRazorpayCheckout(params: {
       : '/vaygo-logo.png',
   );
 
+  const rzpOrderId = payData.orderId || payData.razorpayOrderId || payData.gatewayOrderId;
   const keyId = payData.keyId || import.meta.env.VITE_RAZORPAY_KEY_ID;
+  let settled = false;
+  let pollTimer: number | null = null;
+  let rzpInstance: any = null;
+
+  const stopPolling = () => {
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  };
+
+  const confirmServerVerified = async (paymentId?: string) => {
+    if (settled) return true;
+    settled = true;
+    stopPolling();
+    try {
+      rzpInstance?.close?.();
+    } catch {
+      // ignore
+    }
+    try {
+      const verifyRes = await api.post(`/carrier/orders/${bookingId}/confirm-payment`, {
+        razorpay_order_id: rzpOrderId,
+        razorpay_payment_id: paymentId || '',
+      });
+      await onSuccess(verifyRes.data?.data);
+      return true;
+    } catch (err: any) {
+      settled = false;
+      onError(
+        err?.response?.data?.error?.message ||
+          'Payment received, but confirmation failed. Check My Orders or contact support.',
+      );
+      return false;
+    }
+  };
+
+  const checkPaidOnServer = async (): Promise<{ paid: boolean; paymentId?: string }> => {
+    if (!rzpOrderId) return { paid: false };
+    try {
+      const statusRes = await api.post('/payments/check-razorpay-status', {
+        razorpayOrderId: rzpOrderId,
+      });
+      return {
+        paid: Boolean(statusRes.data?.data?.paid),
+        paymentId: statusRes.data?.data?.paymentId,
+      };
+    } catch {
+      return { paid: false };
+    }
+  };
+
   const rzp = new (window as any).Razorpay({
     key: keyId,
     amount: payData.amount,
@@ -109,7 +162,7 @@ export async function launchVayGoRazorpayCheckout(params: {
     name: 'VayGo Logistics',
     image: logoImage,
     description: `Booking #${booking.bookingCode} (${booking.vehicleLabel})`,
-    order_id: payData.orderId || payData.razorpayOrderId || payData.gatewayOrderId,
+    order_id: rzpOrderId,
     prefill: {
       name: booking.pickupLocation.name,
       email: customerEmail,
@@ -121,6 +174,9 @@ export async function launchVayGoRazorpayCheckout(params: {
       razorpay_payment_id: string;
       razorpay_signature: string;
     }) => {
+      if (settled) return;
+      settled = true;
+      stopPolling();
       try {
         const verifyRes = await api.post(`/carrier/orders/${bookingId}/confirm-payment`, {
           razorpay_order_id: response.razorpay_order_id,
@@ -129,6 +185,7 @@ export async function launchVayGoRazorpayCheckout(params: {
         });
         await onSuccess(verifyRes.data?.data);
       } catch (err: any) {
+        settled = false;
         onError(
           err?.response?.data?.error?.message ||
             'Payment verification failed. Contact support with your payment ID.',
@@ -136,9 +193,37 @@ export async function launchVayGoRazorpayCheckout(params: {
       }
     },
     modal: {
-      ondismiss: () => onDismiss(),
+      ondismiss: () => {
+        stopPolling();
+        if (settled) return;
+        // Verify with Razorpay server BEFORE cancelling so paid UPI QR orders are never lost
+        void checkPaidOnServer().then((result) => {
+          if (settled) return;
+          if (result.paid) {
+            void confirmServerVerified(result.paymentId);
+          } else {
+            onDismiss();
+          }
+        });
+      },
     },
   });
 
+  rzpInstance = rzp;
   rzp.open();
+
+  // Fallback server-side poller (handles Brave Shields / AdBlock blocking Razorpay iframe callbacks)
+  if (rzpOrderId) {
+    pollTimer = window.setInterval(() => {
+      if (settled) {
+        stopPolling();
+        return;
+      }
+      void checkPaidOnServer().then((result) => {
+        if (result.paid && !settled) {
+          void confirmServerVerified(result.paymentId);
+        }
+      });
+    }, 4000);
+  }
 }

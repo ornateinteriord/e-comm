@@ -1,7 +1,16 @@
 import axios from 'axios';
+import { Capacitor } from '@capacitor/core';
 import { useAuthStore } from '@/store/useAuthStore';
 
-const rawGateway = (import.meta.env.VITE_API_GATEWAY_URL || '').trim().replace(/\/+$/, '');
+const PROD_API_GATEWAY = 'https://api-geteway.vercel.app';
+const isNative = (() => {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+})();
+const rawGateway = (import.meta.env.VITE_API_GATEWAY_URL || (isNative ? PROD_API_GATEWAY : '')).trim().replace(/\/+$/, '');
 export const API_BASE_URL = rawGateway ? `${rawGateway}/api/v1` : '/api/v1';
 
 export const api = axios.create({

@@ -138,7 +138,11 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
           partnerProgram: 'vaygo',
         });
         const data = resp.data?.data;
-        const partner = data?.partner || data?.deliveryPartner;
+        if (!data?.accessToken) {
+          setError('Unexpected response from server. Please check your connection and try again.');
+          return;
+        }
+        const partner = data.partner || data.deliveryPartner;
         if (partner?.partnerProgram && partner.partnerProgram !== 'vaygo') {
           setError('This account belongs to E-Shopy Rider (2-Wheeler). Please use a VayGo Partner account.');
           return;

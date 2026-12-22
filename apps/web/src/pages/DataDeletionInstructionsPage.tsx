@@ -241,9 +241,20 @@ export default function DataDeletionInstructionsPage() {
               <Typography variant="h5" fontWeight={800} sx={{ color: 'text.primary', mb: 1 }}>
                 How to Request Data Deletion
               </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 3.5, lineHeight: 1.6 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5, lineHeight: 1.6 }}>
                 Follow these simple steps to exercise your statutory Right to Erasure under Section 12 of the DPDP Act, 2023:
               </Typography>
+
+              <Alert severity="info" sx={{ mb: 3, borderRadius: '10px' }}>
+                <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 0.5 }}>
+                  E-Shopy Rider (Delivery Partner App — biz.eshopy.delivery)
+                </Typography>
+                <Typography variant="caption" sx={{ display: 'block', lineHeight: 1.55 }}>
+                  Delivery partners can delete their account directly in the <strong>E-Shopy Rider</strong> app under{' '}
+                  <strong>Profile → Legal, Privacy &amp; Account → Request Account &amp; Data Deletion</strong> (once any pending COD balance is settled), or by emailing{' '}
+                  <strong>eshopy650@gmail.com</strong> with their Partner ID (e.g., DLV00001) and registered mobile number. Profile, KYC documents, bank/UPI details, and location records are erased/anonymized upon approval, while statutory tax/payout records are retained for 7 years under Indian law.
+                </Typography>
+              </Alert>
 
               <Stack spacing={3}>
                 {/* Step 1 */}

@@ -8,6 +8,7 @@ import {
   Container,
   IconButton,
   InputAdornment,
+  Link,
   Paper,
   Stack,
   TextField,
@@ -181,6 +182,40 @@ export default function LoginPage() {
                 Apply as Delivery Partner
               </Button>
             </Typography>
+            <Stack direction="row" justifyContent="center" spacing={1.5} flexWrap="wrap" sx={{ mt: 1.5 }}>
+              <Link
+                href="https://eshopy.biz/privacy-policy"
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="caption"
+                color="text.secondary"
+                underline="hover"
+              >
+                Privacy Policy
+              </Link>
+              <Typography variant="caption" color="text.disabled">•</Typography>
+              <Link
+                href="https://eshopy.biz/terms"
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="caption"
+                color="text.secondary"
+                underline="hover"
+              >
+                Terms &amp; Conditions
+              </Link>
+              <Typography variant="caption" color="text.disabled">•</Typography>
+              <Link
+                href="https://eshopy.biz/data-deletion-requests"
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="caption"
+                color="text.secondary"
+                underline="hover"
+              >
+                Data Deletion
+              </Link>
+            </Stack>
           </Box>
         </Paper>
       </Container>

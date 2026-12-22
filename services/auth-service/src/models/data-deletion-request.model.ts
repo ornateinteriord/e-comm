@@ -4,6 +4,7 @@ export type DeletionRequestStatus = 'pending' | 'completed' | 'rejected' | 'canc
 
 export interface IDataDeletionRequest extends Document {
   userId: string;
+  accountType?: 'customer' | 'delivery_partner';
   customerId?: string;
   customerName: string;
   customerEmail: string;
@@ -22,6 +23,12 @@ export interface IDataDeletionRequest extends Document {
 const dataDeletionRequestSchema = new Schema<IDataDeletionRequest>(
   {
     userId: { type: String, required: true, index: true },
+    accountType: {
+      type: String,
+      enum: ['customer', 'delivery_partner'],
+      default: 'customer',
+      index: true,
+    },
     customerId: { type: String, index: true },
     customerName: { type: String, required: true, trim: true },
     customerEmail: { type: String, required: true, lowercase: true, trim: true, index: true },

@@ -9,7 +9,7 @@ const config: CapacitorConfig = {
     hostname: 'eshopy.biz',
   },
   android: {
-    allowMixedContent: true,
+    allowMixedContent: false,
   },
   plugins: {
     SplashScreen: {
