@@ -10,7 +10,9 @@ const isNative = (() => {
     return false;
   }
 })();
-const rawGateway = (import.meta.env.VITE_API_GATEWAY_URL || (isNative ? PROD_API_GATEWAY : '')).trim().replace(/\/+$/, '');
+const rawGateway = (import.meta.env.VITE_API_GATEWAY_URL || (isNative ? PROD_API_GATEWAY : ''))
+  .trim()
+  .replace(/\/+$/, '');
 export const API_BASE_URL = rawGateway ? `${rawGateway}/api/v1` : '/api/v1';
 
 export const api = axios.create({
@@ -20,8 +22,11 @@ export const api = axios.create({
     'Content-Type': 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
   },
-  timeout: 20000,
+  timeout: 25000,
 });
+
+let isRefreshing = false;
+let refreshQueue: Array<{ resolve: (token: string) => void; reject: (err: unknown) => void }> = [];
 
 api.interceptors.request.use((config) => {
   const token = useAuthStore.getState().accessToken;
@@ -34,11 +39,56 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (res) => res,
-  (err) => {
-    if (err?.response?.status === 401 && useAuthStore.getState().accessToken) {
-      const path = String(err?.config?.url || '');
-      if (!path.includes('/login') && !path.includes('/register')) {
+  async (err) => {
+    const originalRequest = err?.config;
+    const path = String(originalRequest?.url || '');
+    const isAuthEndpoint =
+      path.includes('/login') || path.includes('/register') || path.includes('/refresh');
+
+    if (
+      err?.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !isAuthEndpoint &&
+      useAuthStore.getState().accessToken
+    ) {
+      originalRequest._retry = true;
+      if (isRefreshing) {
+        return new Promise<string>((resolve, reject) => {
+          refreshQueue.push({ resolve, reject });
+        }).then((token) => {
+          originalRequest.headers.Authorization = `Bearer ${token}`;
+          return api(originalRequest);
+        });
+      }
+
+      isRefreshing = true;
+      try {
+        const storedRefresh = useAuthStore.getState().refreshToken;
+        if (!storedRefresh) throw new Error('No refresh token');
+        const { data } = await axios.post(
+          `${API_BASE_URL}/vaygo/auth/refresh`,
+          { refreshToken: storedRefresh },
+          {
+            withCredentials: true,
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          },
+        );
+        const nextToken: string = data?.data?.accessToken;
+        const nextRefresh: string | undefined = data?.data?.refreshToken;
+        if (!nextToken) throw new Error('Refresh returned no accessToken');
+        useAuthStore.getState().setTokens(nextToken, nextRefresh);
+        refreshQueue.forEach(({ resolve }) => resolve(nextToken));
+        refreshQueue = [];
+        originalRequest.headers.Authorization = `Bearer ${nextToken}`;
+        return api(originalRequest);
+      } catch (refreshErr: any) {
         useAuthStore.getState().clearAuth();
+        refreshQueue.forEach(({ reject }) => reject(refreshErr));
+        refreshQueue = [];
+        return Promise.reject(refreshErr);
+      } finally {
+        isRefreshing = false;
       }
     }
     return Promise.reject(err);

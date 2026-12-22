@@ -20,6 +20,13 @@ export interface CustomerProfile {
   role: string;
 }
 
+export interface PartnerGeoPoint {
+  lat: number;
+  lng: number;
+  formattedAddress?: string;
+  updatedAt?: string;
+}
+
 export interface TaxiPartnerProfile {
   id?: string;
   _id?: string;
@@ -41,6 +48,7 @@ export interface TaxiPartnerProfile {
   rating?: number;
   totalTrips?: number;
   totalEarningsPaise?: number;
+  currentLocation?: PartnerGeoPoint;
   kycDocuments?: Record<string, string>;
 }
 
@@ -52,7 +60,8 @@ interface AuthState {
   partner: TaxiPartnerProfile | null;
   setCustomerSession: (payload: { accessToken: string; refreshToken?: string; user: CustomerProfile }) => void;
   setPartnerSession: (payload: { accessToken: string; refreshToken?: string; partner: TaxiPartnerProfile }) => void;
-  updatePartner: (partner: TaxiPartnerProfile) => void;
+  setTokens: (accessToken: string, refreshToken?: string) => void;
+  updatePartner: (patch: Partial<TaxiPartnerProfile>) => void;
   clearAuth: () => void;
 }
 
@@ -80,7 +89,15 @@ export const useAuthStore = create<AuthState>()(
           user: null,
           partner,
         }),
-      updatePartner: (partner) => set({ partner }),
+      setTokens: (accessToken, refreshToken) =>
+        set((state) => ({
+          accessToken,
+          refreshToken: refreshToken || state.refreshToken,
+        })),
+      updatePartner: (patch) =>
+        set((state) => ({
+          partner: state.partner ? { ...state.partner, ...patch } : (patch as TaxiPartnerProfile),
+        })),
       clearAuth: () =>
         set({
           role: null,

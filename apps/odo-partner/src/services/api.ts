@@ -10,7 +10,9 @@ const isNative = (() => {
     return false;
   }
 })();
-const rawGateway = (import.meta.env.VITE_API_GATEWAY_URL || (isNative ? PROD_API_GATEWAY : '')).trim().replace(/\/+$/, '');
+const rawGateway = (import.meta.env.VITE_API_GATEWAY_URL || (isNative ? PROD_API_GATEWAY : ''))
+  .trim()
+  .replace(/\/+$/, '');
 export const API_BASE_URL = rawGateway ? `${rawGateway}/api/v1` : '/api/v1';
 
 export const api = axios.create({
@@ -19,9 +21,13 @@ export const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
+    'X-Client-Type': 'taxi',
   },
-  timeout: 20000,
+  timeout: 25000,
 });
+
+let isRefreshing = false;
+let refreshQueue: Array<{ resolve: (token: string) => void; reject: (err: unknown) => void }> = [];
 
 api.interceptors.request.use((config) => {
   const token = useAuthStore.getState().accessToken;
@@ -34,11 +40,78 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (res) => res,
-  (err) => {
-    if (err?.response?.status === 401 && useAuthStore.getState().accessToken) {
-      const path = String(err?.config?.url || '');
-      if (!path.includes('/login') && !path.includes('/register')) {
-        useAuthStore.getState().clearAuth();
+  async (err) => {
+    const originalRequest = err?.config;
+    const path = String(originalRequest?.url || '');
+    const isAuthEndpoint =
+      path.includes('/login') || path.includes('/register') || path.includes('/refresh');
+    const errorCode = err?.response?.data?.error?.code;
+
+    if (
+      err?.response?.status === 401 &&
+      errorCode === 'SESSION_REVOKED' &&
+      !path.includes('/logout')
+    ) {
+      useAuthStore.getState().clearAuth();
+      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+        window.location.href = '/login?reason=session_revoked';
+      }
+      return Promise.reject(err);
+    }
+
+    if (
+      err?.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !isAuthEndpoint &&
+      useAuthStore.getState().accessToken
+    ) {
+      originalRequest._retry = true;
+      if (isRefreshing) {
+        return new Promise<string>((resolve, reject) => {
+          refreshQueue.push({ resolve, reject });
+        }).then((token) => {
+          originalRequest.headers.Authorization = `Bearer ${token}`;
+          return api(originalRequest);
+        });
+      }
+
+      isRefreshing = true;
+      try {
+        const storedRefresh = useAuthStore.getState().refreshToken;
+        const { data } = await axios.post(
+          `${API_BASE_URL}/taxi-partners/refresh`,
+          storedRefresh ? { refreshToken: storedRefresh } : {},
+          {
+            withCredentials: true,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest',
+              'X-Client-Type': 'taxi',
+            },
+          },
+        );
+        const nextToken: string = data?.data?.accessToken;
+        const nextRefresh: string | undefined = data?.data?.refreshToken;
+        if (!nextToken) throw new Error('Refresh returned no accessToken');
+        useAuthStore.getState().setTokens(nextToken, nextRefresh);
+        refreshQueue.forEach(({ resolve }) => resolve(nextToken));
+        refreshQueue = [];
+        originalRequest.headers.Authorization = `Bearer ${nextToken}`;
+        return api(originalRequest);
+      } catch (refreshErr: any) {
+        const status = refreshErr?.response?.status;
+        if (status === 401 || status === 403 || !useAuthStore.getState().refreshToken) {
+          useAuthStore.getState().clearAuth();
+          if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+            window.location.href = '/login';
+          }
+        }
+        refreshQueue.forEach(({ reject }) => reject(refreshErr));
+        refreshQueue = [];
+        return Promise.reject(refreshErr);
+      } finally {
+        isRefreshing = false;
       }
     }
     return Promise.reject(err);

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link as RouterLink, Navigate, useParams } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   Box,
@@ -20,6 +21,7 @@ import {
   ArrowBack as BackIcon,
   Call as CallIcon,
   Cancel as CancelIcon,
+  CheckCircle as VerifiedIcon,
   LocalShipping as TruckIcon,
   Refresh as RefreshIcon,
 } from '@mui/icons-material';
@@ -53,41 +55,40 @@ function getStepIndex(status?: string): number {
 
 export const OrderTrackPage: React.FC = () => {
   const { id } = useParams();
+  const queryClient = useQueryClient();
   const { role, user } = useAuthStore();
-  const [order, setOrder] = useState<any | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const loadOrder = async () => {
-    if (!id) return;
-    try {
+  const {
+    data: order,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery<any | null>({
+    queryKey: ['vaygo-order-detail', id],
+    queryFn: async () => {
       const resp = await api.get(`/carrier/orders/${id}`);
-      setOrder(resp.data?.data);
-      setError('');
-    } catch (err) {
-      setError(getApiErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadOrder();
-    const timer = window.setInterval(() => void loadOrder(), 12_000);
-    return () => window.clearInterval(timer);
-  }, [id]);
+      return resp.data?.data || null;
+    },
+    enabled: role === 'customer' && Boolean(id),
+    refetchInterval: 8_000,
+    placeholderData: (prev: any) => prev,
+  });
 
   if (role !== 'customer') return <Navigate to="/login" replace />;
 
   const handleCancel = async () => {
     if (!order) return;
     setBusy(true);
+    setActionError('');
     try {
       await api.post(`/carrier/orders/${order.id || order._id}/cancel`, { reason: 'Cancelled by customer' });
-      await loadOrder();
+      void queryClient.invalidateQueries({ queryKey: ['vaygo-order-detail', id] });
+      void queryClient.invalidateQueries({ queryKey: ['vaygo-orders'] });
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      setActionError(getApiErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -96,27 +97,28 @@ export const OrderTrackPage: React.FC = () => {
   const handleRetryPayment = async () => {
     if (!order) return;
     setBusy(true);
+    setActionError('');
     try {
       await launchVayGoRazorpayCheckout({
         booking: order,
         userEmail: user?.email,
         onSuccess: async () => {
-          await loadOrder();
+          void queryClient.invalidateQueries({ queryKey: ['vaygo-order-detail', id] });
           setBusy(false);
         },
         onError: (msg) => {
-          setError(msg);
+          setActionError(msg);
           setBusy(false);
         },
         onDismiss: () => setBusy(false),
       });
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      setActionError(getApiErrorMessage(err));
       setBusy(false);
     }
   };
 
-  if (loading) {
+  if (isLoading) {
     return (
       <Box sx={{ py: 12, textAlign: 'center' }}><CircularProgress color="secondary" /></Box>
     );
@@ -125,7 +127,9 @@ export const OrderTrackPage: React.FC = () => {
   if (!order) {
     return (
       <Container maxWidth="sm" sx={{ py: 6 }}>
-        <Alert severity="error" sx={{ mb: 2 }}>{error || 'Order not found.'}</Alert>
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {isError ? getApiErrorMessage(error) : 'Order not found.'}
+        </Alert>
         <Button component={RouterLink} to="/orders" variant="contained">Back to Orders</Button>
       </Container>
     );
@@ -136,10 +140,13 @@ export const OrderTrackPage: React.FC = () => {
   const driverPhone = order.activeAssignment?.partnerPhone || order.deliveryDetails?.partnerPhone;
   const vehicleNo = order.activeAssignment?.vehicleNumber || order.deliveryDetails?.vehicleNumber;
   const canCancel = ['payment_pending', 'searching_rider', 'rider_assigned', 'rider_accepted', 'arrived_pickup'].includes(order.status);
+  const deliveryOtp = order.deliveryOtp || order.activeAssignment?.deliveryOtp;
+  const podPhoto = order.activeAssignment?.podPhotoUrl || order.deliveryDetails?.podPhotoUrl;
+  const podRecipient = order.activeAssignment?.podRecipientName || order.deliveryDetails?.podRecipientName;
 
   return (
-    <Box sx={{ bgcolor: '#F9FAFB', minHeight: 'calc(100vh - 64px)', pb: { xs: 10, md: 6 } }}>
-      <Box sx={{ height: { xs: 280, md: 360 } }}>
+    <Box sx={{ bgcolor: '#F8FAFC', minHeight: 'calc(100vh - 64px)', pb: { xs: 10, md: 6 } }}>
+      <Box sx={{ height: { xs: 270, md: 360 } }}>
         <MapLibreRouteMap
           pickup={order.pickupLocation}
           drop={order.dropLocation}
@@ -157,8 +164,8 @@ export const OrderTrackPage: React.FC = () => {
                   <BackIcon fontSize="small" />
                 </Button>
                 <Box>
-                  <Typography variant="h6" fontWeight={800}>#{order.bookingCode}</Typography>
-                  <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                  <Typography variant="h6" fontWeight={800} className="tnum">#{order.bookingCode}</Typography>
+                  <Typography variant="caption" className="tnum" color="text.secondary" fontWeight={600}>
                     {order.vehicleLabel} · {order.distanceKm} km · ₹{Math.round((order.pricing?.grandTotalPaise || 0) / 100)}
                   </Typography>
                 </Box>
@@ -166,17 +173,17 @@ export const OrderTrackPage: React.FC = () => {
               <Stack direction="row" spacing={1} alignItems="center">
                 <Chip
                   size="small"
-                  color={order.status === 'delivered' ? 'success' : order.status === 'cancelled' ? 'error' : 'secondary'}
+                  color={order.status === 'delivered' ? 'success' : order.status === 'cancelled' || order.status === 'failed' ? 'error' : 'secondary'}
                   label={String(order.status || '').replace(/_/g, ' ')}
                   sx={{ fontWeight: 800, textTransform: 'capitalize' }}
                 />
-                <Button size="small" variant="outlined" onClick={() => void loadOrder()} sx={{ minWidth: 36, px: 1 }}>
+                <Button size="small" variant="outlined" onClick={() => void refetch()} sx={{ minWidth: 36, px: 1 }}>
                   <RefreshIcon fontSize="small" />
                 </Button>
               </Stack>
             </Stack>
 
-            {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
+            {actionError && <Alert severity="error" sx={{ mt: 2 }}>{actionError}</Alert>}
 
             {order.status === 'payment_pending' && (
               <Alert
@@ -205,23 +212,55 @@ export const OrderTrackPage: React.FC = () => {
             )}
 
             {order.pickupOtp && !order.pickupOtpVerified && order.status !== 'cancelled' && order.status !== 'payment_pending' && (
-              <Box sx={{ mt: 2.5, p: 2, borderRadius: 3, bgcolor: '#111827', color: '#FFFFFF', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Box sx={{ mt: 2.5, p: 2, borderRadius: 2.5, bgcolor: '#0F172A', color: '#FFFFFF', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1.5 }}>
                 <Box>
-                  <Typography variant="caption" sx={{ color: '#9CA3AF', fontWeight: 700, letterSpacing: '0.06em' }}>
-                    PICKUP HANDOVER OTP
+                  <Typography variant="caption" sx={{ color: '#94A3B8', fontWeight: 800, letterSpacing: '0.06em' }}>
+                    STEP 1 · PICKUP HANDOVER OTP
                   </Typography>
-                  <Typography variant="body2" sx={{ color: '#E5E7EB' }}>
-                    Share this 4-digit code with your driver at pickup.
+                  <Typography variant="body2" sx={{ color: '#E2E8F0', fontSize: '0.82rem' }}>
+                    Share this code with your VayGo partner when they arrive at pickup.
                   </Typography>
                 </Box>
-                <Typography variant="h4" fontWeight={900} sx={{ letterSpacing: '0.18em', color: '#FCA5A5' }}>
+                <Typography variant="h4" fontWeight={900} className="tnum" sx={{ letterSpacing: '0.18em', color: '#FCA5A5', flexShrink: 0 }}>
                   {order.pickupOtp}
+                </Typography>
+              </Box>
+            )}
+
+            {deliveryOtp && ['picked_up', 'in_transit', 'arrived_drop'].includes(order.status) && (
+              <Box sx={{ mt: 2.5, p: 2, borderRadius: 2.5, bgcolor: '#064E3B', color: '#FFFFFF', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1.5 }}>
+                <Box>
+                  <Typography variant="caption" sx={{ color: '#6EE7B7', fontWeight: 800, letterSpacing: '0.06em' }}>
+                    STEP 2 · DELIVERY COMPLETION OTP
+                  </Typography>
+                  <Typography variant="body2" sx={{ color: '#D1FAE5', fontSize: '0.82rem' }}>
+                    Share this 4-digit OTP with your partner only upon safe delivery at drop.
+                  </Typography>
+                </Box>
+                <Typography variant="h4" fontWeight={900} className="tnum" sx={{ letterSpacing: '0.18em', color: '#FFFFFF', flexShrink: 0 }}>
+                  {deliveryOtp}
                 </Typography>
               </Box>
             )}
           </Card>
 
-          {driverName && (
+          {order.status === 'delivered' && (
+            <Card sx={{ p: 2.5, borderColor: '#A7F3D0', bgcolor: '#ECFDF5' }}>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                <VerifiedIcon sx={{ color: '#059669' }} />
+                <Typography fontWeight={800} color="#065F46">Delivered &amp; Proof Verified</Typography>
+              </Stack>
+              <Typography variant="body2" color="#047857">
+                Received by <strong>{podRecipient || order.dropLocation?.name || 'Receiver'}</strong>
+                {order.deliveredAt ? ` on ${new Date(order.deliveredAt).toLocaleString('en-IN')}` : ''}.
+              </Typography>
+              {podPhoto && (
+                <Box component="img" src={podPhoto} alt="Proof of delivery" sx={{ mt: 1.5, maxHeight: 180, borderRadius: 2, border: '1px solid #A7F3D0' }} />
+              )}
+            </Card>
+          )}
+
+          {driverName ? (
             <Card sx={{ p: 2.5 }}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
                 <Stack direction="row" spacing={1.5} alignItems="center">
@@ -236,19 +275,19 @@ export const OrderTrackPage: React.FC = () => {
                   </Box>
                 </Stack>
                 {driverPhone && (
-                  <Button
-                    component="a"
-                    href={`tel:${driverPhone}`}
-                    variant="contained"
-                    startIcon={<CallIcon />}
-                    sx={{ fontWeight: 800 }}
-                  >
+                  <Button component="a" href={`tel:${driverPhone}`} variant="contained" startIcon={<CallIcon />} sx={{ fontWeight: 800 }}>
                     Call
                   </Button>
                 )}
               </Stack>
             </Card>
-          )}
+          ) : order.status === 'searching_rider' ? (
+            <Card sx={{ p: 2.5, textAlign: 'center' }}>
+              <CircularProgress size={26} color="secondary" sx={{ mb: 1 }} />
+              <Typography fontWeight={800}>Searching for the nearest VayGo partner…</Typography>
+              <Typography variant="caption" color="text.secondary">Updates automatically every few seconds.</Typography>
+            </Card>
+          ) : null}
 
           <Card sx={{ p: 2.5 }}>
             <Grid container spacing={2}>
@@ -273,14 +312,7 @@ export const OrderTrackPage: React.FC = () => {
                 Payment: <strong>{String(order.paymentStatus || '').toUpperCase()}</strong> ({order.paymentMethod})
               </Typography>
               {canCancel && (
-                <Button
-                  size="small"
-                  color="error"
-                  variant="outlined"
-                  startIcon={<CancelIcon />}
-                  disabled={busy}
-                  onClick={() => void handleCancel()}
-                >
+                <Button size="small" color="error" variant="outlined" startIcon={<CancelIcon />} disabled={busy} onClick={() => void handleCancel()}>
                   Cancel Booking
                 </Button>
               )}

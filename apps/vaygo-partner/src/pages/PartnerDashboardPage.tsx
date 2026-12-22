@@ -1,164 +1,223 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate } from 'react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   Box,
   Button,
   Card,
+  Checkbox,
   Chip,
   CircularProgress,
   Container,
   Divider,
   FormControlLabel,
   Grid,
+  Paper,
   Stack,
   Switch,
-  TextField,
+  Tab,
+  Tabs,
   Typography,
 } from '@mui/material';
 import {
+  Call as CallIcon,
   Check as AcceptIcon,
   CheckCircle as DoneIcon,
   Close as RejectIcon,
+  ContentCopy as CopyIcon,
+  GpsFixed as GpsIcon,
+  GpsOff as GpsOffIcon,
+  Lock as LockIcon,
+  MyLocation as LocateIcon,
   Navigation as NavigateIcon,
+  Place as DropIcon,
   Refresh as RefreshIcon,
+  Schedule as TimerIcon,
+  Storefront as PickupIcon,
   UploadFile as UploadIcon,
   VerifiedUser as KycBadgeIcon,
+  WarningAmberRounded as IssueIcon,
 } from '@mui/icons-material';
-import { Geolocation } from '@capacitor/geolocation';
-import { Capacitor } from '@capacitor/core';
+import { DispatchRadarSearch } from '@/components/common/DispatchRadarSearch';
+import { SwipeToConfirmButton } from '@/components/common/SwipeToConfirmButton';
+import { MapLibreRouteMap } from '@/components/map/MapLibreRouteMap';
+import { IssueReportDialog } from '@/components/trip/IssueReportDialog';
+import { OtpPodDialog } from '@/components/trip/OtpPodDialog';
+import { useGeolocationSync } from '@/hooks/useGeolocationSync';
 import { api, getApiErrorMessage } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { openGoogleMapsNavigation } from '@/utils/googleMaps';
-import { MapLibreRouteMap } from '@/components/map/MapLibreRouteMap';
+import {
+  evaluateStopGeofence,
+  formatDestinationZone,
+  formatDistanceMetersLabel,
+  formatRupeesFromPaise,
+  formatStopAddress,
+  isAssignmentDropUnlocked,
+  calculateStopDistanceMeters,
+} from '@/utils/navigation';
+
+const MILESTONES = [
+  { key: 'accepted', label: 'Accepted' },
+  { key: 'arrived_pickup', label: 'At Pickup' },
+  { key: 'picked_up', label: 'Picked Up' },
+  { key: 'in_transit', label: 'On Way' },
+  { key: 'delivered', label: 'Delivered' },
+];
+
+function resolveMilestoneIndex(status: string): number {
+  if (status === 'arrived_customer') return 3;
+  const idx = MILESTONES.findIndex((s) => s.key === status);
+  return idx >= 0 ? idx : 0;
+}
+
+function formatElapsed(iso?: string | null, nowMs = Date.now()): string | null {
+  if (!iso) return null;
+  const start = Date.parse(iso);
+  if (Number.isNaN(start)) return null;
+  const sec = Math.max(0, Math.floor((nowMs - start) / 1000));
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
 
 export const PartnerDashboardPage: React.FC = () => {
+  const queryClient = useQueryClient();
   const { role, partner, updatePartner } = useAuthStore();
-  const [assignments, setAssignments] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
-  const [pickupOtp, setPickupOtp] = useState('');
+  const [feedTab, setFeedTab] = useState<'active' | 'history'>('active');
   const [uploadingDoc, setUploadingDoc] = useState<string | null>(null);
-  const [togglingDuty, setTogglingDuty] = useState(false);
-
-  const getCurrentGpsCoords = async (): Promise<{ lat: number; lng: number } | null> => {
-    try {
-      if (Capacitor.isNativePlatform()) {
-        const perm = await Geolocation.checkPermissions().catch(() => null);
-        if (perm && perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
-          await Geolocation.requestPermissions().catch(() => null);
-        }
-        const pos = await Geolocation.getCurrentPosition({
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 15000,
-        });
-        return { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      }
-    } catch {
-      // Fall through to browser geolocation
-    }
-    if (!navigator.geolocation) return null;
-    return await new Promise((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => resolve(null),
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 },
-      );
-    });
-  };
-
-  const isOnline = partner?.availabilityStatus === 'online' || partner?.availabilityStatus === 'on_delivery';
-
-  const refreshProfileAndJobs = async (forceSweep = false) => {
-    try {
-      const [meRes, jobsRes] = await Promise.all([
-        api.get('/delivery/me').catch(() => null),
-        api.get('/carrier/partner/assignments', {
-          params: forceSweep ? { sweep: '1' } : undefined,
-        }).catch(() => ({ data: { data: { items: [] } } })),
-      ]);
-      if (meRes?.data?.data) {
-        updatePartner(meRes.data.data);
-      }
-      setAssignments(jobsRes?.data?.data?.items || []);
-    } catch (err) {
-      setBanner({ severity: 'error', text: getApiErrorMessage(err) });
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [checkedParcel, setCheckedParcel] = useState(false);
+  const [copiedTarget, setCopiedTarget] = useState<'pickup' | 'drop' | null>(null);
+  const [otpDialogMode, setOtpDialogMode] = useState<'pickup' | 'delivery' | null>(null);
+  const [issueDialogOpen, setIssueDialogOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    if (role === 'partner') {
-      void refreshProfileAndJobs();
-      const t = window.setInterval(() => void refreshProfileAndJobs(), 15_000);
-      return () => window.clearInterval(t);
-    }
-  }, [role]);
+    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
 
-  // Send live GPS heartbeat while online
+  const isOnline =
+    partner?.availabilityStatus === 'online' || partner?.availabilityStatus === 'on_delivery';
+  const isActive = partner?.status === 'active' && Boolean(partner?.isActive);
+  const isKycVerified = partner?.kycStatus === 'verified';
+
+  const { data: liveProfile } = useQuery({
+    queryKey: ['vaygo-partner-me', partner?.partnerId],
+    queryFn: async () => {
+      const resp = await api.get('/delivery/me');
+      return resp.data?.data || null;
+    },
+    enabled: role === 'partner' && Boolean(partner?.partnerId),
+    refetchInterval: 25_000,
+  });
+
   useEffect(() => {
-    if (role !== 'partner' || !isOnline || !navigator.geolocation) return;
-    const sendLoc = () => {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          void api.post('/delivery/me/location', {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-          }).catch(() => undefined);
-          const active = assignments.find((a) => ['accepted', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_customer'].includes(a.status));
-          if (active) {
-            void api.post(`/carrier/partner/assignments/${active.id || active._id}/location`, {
-              lat: pos.coords.latitude,
-              lng: pos.coords.longitude,
-            }).catch(() => undefined);
-          }
-        },
-        () => undefined,
-        { enableHighAccuracy: true, timeout: 8000 },
-      );
-    };
-    sendLoc();
-    const timer = window.setInterval(sendLoc, 25_000);
-    return () => window.clearInterval(timer);
-  }, [role, isOnline, assignments.length]);
+    if (liveProfile) updatePartner(liveProfile);
+  }, [liveProfile, updatePartner]);
 
-  if (role !== 'partner') return <Navigate to="/login" replace />;
+  const {
+    data: assignments = [],
+    isLoading,
+    refetch: refetchAssignments,
+  } = useQuery<any[]>({
+    queryKey: ['vaygo-partner-assignments', partner?.partnerId],
+    queryFn: async () => {
+      const resp = await api.get('/carrier/partner/assignments', {
+        params: isOnline ? { sweep: '1' } : undefined,
+      });
+      return resp.data?.data?.items || [];
+    },
+    enabled: role === 'partner' && Boolean(partner?.partnerId),
+    refetchInterval: isOnline ? 8_000 : 20_000,
+    placeholderData: (prev) => prev,
+  });
 
-  const toggleDuty = async (checked: boolean) => {
-    setBanner(null);
-    setTogglingDuty(true);
-    try {
-      const status = checked ? 'online' : 'offline';
-      const coords = checked ? await getCurrentGpsCoords() : null;
+  const incoming = assignments.filter((a) => a.status === 'assigned');
+  const activeTrip = assignments.find((a) =>
+    ['accepted', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_customer'].includes(a.status),
+  );
+  const completed = assignments.filter((a) => a.status === 'delivered');
+  const activeTripId = activeTrip ? activeTrip.id || activeTrip._id : null;
+
+  useEffect(() => {
+    setCheckedParcel(false);
+    setCopiedTarget(null);
+  }, [activeTripId]);
+
+  const geo = useGeolocationSync(activeTripId);
+  const liveCoords = geo.isGpsReady ? geo.coords : null;
+
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ['vaygo-partner-me'] });
+    void queryClient.invalidateQueries({ queryKey: ['vaygo-partner-assignments'] });
+  };
+
+  const dutyMutation = useMutation({
+    mutationFn: async (checked: boolean) => {
+      const coords = checked ? await geo.pingNow() : null;
       if (checked && !coords) {
-        setBanner({
-          severity: 'error',
-          text: 'Live GPS fix could not be obtained. Turn on Location Services (GPS) and try again.',
-        });
-        return;
+        throw new Error('Live GPS location is required to go online. Enable Location Services and retry.');
       }
       const resp = await api.patch('/delivery/me/availability', {
-        availabilityStatus: status,
+        availabilityStatus: checked ? 'online' : 'offline',
         ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
       });
-      if (resp.data?.data) updatePartner(resp.data.data);
-      else if (partner) updatePartner({ ...partner, availabilityStatus: status });
+      return { checked, partner: resp.data?.data };
+    },
+    onSuccess: ({ checked, partner: nextPartner }) => {
+      if (nextPartner) updatePartner(nextPartner);
+      else updatePartner({ availabilityStatus: checked ? 'online' : 'offline' });
       setBanner({
         severity: 'success',
-        text: checked ? 'You are now ONLINE and ready for VayGo bookings.' : 'You are now OFFLINE.',
+        text: checked ? 'You are ONLINE and scanning for VayGo bookings.' : 'You are OFFLINE.',
       });
-      if (checked) {
-        await refreshProfileAndJobs(true);
+      invalidateAll();
+    },
+    onError: (err) => setBanner({ severity: 'error', text: getApiErrorMessage(err) }),
+  });
+
+  const acceptRejectMutation = useMutation({
+    mutationFn: async ({ id, action }: { id: string; action: 'accept' | 'reject' }) => {
+      const coords = action === 'accept' ? liveCoords || (await geo.pingNow()) : null;
+      if (action === 'accept' && !coords) {
+        throw new Error('Live GPS is required to accept a booking. Tap Refresh GPS and retry.');
       }
-    } catch (err) {
-      setBanner({ severity: 'error', text: getApiErrorMessage(err) });
-    } finally {
-      setTogglingDuty(false);
-    }
-  };
+      const resp = await api.post(`/carrier/partner/assignments/${id}/${action}`, {
+        ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+      });
+      return resp.data;
+    },
+    onSuccess: (data) => {
+      setBanner({ severity: 'success', text: data?.message || 'Booking updated.' });
+      invalidateAll();
+    },
+    onError: (err) => setBanner({ severity: 'error', text: getApiErrorMessage(err) }),
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: string }) => {
+      const coords = liveCoords || (await geo.pingNow());
+      if (!coords) {
+        throw new Error('Live GPS is required to confirm this milestone. Turn on Location Services.');
+      }
+      const resp = await api.patch(`/carrier/partner/assignments/${id}/status`, {
+        status,
+        lat: coords.lat,
+        lng: coords.lng,
+      });
+      return resp.data;
+    },
+    onSuccess: (data) => {
+      setBanner({ severity: 'success', text: data?.message || 'Trip milestone updated.' });
+      invalidateAll();
+    },
+    onError: (err) => setBanner({ severity: 'error', text: getApiErrorMessage(err) }),
+  });
+
+  if (role !== 'partner') return <Navigate to="/login" replace />;
 
   const handleDocUpload = async (field: string, file?: File) => {
     if (!file) return;
@@ -171,7 +230,8 @@ export const PartnerDashboardPage: React.FC = () => {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       if (resp.data?.data) updatePartner(resp.data.data);
-      setBanner({ severity: 'success', text: 'KYC document uploaded.' });
+      setBanner({ severity: 'success', text: 'KYC document uploaded cleanly.' });
+      invalidateAll();
     } catch (err) {
       setBanner({ severity: 'error', text: getApiErrorMessage(err) });
     } finally {
@@ -179,43 +239,16 @@ export const PartnerDashboardPage: React.FC = () => {
     }
   };
 
-  const handleAction = async (id: string, action: 'accept' | 'reject') => {
-    setBusyId(id);
-    setBanner(null);
+  const handleCopy = async (text: string, target: 'pickup' | 'drop') => {
     try {
-      const resp = await api.post(`/carrier/partner/assignments/${id}/${action}`, {});
-      setBanner({ severity: 'success', text: resp.data?.message || `Booking ${action}ed.` });
-      await refreshProfileAndJobs();
-    } catch (err) {
-      setBanner({ severity: 'error', text: getApiErrorMessage(err) });
-    } finally {
-      setBusyId(null);
+      await navigator.clipboard?.writeText(text);
+      setCopiedTarget(target);
+      window.setTimeout(() => setCopiedTarget((p) => (p === target ? null : p)), 1800);
+    } catch {
+      // ignore
     }
   };
 
-  const handleStatusStep = async (id: string, status: string) => {
-    setBusyId(id);
-    setBanner(null);
-    try {
-      const resp = await api.patch(`/carrier/partner/assignments/${id}/status`, {
-        status,
-        pickupOtp: status === 'picked_up' ? pickupOtp : undefined,
-      });
-      setPickupOtp('');
-      setBanner({ severity: 'success', text: resp.data?.message || 'Status updated.' });
-      await refreshProfileAndJobs();
-    } catch (err) {
-      setBanner({ severity: 'error', text: getApiErrorMessage(err) });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const incoming = assignments.filter((a) => a.status === 'assigned');
-  const activeTrip = assignments.find((a) => ['accepted', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_customer'].includes(a.status));
-  const completed = assignments.filter((a) => a.status === 'delivered');
-
-  const isActive = partner?.status === 'active';
   const kycDocs = [
     { key: 'drivingLicenseUrl', label: 'Driving License', hint: 'Front side' },
     { key: 'vehicleRcUrl', label: 'Vehicle RC', hint: 'RC book/card' },
@@ -225,7 +258,7 @@ export const PartnerDashboardPage: React.FC = () => {
   const uploadedDocCount = kycDocs.filter((d) => Boolean(partner?.kycDocuments?.[d.key])).length;
 
   return (
-    <Box sx={{ bgcolor: '#F3F4F6', minHeight: 'calc(100vh - 64px)', py: { xs: 2, md: 3.5 }, pb: { xs: 12, md: 6 } }}>
+    <Box sx={{ bgcolor: '#F8FAFC', minHeight: 'calc(100vh - 64px)', py: { xs: 2, md: 3 }, pb: { xs: 12, md: 6 } }}>
       <Container maxWidth="lg">
         {banner && (
           <Alert severity={banner.severity} onClose={() => setBanner(null)} sx={{ mb: 2, borderRadius: 2.5 }}>
@@ -234,21 +267,20 @@ export const PartnerDashboardPage: React.FC = () => {
         )}
 
         <Grid container spacing={2.5} alignItems="flex-start">
-          {/* Left Column: Duty Deck + KPIs + KYC */}
-          <Grid item xs={12} md={5}>
+          {/* Left Column: Duty Deck + GPS Health + KPIs + KYC */}
+          <Grid item xs={12} md={4.5}>
             <Stack spacing={2}>
-              {/* Partner Duty Header (Inspired by E-Shopy Rider deck) */}
               <Card
                 sx={{
-                  p: { xs: 2, sm: 2.5 },
-                  bgcolor: '#111827',
+                  p: { xs: 2, sm: 2.25 },
+                  bgcolor: '#0F172A',
                   color: '#FFFFFF',
                   border: 0,
                   borderRadius: 3,
-                  boxShadow: '0 10px 28px rgba(17, 24, 39, 0.16)',
+                  boxShadow: '0 10px 28px rgba(15, 23, 42, 0.16)',
                 }}
               >
-                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.25 }}>
                   <Chip
                     size="small"
                     label={`${partner?.partnerId || 'PARTNER'} · ${String(partner?.status || 'pending').replace(/_/g, ' ').toUpperCase()}`}
@@ -256,40 +288,61 @@ export const PartnerDashboardPage: React.FC = () => {
                       bgcolor: isActive ? 'rgba(16,185,129,0.2)' : 'rgba(220,38,38,0.22)',
                       color: isActive ? '#6EE7B7' : '#FCA5A5',
                       fontWeight: 800,
-                      fontSize: '0.68rem',
+                      fontSize: '0.67rem',
                       letterSpacing: '0.03em',
                     }}
                   />
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    onClick={() => void refreshProfileAndJobs()}
-                    aria-label="Refresh dashboard"
-                    sx={{
-                      borderColor: 'rgba(255,255,255,0.22)',
-                      color: '#FFFFFF',
-                      minWidth: 36,
-                      width: 36,
-                      height: 36,
-                      p: 0,
-                      borderRadius: 2,
-                      '&:hover': { borderColor: 'rgba(255,255,255,0.5)', bgcolor: 'rgba(255,255,255,0.08)' },
-                    }}
-                  >
-                    <RefreshIcon fontSize="small" />
-                  </Button>
+                  <Stack direction="row" spacing={0.75} alignItems="center">
+                    <Chip
+                      size="small"
+                      clickable
+                      onClick={() => void geo.pingNow()}
+                      icon={
+                        geo.isGpsReady ? (
+                          <GpsIcon sx={{ fontSize: '13px !important', color: '#34D399 !important' }} />
+                        ) : (
+                          <GpsOffIcon sx={{ fontSize: '13px !important', color: '#FCA5A5 !important' }} />
+                        )
+                      }
+                      label={geo.isGpsReady ? 'GPS Live' : 'GPS Off'}
+                      sx={{
+                        height: 26,
+                        bgcolor: geo.isGpsReady ? 'rgba(16,185,129,0.16)' : 'rgba(239,68,68,0.22)',
+                        color: geo.isGpsReady ? '#6EE7B7' : '#FCA5A5',
+                        fontSize: '0.68rem',
+                        fontWeight: 800,
+                      }}
+                    />
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() => void refetchAssignments()}
+                      aria-label="Refresh dashboard"
+                      sx={{
+                        borderColor: 'rgba(255,255,255,0.22)',
+                        color: '#FFFFFF',
+                        minWidth: 34,
+                        width: 34,
+                        height: 34,
+                        p: 0,
+                        borderRadius: 2,
+                      }}
+                    >
+                      <RefreshIcon fontSize="small" />
+                    </Button>
+                  </Stack>
                 </Stack>
 
-                <Typography variant="h5" fontWeight={900} sx={{ lineHeight: 1.2 }}>
+                <Typography variant="h6" fontWeight={900} sx={{ lineHeight: 1.2 }}>
                   {partner?.name}
                 </Typography>
-                <Typography variant="body2" sx={{ color: '#9CA3AF', mt: 0.4 }}>
+                <Typography variant="caption" sx={{ color: '#94A3B8', mt: 0.35, display: 'block' }}>
                   {String(partner?.vehicleType || '').replace(/_/g, ' ').toUpperCase()} · {partner?.vehicleNumber} · {partner?.city}
                 </Typography>
 
                 <Box
                   sx={{
-                    mt: 2,
+                    mt: 1.75,
                     px: 1.75,
                     py: 1,
                     borderRadius: 2.5,
@@ -302,6 +355,7 @@ export const PartnerDashboardPage: React.FC = () => {
                 >
                   <Stack direction="row" spacing={1} alignItems="center">
                     <Box
+                      className={isOnline ? 'online-pulse' : undefined}
                       sx={{
                         width: 10,
                         height: 10,
@@ -310,12 +364,12 @@ export const PartnerDashboardPage: React.FC = () => {
                       }}
                     />
                     <Box>
-                      <Typography fontWeight={800} fontSize="0.88rem" sx={{ color: isOnline ? '#34D399' : '#E5E7EB', lineHeight: 1.2 }}>
-                        {isOnline ? 'ONLINE · Accepting Loads' : 'OFFLINE'}
+                      <Typography fontWeight={800} fontSize="0.86rem" sx={{ color: isOnline ? '#34D399' : '#E2E8F0', lineHeight: 1.2 }}>
+                        {isOnline ? 'ONLINE · Ready for Loads' : 'OFFLINE'}
                       </Typography>
-                      {!isActive && (
+                      {(!isActive || !isKycVerified) && (
                         <Typography variant="caption" sx={{ color: '#FCA5A5', fontSize: '0.68rem' }}>
-                          Waiting for Admin KYC activation
+                          Complete KYC &amp; wait for Admin activation
                         </Typography>
                       )}
                     </Box>
@@ -325,8 +379,8 @@ export const PartnerDashboardPage: React.FC = () => {
                     control={
                       <Switch
                         checked={Boolean(isOnline)}
-                        disabled={!isActive || togglingDuty}
-                        onChange={(e) => void toggleDuty(e.target.checked)}
+                        disabled={!isActive || !isKycVerified || dutyMutation.isPending}
+                        onChange={(e) => dutyMutation.mutate(e.target.checked)}
                         color="success"
                       />
                     }
@@ -335,41 +389,39 @@ export const PartnerDashboardPage: React.FC = () => {
                 </Box>
               </Card>
 
-              {/* KPI Summary Row */}
               <Grid container spacing={1.25}>
                 <Grid item xs={4}>
-                  <Card sx={{ p: { xs: 1.5, sm: 2 }, textAlign: 'center', borderRadius: 2.5, border: '1px solid #E5E7EB', boxShadow: 'none' }}>
+                  <Card sx={{ p: 1.5, textAlign: 'center' }}>
                     <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">Trips</Typography>
-                    <Typography variant="h5" fontWeight={900} sx={{ fontVariantNumeric: 'tabular-nums', mt: 0.25 }}>
+                    <Typography variant="h6" fontWeight={900} className="tnum" sx={{ mt: 0.25 }}>
                       {partner?.totalDeliveries ?? completed.length}
                     </Typography>
                   </Card>
                 </Grid>
                 <Grid item xs={4}>
-                  <Card sx={{ p: { xs: 1.5, sm: 2 }, textAlign: 'center', borderRadius: 2.5, border: '1px solid #E5E7EB', boxShadow: 'none' }}>
+                  <Card sx={{ p: 1.5, textAlign: 'center' }}>
                     <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">Earnings</Typography>
-                    <Typography variant="h5" fontWeight={900} color="#DC2626" sx={{ fontVariantNumeric: 'tabular-nums', mt: 0.25 }}>
-                      ₹{Math.round((partner?.totalEarningsPaise || 0) / 100)}
+                    <Typography variant="h6" fontWeight={900} color="#DC2626" className="tnum" sx={{ mt: 0.25 }}>
+                      {formatRupeesFromPaise(partner?.totalEarningsPaise)}
                     </Typography>
                   </Card>
                 </Grid>
                 <Grid item xs={4}>
-                  <Card sx={{ p: { xs: 1.5, sm: 2 }, textAlign: 'center', borderRadius: 2.5, border: '1px solid #E5E7EB', boxShadow: 'none' }}>
+                  <Card sx={{ p: 1.5, textAlign: 'center' }}>
                     <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">Rating</Typography>
-                    <Typography variant="h5" fontWeight={900} sx={{ fontVariantNumeric: 'tabular-nums', mt: 0.25 }}>
+                    <Typography variant="h6" fontWeight={900} className="tnum" sx={{ mt: 0.25 }}>
                       {(partner?.rating ?? 5).toFixed(1)}
                     </Typography>
                   </Card>
                 </Grid>
               </Grid>
 
-              {/* Pending Approval / KYC Upload Checklist */}
-              {(partner?.status !== 'active' || partner?.kycStatus !== 'verified') && (
-                <Card sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 3, border: '1px solid #E5E7EB', boxShadow: 'none' }}>
+              {(!isActive || !isKycVerified) && (
+                <Card sx={{ p: 2 }}>
                   <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
                     <Stack direction="row" spacing={0.75} alignItems="center">
                       <KycBadgeIcon sx={{ fontSize: 19, color: '#DC2626' }} />
-                      <Typography fontWeight={800} fontSize="0.98rem">KYC Verification</Typography>
+                      <Typography fontWeight={800} fontSize="0.95rem">KYC Verification</Typography>
                     </Stack>
                     <Chip
                       size="small"
@@ -378,8 +430,8 @@ export const PartnerDashboardPage: React.FC = () => {
                       sx={{ fontWeight: 800, fontSize: '0.68rem', height: 22 }}
                     />
                   </Stack>
-                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.75 }}>
-                    Status: <strong style={{ textTransform: 'uppercase' }}>{partner?.kycStatus || 'unverified'}</strong> · Upload clear photos so Admin can verify &amp; activate your account.
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
+                    Status: <strong style={{ textTransform: 'uppercase' }}>{partner?.kycStatus || 'unverified'}</strong> · Upload all 4 clear photos for Admin activation.
                   </Typography>
                   <Grid container spacing={1.25}>
                     {kycDocs.map((doc) => {
@@ -395,28 +447,26 @@ export const PartnerDashboardPage: React.FC = () => {
                               alignItems: 'center',
                               justifyContent: 'center',
                               textAlign: 'center',
-                              height: '100%',
-                              minHeight: 102,
+                              minHeight: 96,
                               p: 1.25,
                               borderRadius: 2.5,
                               cursor: busy ? 'wait' : 'pointer',
                               border: `1.5px ${done ? 'solid #10B981' : 'dashed #CBD5E1'}`,
                               bgcolor: done ? '#ECFDF5' : '#F8FAFC',
-                              transition: 'all 0.15s ease',
                               '&:hover': { borderColor: done ? '#059669' : '#DC2626', bgcolor: done ? '#D1FAE5' : '#FEF2F2' },
                             }}
                           >
                             {busy ? (
-                              <CircularProgress size={20} color="secondary" sx={{ mb: 0.75 }} />
+                              <CircularProgress size={20} color="secondary" sx={{ mb: 0.5 }} />
                             ) : done ? (
                               <DoneIcon sx={{ fontSize: 22, color: '#059669', mb: 0.5 }} />
                             ) : (
                               <UploadIcon sx={{ fontSize: 22, color: '#64748B', mb: 0.5 }} />
                             )}
-                            <Typography variant="caption" fontWeight={800} sx={{ color: done ? '#065F46' : '#111827', lineHeight: 1.25 }}>
+                            <Typography variant="caption" fontWeight={800} sx={{ color: done ? '#065F46' : '#0F172A' }}>
                               {doc.label}
                             </Typography>
-                            <Typography variant="caption" sx={{ fontSize: '0.66rem', color: done ? '#047857' : '#64748B', mt: 0.25 }}>
+                            <Typography variant="caption" sx={{ fontSize: '0.66rem', color: done ? '#047857' : '#64748B' }}>
                               {done ? 'Uploaded ✓' : doc.hint}
                             </Typography>
                             <input
@@ -436,152 +486,555 @@ export const PartnerDashboardPage: React.FC = () => {
             </Stack>
           </Grid>
 
-          {/* Right Column: Live Requests + Active Trip + Recent Completed Trips */}
-          <Grid item xs={12} md={7}>
+          {/* Right Column: Live Dispatch + Active Trip Execution + History */}
+          <Grid item xs={12} md={7.5}>
             <Stack spacing={2}>
-          {loading ? (
-            <Card sx={{ py: 6, textAlign: 'center', borderRadius: 3 }}><CircularProgress color="secondary" /></Card>
-          ) : (
-            <>
-              {/* Incoming Booking Requests */}
-              {incoming.map((a) => {
-                const aid = a.id || a._id;
-                return (
-                  <Card key={aid} sx={{ p: 2.5, border: '2px solid #DC2626', bgcolor: '#FEF2F2' }}>
-                    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                      <Chip size="small" color="secondary" label="NEW VAYGO REQUEST" sx={{ fontWeight: 800 }} />
-                      <Typography fontWeight={900}>Payout ₹{Math.round((a.payoutPaise || 0) / 100)}</Typography>
-                    </Stack>
-                    <Typography fontWeight={800}>#{a.orderNumber} · {a.distanceKm} km</Typography>
-                    <Typography variant="body2" sx={{ mt: 0.5 }}><strong>Pickup:</strong> {a.pickupLocation?.line1}, {a.pickupLocation?.city}</Typography>
-                    <Typography variant="body2"><strong>Drop:</strong> {a.dropLocation?.line1}, {a.dropLocation?.city}</Typography>
-                    <Stack direction="row" spacing={1.25} sx={{ mt: 2 }}>
-                      <Button
-                        fullWidth
-                        variant="contained"
-                        color="secondary"
-                        startIcon={<AcceptIcon />}
-                        disabled={busyId === aid}
-                        onClick={() => void handleAction(aid, 'accept')}
-                        sx={{ fontWeight: 800 }}
-                      >
-                        Accept
-                      </Button>
-                      <Button
-                        fullWidth
-                        variant="outlined"
-                        color="error"
-                        startIcon={<RejectIcon />}
-                        disabled={busyId === aid}
-                        onClick={() => void handleAction(aid, 'reject')}
-                        sx={{ fontWeight: 800 }}
-                      >
-                        Reject
-                      </Button>
-                    </Stack>
-                  </Card>
-                );
-              })}
+              {!activeTrip && (
+                <Paper elevation={0} sx={{ borderRadius: 2.5, border: '1px solid #E2E8F0', overflow: 'hidden' }}>
+                  <Tabs
+                    value={feedTab}
+                    onChange={(_e, v) => setFeedTab(v)}
+                    variant="fullWidth"
+                    sx={{ '& .MuiTab-root': { fontWeight: 800, minHeight: 44 } }}
+                  >
+                    <Tab value="active" label={`Dispatch (${incoming.length})`} />
+                    <Tab value="history" label={`Completed (${completed.length})`} />
+                  </Tabs>
+                </Paper>
+              )}
 
-              {/* Active Trip Card + Google Maps Navigate */}
-              {activeTrip && (() => {
+              {isLoading ? (
+                <Card sx={{ py: 6, textAlign: 'center' }}><CircularProgress color="secondary" /></Card>
+              ) : activeTrip ? (() => {
                 const aid = activeTrip.id || activeTrip._id;
-                const headingToDrop = ['picked_up', 'in_transit', 'arrived_customer'].includes(activeTrip.status);
-                const navTarget = headingToDrop ? activeTrip.dropLocation : activeTrip.pickupLocation;
+                const dropUnlocked = isAssignmentDropUnlocked(activeTrip);
+                const milestoneIdx = resolveMilestoneIndex(activeTrip.status);
+                const pickupBlockReason = evaluateStopGeofence({
+                  milestone: 'pickup',
+                  liveCoords,
+                  pickupLocation: activeTrip.pickupLocation,
+                  dropLocation: activeTrip.dropLocation,
+                });
+                const customerBlockReason = evaluateStopGeofence({
+                  milestone: 'customer',
+                  liveCoords,
+                  pickupLocation: activeTrip.pickupLocation,
+                  dropLocation: activeTrip.dropLocation,
+                });
+                const targetStop = dropUnlocked ? activeTrip.dropLocation : activeTrip.pickupLocation;
+                const distMeters = calculateStopDistanceMeters(
+                  liveCoords?.lat,
+                  liveCoords?.lng,
+                  targetStop?.lat,
+                  targetStop?.lng,
+                );
+                const timerLabel =
+                  activeTrip.status === 'arrived_pickup'
+                    ? `Wait ${formatElapsed(activeTrip.arrivedPickupAt, nowMs) || '00:00'}`
+                    : dropUnlocked
+                      ? `Transit ${formatElapsed(activeTrip.pickedUpAt || activeTrip.acceptedAt, nowMs) || '00:00'}`
+                      : `Trip ${formatElapsed(activeTrip.acceptedAt, nowMs) || '00:00'}`;
+
                 return (
-                  <Card sx={{ overflow: 'hidden' }}>
-                    <Box sx={{ height: 220 }}>
-                      <MapLibreRouteMap pickup={activeTrip.pickupLocation} drop={activeTrip.dropLocation} height="100%" />
-                    </Box>
-                    <Box sx={{ p: 2.5 }}>
+                  <Stack spacing={1.5}>
+                    {/* Compact Stage Header + 5-Step Progress Track */}
+                    <Card sx={{ p: 2 }}>
                       <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
                         <Box>
-                          <Typography fontWeight={800}>Active Trip #{activeTrip.orderNumber}</Typography>
-                          <Chip size="small" label={String(activeTrip.status).replace(/_/g, ' ')} color="primary" sx={{ fontWeight: 800, textTransform: 'capitalize', mt: 0.5 }} />
+                          <Typography fontWeight={900} fontSize="1.02rem" className="tnum">
+                            #{activeTrip.orderNumber}
+                          </Typography>
+                          <Typography variant="caption" className="tnum" color="text.secondary" fontWeight={700}>
+                            Payout {formatRupeesFromPaise(activeTrip.payoutPaise)}
+                            {distMeters !== null ? ` · ${formatDistanceMetersLabel(distMeters)} to ${dropUnlocked ? 'drop' : 'pickup'}` : ''}
+                          </Typography>
                         </Box>
+                        <Stack direction="row" spacing={0.75} alignItems="center">
+                          <Chip
+                            size="small"
+                            icon={<TimerIcon sx={{ fontSize: '13px !important' }} />}
+                            label={timerLabel}
+                            className="tnum"
+                            sx={{ height: 24, bgcolor: '#EFF6FF', color: '#1D4ED8', fontWeight: 800, fontSize: '0.7rem' }}
+                          />
+                          <Chip
+                            size="small"
+                            label={String(activeTrip.status).replace(/_/g, ' ').toUpperCase()}
+                            color={dropUnlocked ? 'success' : 'secondary'}
+                            sx={{ height: 24, fontWeight: 800, fontSize: '0.68rem' }}
+                          />
+                        </Stack>
+                      </Stack>
+
+                      <Box
+                        sx={{
+                          mt: 1.5,
+                          display: 'grid',
+                          gridTemplateColumns: `repeat(${MILESTONES.length}, 1fr)`,
+                          gap: 0.75,
+                        }}
+                      >
+                        {MILESTONES.map((step, idx) => {
+                          const done = idx <= milestoneIdx;
+                          const cur = idx === milestoneIdx;
+                          return (
+                            <Box key={step.key} sx={{ textAlign: 'center', minWidth: 0 }}>
+                              <Box
+                                sx={{
+                                  height: 4,
+                                  borderRadius: 99,
+                                  mb: 0.5,
+                                  bgcolor: done ? (idx >= 2 ? '#059669' : '#DC2626') : '#E2E8F0',
+                                }}
+                              />
+                              <Typography
+                                variant="caption"
+                                noWrap
+                                sx={{
+                                  display: 'block',
+                                  fontSize: '0.64rem',
+                                  fontWeight: cur ? 800 : 600,
+                                  color: cur ? '#0F172A' : done ? '#475569' : '#94A3B8',
+                                }}
+                              >
+                                {step.key === 'in_transit' && activeTrip.status === 'arrived_customer' ? 'At Drop' : step.label}
+                              </Typography>
+                            </Box>
+                          );
+                        })}
+                      </Box>
+                    </Card>
+
+                    {/* Route Map */}
+                    <Card sx={{ p: 1, overflow: 'hidden' }}>
+                      <Box sx={{ height: 215, borderRadius: 2, overflow: 'hidden' }}>
+                        <MapLibreRouteMap
+                          pickup={activeTrip.pickupLocation}
+                          drop={dropUnlocked ? activeTrip.dropLocation : null}
+                          riderLocation={liveCoords || activeTrip.lastKnownLocation}
+                          height="100%"
+                        />
+                      </Box>
+                    </Card>
+
+                    {/* Step 1: Sender Pickup Card + Masked Drop Card */}
+                    {!dropUnlocked ? (
+                      <>
+                        <Card sx={{ p: 2, borderColor: '#FECACA', bgcolor: '#FFFBFB' }}>
+                          <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                            <Stack direction="row" spacing={0.65} alignItems="center">
+                              <PickupIcon sx={{ color: '#DC2626', fontSize: 17 }} />
+                              <Typography variant="caption" fontWeight={800} color="#B91C1C" letterSpacing="0.04em">
+                                STEP 1 · PICKUP FROM SENDER
+                              </Typography>
+                            </Stack>
+                            <Stack direction="row" spacing={0.75}>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="inherit"
+                                onClick={() => void handleCopy(formatStopAddress(activeTrip.pickupLocation), 'pickup')}
+                                startIcon={<CopyIcon sx={{ fontSize: '13px !important' }} />}
+                              >
+                                {copiedTarget === 'pickup' ? 'Copied' : 'Copy'}
+                              </Button>
+                              {activeTrip.pickupLocation?.phone && (
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  color="secondary"
+                                  component="a"
+                                  href={`tel:${activeTrip.pickupLocation.phone}`}
+                                  startIcon={<CallIcon sx={{ fontSize: '14px !important' }} />}
+                                >
+                                  Call
+                                </Button>
+                              )}
+                            </Stack>
+                          </Stack>
+
+                          <Typography variant="subtitle1" fontWeight={800} sx={{ mt: 1 }}>
+                            {activeTrip.pickupLocation?.name || 'Sender'}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.84rem' }}>
+                            {formatStopAddress(activeTrip.pickupLocation)}
+                          </Typography>
+
+                          {activeTrip.carrierPackageInfo && (
+                            <Paper elevation={0} sx={{ mt: 1.25, p: 1.25, borderRadius: 2, bgcolor: '#FFFBEB', border: '1px solid #FDE68A' }}>
+                              <Typography variant="caption" fontWeight={800} color="#92400E" display="block">
+                                PARCEL {activeTrip.carrierPackageInfo.isFragile ? '· FRAGILE' : ''} · {activeTrip.carrierPackageInfo.weightLabel}
+                              </Typography>
+                              <Typography variant="body2" fontWeight={700} fontSize="0.83rem">
+                                {activeTrip.carrierPackageInfo.description}
+                              </Typography>
+                            </Paper>
+                          )}
+
+                          <Box
+                            onClick={() => setCheckedParcel((v) => !v)}
+                            sx={{
+                              mt: 1.25,
+                              px: 1.25,
+                              py: 0.9,
+                              borderRadius: 2,
+                              border: `1px solid ${checkedParcel ? '#10B981' : '#FCD34D'}`,
+                              bgcolor: checkedParcel ? '#ECFDF5' : '#FFFBEB',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 1,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <Checkbox checked={checkedParcel} size="small" color="success" sx={{ p: 0.25 }} />
+                            <Typography variant="body2" fontWeight={700} fontSize="0.82rem">
+                              Confirm parcel load &amp; condition verified at pickup
+                            </Typography>
+                          </Box>
+
+                          <Button
+                            fullWidth
+                            variant="outlined"
+                            startIcon={<NavigateIcon />}
+                            onClick={() =>
+                              openGoogleMapsNavigation({
+                                lat: activeTrip.pickupLocation?.lat,
+                                lng: activeTrip.pickupLocation?.lng,
+                                address: formatStopAddress(activeTrip.pickupLocation),
+                              })
+                            }
+                            sx={{ mt: 1.5 }}
+                          >
+                            Navigate to Pickup in Google Maps
+                          </Button>
+                        </Card>
+
+                        <Paper elevation={0} sx={{ p: 1.75, borderRadius: 2.5, border: '1px solid #E2E8F0', bgcolor: '#F8FAFC' }}>
+                          <Stack direction="row" spacing={1.25} alignItems="flex-start">
+                            <Box sx={{ width: 32, height: 32, borderRadius: 2, bgcolor: '#E2E8F0', color: '#64748B', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                              <LockIcon fontSize="small" />
+                            </Box>
+                            <Box>
+                              <Typography variant="caption" fontWeight={800} color="text.secondary" letterSpacing="0.04em">
+                                DESTINATION LOCKED
+                              </Typography>
+                              <Typography fontWeight={800} fontSize="0.92rem">
+                                {formatDestinationZone(activeTrip.dropLocation, activeTrip.dropAreaLabel)}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                Receiver street address and phone number unlock after verifying Pickup OTP.
+                              </Typography>
+                            </Box>
+                          </Stack>
+                        </Paper>
+                      </>
+                    ) : (
+                      /* Step 2: Unlocked Drop Delivery Card */
+                      <Card sx={{ p: 2, borderColor: '#A7F3D0' }}>
+                        <Alert severity="success" sx={{ mb: 1.5, py: 0.35, fontWeight: 700, borderRadius: 2 }}>
+                          Prepaid VayGo Booking — Do NOT collect cash at drop.
+                        </Alert>
+
+                        <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                          <Stack direction="row" spacing={0.65} alignItems="center">
+                            <DropIcon sx={{ color: '#059669', fontSize: 17 }} />
+                            <Typography variant="caption" fontWeight={800} color="#047857" letterSpacing="0.04em">
+                              STEP 2 · RECEIVER DROP
+                            </Typography>
+                          </Stack>
+                          <Stack direction="row" spacing={0.75}>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="inherit"
+                              onClick={() => void handleCopy(formatStopAddress(activeTrip.dropLocation), 'drop')}
+                              startIcon={<CopyIcon sx={{ fontSize: '13px !important' }} />}
+                            >
+                              {copiedTarget === 'drop' ? 'Copied' : 'Copy'}
+                            </Button>
+                            {activeTrip.dropLocation?.phone && (
+                              <Button
+                                size="small"
+                                variant="contained"
+                                color="success"
+                                component="a"
+                                href={`tel:${activeTrip.dropLocation.phone}`}
+                                startIcon={<CallIcon sx={{ fontSize: '14px !important' }} />}
+                              >
+                                Call
+                              </Button>
+                            )}
+                          </Stack>
+                        </Stack>
+
+                        <Typography variant="subtitle1" fontWeight={800} sx={{ mt: 1 }}>
+                          {activeTrip.dropLocation?.name || 'Receiver'}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.84rem' }}>
+                          {formatStopAddress(activeTrip.dropLocation)}
+                        </Typography>
+
                         <Button
-                          variant="contained"
-                          color="secondary"
+                          fullWidth
+                          variant="outlined"
+                          color="success"
                           startIcon={<NavigateIcon />}
                           onClick={() =>
                             openGoogleMapsNavigation({
-                              lat: navTarget?.lat,
-                              lng: navTarget?.lng,
-                              address: `${navTarget?.line1 || ''}, ${navTarget?.city || ''}`,
+                              lat: activeTrip.dropLocation?.lat,
+                              lng: activeTrip.dropLocation?.lng,
+                              address: formatStopAddress(activeTrip.dropLocation),
                             })
                           }
-                          sx={{ fontWeight: 800 }}
+                          sx={{ mt: 1.5 }}
                         >
-                          Navigate ({headingToDrop ? 'Drop' : 'Pickup'})
+                          Navigate to Drop in Google Maps
+                        </Button>
+                      </Card>
+                    )}
+
+                    {/* Geofence Guard Banner + Swipe / OTP Action Panel */}
+                    <Card sx={{ p: 2 }}>
+                      <Stack spacing={1.25}>
+                        {!dropUnlocked && pickupBlockReason && (
+                          <Alert
+                            severity={!liveCoords ? 'warning' : 'info'}
+                            icon={!liveCoords ? <GpsOffIcon /> : <LocateIcon />}
+                            action={
+                              !liveCoords ? (
+                                <Button size="small" color="inherit" onClick={() => void geo.pingNow()}>
+                                  Refresh GPS
+                                </Button>
+                              ) : undefined
+                            }
+                            sx={{ borderRadius: 2, fontSize: '0.78rem' }}
+                          >
+                            {pickupBlockReason}
+                          </Alert>
+                        )}
+
+                        {dropUnlocked &&
+                          (activeTrip.status === 'in_transit' || activeTrip.status === 'arrived_customer') &&
+                          customerBlockReason && (
+                            <Alert
+                              severity={!liveCoords ? 'warning' : 'info'}
+                              icon={!liveCoords ? <GpsOffIcon /> : <LocateIcon />}
+                              action={
+                                !liveCoords ? (
+                                  <Button size="small" color="inherit" onClick={() => void geo.pingNow()}>
+                                    Refresh GPS
+                                  </Button>
+                                ) : undefined
+                              }
+                              sx={{ borderRadius: 2, fontSize: '0.78rem' }}
+                            >
+                              {customerBlockReason}
+                            </Alert>
+                          )}
+
+                        {activeTrip.status === 'accepted' && (
+                          <SwipeToConfirmButton
+                            label="Slide When Arrived at Pickup"
+                            loadingLabel="Marking Arrived..."
+                            helperText="Enabled only within 300 m of sender pickup."
+                            color="red"
+                            disabled={Boolean(pickupBlockReason) || statusMutation.isPending}
+                            isLoading={statusMutation.isPending}
+                            onConfirm={() => statusMutation.mutate({ id: aid, status: 'arrived_pickup' })}
+                          />
+                        )}
+
+                        {activeTrip.status === 'arrived_pickup' && (
+                          <Button
+                            fullWidth
+                            size="large"
+                            variant="contained"
+                            color="secondary"
+                            disabled={Boolean(pickupBlockReason) || !checkedParcel}
+                            onClick={() => setOtpDialogMode('pickup')}
+                            sx={{ fontWeight: 800 }}
+                          >
+                            {!checkedParcel
+                              ? 'Tick Parcel Checklist Above First'
+                              : 'Verify Pickup OTP & Unlock Drop'}
+                          </Button>
+                        )}
+
+                        {activeTrip.status === 'picked_up' && (
+                          <SwipeToConfirmButton
+                            label="Slide to Start Drop Ride"
+                            loadingLabel="Starting Transit..."
+                            helperText="Slide when departing pickup point with the load."
+                            color="blue"
+                            disabled={!liveCoords || statusMutation.isPending}
+                            isLoading={statusMutation.isPending}
+                            onConfirm={() => statusMutation.mutate({ id: aid, status: 'in_transit' })}
+                          />
+                        )}
+
+                        {activeTrip.status === 'in_transit' && (
+                          <SwipeToConfirmButton
+                            label="Slide When Arrived at Drop"
+                            loadingLabel="Marking Arrived..."
+                            helperText="Enabled only within 300 m of receiver drop destination."
+                            color="red"
+                            disabled={Boolean(customerBlockReason) || statusMutation.isPending}
+                            isLoading={statusMutation.isPending}
+                            onConfirm={() => statusMutation.mutate({ id: aid, status: 'arrived_customer' })}
+                          />
+                        )}
+
+                        {activeTrip.status === 'arrived_customer' && (
+                          <Button
+                            fullWidth
+                            size="large"
+                            variant="contained"
+                            color="success"
+                            disabled={Boolean(customerBlockReason)}
+                            onClick={() => setOtpDialogMode('delivery')}
+                            sx={{ fontWeight: 800 }}
+                          >
+                            Verify Delivery OTP &amp; Complete Trip
+                          </Button>
+                        )}
+
+                        <Button
+                          fullWidth
+                          size="small"
+                          variant="outlined"
+                          color="inherit"
+                          startIcon={<IssueIcon sx={{ color: '#D97706' }} />}
+                          onClick={() => setIssueDialogOpen(true)}
+                          sx={{ color: '#475569', borderColor: '#E2E8F0' }}
+                        >
+                          Report an Issue
                         </Button>
                       </Stack>
+                    </Card>
 
-                      <Divider sx={{ my: 2 }} />
-                      <Typography variant="body2"><strong>{headingToDrop ? 'Drop Address' : 'Pickup Address'}:</strong> {navTarget?.line1}, {navTarget?.city}</Typography>
-                      <Typography variant="body2" color="text.secondary">Contact: {navTarget?.name} · {navTarget?.phone}</Typography>
+                    <OtpPodDialog
+                      open={otpDialogMode !== null}
+                      mode={otpDialogMode || 'pickup'}
+                      assignmentId={aid}
+                      orderNumber={activeTrip.orderNumber}
+                      contactName={
+                        otpDialogMode === 'delivery' ? activeTrip.dropLocation?.name : activeTrip.pickupLocation?.name
+                      }
+                      coords={liveCoords}
+                      onClose={() => setOtpDialogMode(null)}
+                      onSuccess={() => {
+                        setOtpDialogMode(null);
+                        setBanner({
+                          severity: 'success',
+                          text:
+                            otpDialogMode === 'pickup'
+                              ? 'Pickup OTP verified! Receiver drop address is now unlocked.'
+                              : 'Delivery verified & completed! Earnings credited.',
+                        });
+                        invalidateAll();
+                      }}
+                    />
 
-                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} sx={{ mt: 2 }}>
-                        {activeTrip.status === 'accepted' && (
-                          <Button fullWidth variant="contained" disabled={busyId === aid} onClick={() => void handleStatusStep(aid, 'arrived_pickup')}>
-                            Mark Arrived at Pickup
-                          </Button>
-                        )}
-                        {activeTrip.status === 'arrived_pickup' && (
-                          <>
-                            <TextField
-                              size="small"
-                              placeholder="4-digit Pickup OTP"
-                              value={pickupOtp}
-                              onChange={(e) => setPickupOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                              sx={{ minWidth: 160 }}
-                            />
-                            <Button fullWidth variant="contained" color="secondary" disabled={busyId === aid} onClick={() => void handleStatusStep(aid, 'picked_up')}>
-                              Confirm Pickup
-                            </Button>
-                          </>
-                        )}
-                        {activeTrip.status === 'picked_up' && (
-                          <Button fullWidth variant="contained" disabled={busyId === aid} onClick={() => void handleStatusStep(aid, 'in_transit')}>
-                            Start Transit
-                          </Button>
-                        )}
-                        {activeTrip.status === 'in_transit' && (
-                          <Button fullWidth variant="contained" disabled={busyId === aid} onClick={() => void handleStatusStep(aid, 'arrived_customer')}>
-                            Arrived at Drop
-                          </Button>
-                        )}
-                        {activeTrip.status === 'arrived_customer' && (
-                          <Button fullWidth variant="contained" color="success" disabled={busyId === aid} onClick={() => void handleStatusStep(aid, 'delivered')}>
-                            Complete Delivery
-                          </Button>
-                        )}
-                      </Stack>
-                    </Box>
-                  </Card>
-                );
-              })()}
-
-              {/* Completed Trip History */}
-              <Card sx={{ p: 2.5, borderRadius: 3, border: '1px solid #E5E7EB', boxShadow: 'none' }}>
-                <Typography fontWeight={800} sx={{ mb: 1.5 }}>Recent Completed Trips</Typography>
-                {completed.length === 0 ? (
-                  <Typography variant="body2" color="text.secondary">No completed trips yet. Go online to receive VayGo bookings.</Typography>
-                ) : (
-                  <Stack spacing={1}>
-                    {completed.slice(0, 10).map((t) => (
-                      <Stack key={t.id || t._id} direction="row" justifyContent="space-between" sx={{ py: 0.75, borderBottom: '1px solid #F3F4F6' }}>
-                        <Box>
-                          <Typography variant="body2" fontWeight={700}>#{t.orderNumber}</Typography>
-                          <Typography variant="caption" color="text.secondary">{t.pickupLocation?.city} → {t.dropLocation?.city}</Typography>
-                        </Box>
-                        <Typography fontWeight={800} color="#059669">+₹{Math.round((t.payoutPaise || 0) / 100)}</Typography>
-                      </Stack>
-                    ))}
+                    <IssueReportDialog
+                      open={issueDialogOpen}
+                      assignmentId={aid}
+                      coords={liveCoords}
+                      onClose={() => setIssueDialogOpen(false)}
+                      onReported={() => {
+                        setIssueDialogOpen(false);
+                        setBanner({ severity: 'success', text: 'Issue reported cleanly.' });
+                        invalidateAll();
+                      }}
+                    />
                   </Stack>
-                )}
-              </Card>
-            </>
-          )}
+                );
+              })() : feedTab === 'active' ? (
+                incoming.length > 0 ? (
+                  <Stack spacing={1.5}>
+                    {!liveCoords && (
+                      <Alert
+                        severity="warning"
+                        action={<Button size="small" color="inherit" onClick={() => void geo.pingNow()}>Refresh GPS</Button>}
+                      >
+                        Turn on live GPS to accept incoming VayGo bookings.
+                      </Alert>
+                    )}
+                    {incoming.map((a) => {
+                      const aid = a.id || a._id;
+                      return (
+                        <Card key={aid} sx={{ p: 2.25, border: '2px solid #DC2626', bgcolor: '#FFFBFB' }}>
+                          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                            <Chip size="small" color="secondary" label="INCOMING VAYGO REQUEST" sx={{ fontWeight: 800 }} />
+                            <Typography fontWeight={900} className="tnum" color="#DC2626">
+                              {formatRupeesFromPaise(a.payoutPaise)}
+                            </Typography>
+                          </Stack>
+                          <Typography fontWeight={800} className="tnum">
+                            #{a.orderNumber} · {a.distanceKm} km
+                          </Typography>
+                          <Typography variant="body2" sx={{ mt: 0.75 }}>
+                            <strong>Pickup:</strong> {a.pickupLocation?.line1}, {a.pickupLocation?.city}
+                          </Typography>
+                          <Typography variant="body2" color="text.secondary">
+                            <strong>Drop Zone:</strong> {formatDestinationZone(a.dropLocation, a.dropAreaLabel)}
+                          </Typography>
+                          <Stack direction="row" spacing={1.25} sx={{ mt: 2 }}>
+                            <Button
+                              fullWidth
+                              variant="outlined"
+                              color="error"
+                              startIcon={<RejectIcon />}
+                              disabled={acceptRejectMutation.isPending}
+                              onClick={() => acceptRejectMutation.mutate({ id: aid, action: 'reject' })}
+                            >
+                              Decline
+                            </Button>
+                            <Button
+                              fullWidth
+                              variant="contained"
+                              color="secondary"
+                              startIcon={<AcceptIcon />}
+                              disabled={!liveCoords || acceptRejectMutation.isPending}
+                              onClick={() => acceptRejectMutation.mutate({ id: aid, action: 'accept' })}
+                            >
+                              Accept Job
+                            </Button>
+                          </Stack>
+                        </Card>
+                      );
+                    })}
+                  </Stack>
+                ) : (
+                  <Card>
+                    <DispatchRadarSearch isOnline={isOnline} />
+                  </Card>
+                )
+              ) : (
+                <Card sx={{ p: 2.25 }}>
+                  <Typography fontWeight={800} sx={{ mb: 1.5 }}>Completed VayGo Trips</Typography>
+                  {completed.length === 0 ? (
+                    <Typography variant="body2" color="text.secondary">
+                      No completed trips yet. Go online to accept VayGo freight bookings.
+                    </Typography>
+                  ) : (
+                    <Stack divider={<Divider />} spacing={1.25}>
+                      {completed.slice(0, 20).map((t) => (
+                        <Stack key={t.id || t._id} direction="row" justifyContent="space-between" alignItems="center" sx={{ pt: 0.5 }}>
+                          <Box>
+                            <Typography variant="body2" fontWeight={800} className="tnum">#{t.orderNumber}</Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {t.pickupLocation?.city} → {t.dropLocation?.city}
+                            </Typography>
+                          </Box>
+                          <Typography fontWeight={900} color="#059669" className="tnum">
+                            +{formatRupeesFromPaise(t.payoutPaise)}
+                          </Typography>
+                        </Stack>
+                      ))}
+                    </Stack>
+                  )}
+                </Card>
+              )}
             </Stack>
           </Grid>
         </Grid>
