@@ -57,14 +57,14 @@ body {
   font-family: inherit !important;
 }
 
-/* Prevent background scroll chaining while any Drawer, side card, bottom sheet, or Dialog is open */
-html:has(.MuiDrawer-root:not(.MuiModal-hidden), .MuiDialog-root:not(.MuiModal-hidden)),
-body:has(.MuiDrawer-root:not(.MuiModal-hidden), .MuiDialog-root:not(.MuiModal-hidden)) {
+/* Prevent background scroll chaining while any temporary Drawer, side card, bottom sheet, or Dialog is open */
+html:has(.MuiDrawer-modal:not(.MuiModal-hidden), .MuiDialog-root:not(.MuiModal-hidden)),
+body:has(.MuiDrawer-modal:not(.MuiModal-hidden), .MuiDialog-root:not(.MuiModal-hidden)) {
   overflow: hidden !important;
   overscroll-behavior: none !important;
 }
 
-.MuiDrawer-root > .MuiBackdrop-root,
+.MuiDrawer-modal > .MuiBackdrop-root,
 .MuiDialog-root > .MuiBackdrop-root {
   overscroll-behavior: none;
   touch-action: none;
