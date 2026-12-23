@@ -97,8 +97,8 @@ export async function launchVayGoRazorpayCheckout(params: {
 
   const logoImage = await buildSquareLogoDataUrl(
     window.location.protocol === 'https:'
-      ? `${window.location.origin}/vaygo-logo.png`
-      : '/vaygo-logo.png',
+      ? `${window.location.origin}/vaygo-icon.png`
+      : '/vaygo-icon.png',
   );
 
   const rzpOrderId = payData.orderId || payData.razorpayOrderId || payData.gatewayOrderId;

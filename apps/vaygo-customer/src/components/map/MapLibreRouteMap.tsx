@@ -370,11 +370,14 @@ export function MapPinPickerDrawer({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const reverseAbortRef = useRef<AbortController | null>(null);
+  const suppressNextSearchRef = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
@@ -435,8 +438,11 @@ export function MapPinPickerDrawer({
 
   useEffect(() => {
     if (!open) {
+      suppressNextSearchRef.current = false;
       setQuery('');
       setSuggestions([]);
+      setSuggestionsOpen(false);
+      setSearching(false);
       setLandmarkNote('');
       return;
     }
@@ -479,14 +485,20 @@ export function MapPinPickerDrawer({
 
   // Debounced live autocomplete search (Nominatim + Photon fallback)
   useEffect(() => {
-    if (!open) return;
+    if (!open || !suggestionsOpen) return;
+    if (suppressNextSearchRef.current) {
+      suppressNextSearchRef.current = false;
+      return;
+    }
     const q = query.trim();
     if (q.length < 3) {
       setSuggestions([]);
+      setSearching(false);
       return;
     }
     const ctrl = new AbortController();
     const timer = window.setTimeout(async () => {
+      if (suppressNextSearchRef.current) return;
       setSearching(true);
       try {
         const resp = await fetch(
@@ -513,7 +525,9 @@ export function MapPinPickerDrawer({
               };
             });
           if (!ctrl.signal.aborted && mapped.length > 0) {
-            setSuggestions(mapped);
+            if (!suppressNextSearchRef.current) {
+              setSuggestions(mapped);
+            }
             return;
           }
         }
@@ -521,7 +535,7 @@ export function MapPinPickerDrawer({
           `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5`,
           { signal: ctrl.signal },
         );
-        if (pResp.ok && !ctrl.signal.aborted) {
+        if (pResp.ok && !ctrl.signal.aborted && !suppressNextSearchRef.current) {
           const pJson = await pResp.json();
           const feats = (pJson?.features || []) as Array<{
             geometry?: { coordinates?: [number, number] };
@@ -552,11 +566,15 @@ export function MapPinPickerDrawer({
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query, open]);
+  }, [query, open, suggestionsOpen]);
 
   const handleSelectSuggestion = (item: SearchSuggestion) => {
-    setQuery(item.title);
+    suppressNextSearchRef.current = true;
+    setSuggestionsOpen(false);
     setSuggestions([]);
+    setSearching(false);
+    setQuery(item.title);
+    searchInputRef.current?.blur();
     mapRef.current?.flyTo({ center: [item.lng, item.lat], zoom: 16, duration: 500 });
     void reverseGeocode(item.lat, item.lng);
   };
@@ -691,24 +709,29 @@ export function MapPinPickerDrawer({
           <Paper
             elevation={0}
             sx={{
-              p: 0.75,
-              borderRadius: 3,
-              border: '1px solid #E2E8F0',
-              boxShadow: '0 8px 24px rgba(15, 23, 42, 0.14)',
-              bgcolor: 'rgba(255,255,255,0.97)',
-              backdropFilter: 'blur(10px)',
+              px: 1,
+              py: 0.5,
+              borderRadius: 2.5,
+              border: '1px solid #CBD5E1',
+              boxShadow: '0 8px 24px -6px rgba(15, 23, 42, 0.16)',
+              bgcolor: '#FFFFFF',
             }}
           >
-            <Stack direction="row" spacing={0.75} alignItems="center">
-              <IconButton size="small" onClick={onClose} aria-label="Back to booking">
+            <Stack direction="row" spacing={0.5} alignItems="center">
+              <IconButton size="small" onClick={onClose} aria-label="Back to booking" sx={{ color: '#0F172A' }}>
                 <BackIcon fontSize="small" />
               </IconButton>
               <TextField
                 fullWidth
                 size="small"
-                placeholder="Search area, street, building or pincode..."
+                inputRef={searchInputRef}
+                placeholder="Search street, area or pincode..."
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  suppressNextSearchRef.current = false;
+                  setSuggestionsOpen(true);
+                  setQuery(e.target.value);
+                }}
                 sx={{
                   '& .MuiOutlinedInput-root': {
                     bgcolor: 'transparent',
@@ -727,7 +750,16 @@ export function MapPinPickerDrawer({
                       {searching ? (
                         <CircularProgress size={16} />
                       ) : query ? (
-                        <IconButton size="small" onClick={() => (setQuery(''), setSuggestions([]))}>
+                        <IconButton
+                          size="small"
+                          onClick={() => {
+                            suppressNextSearchRef.current = false;
+                            setQuery('');
+                            setSuggestions([]);
+                            setSuggestionsOpen(false);
+                            searchInputRef.current?.focus();
+                          }}
+                        >
                           <ClearIcon fontSize="small" />
                         </IconButton>
                       ) : null}
@@ -738,29 +770,46 @@ export function MapPinPickerDrawer({
             </Stack>
           </Paper>
 
-          {suggestions.length > 0 && (
+          {suggestionsOpen && suggestions.length > 0 && (
             <Paper
               elevation={0}
               sx={{
                 mt: 0.75,
                 borderRadius: 2.5,
-                border: '1px solid #E2E8F0',
-                boxShadow: '0 12px 32px rgba(15,23,42,0.16)',
-                maxHeight: 230,
+                border: '1px solid #CBD5E1',
+                boxShadow: '0 16px 36px -8px rgba(15,23,42,0.22)',
+                maxHeight: 248,
                 overflowY: 'auto',
+                bgcolor: '#FFFFFF',
               }}
             >
               <List disablePadding>
-                {suggestions.map((item) => (
-                  <ListItemButton key={item.id} onClick={() => handleSelectSuggestion(item)} divider>
-                    <ListItemIcon sx={{ minWidth: 34 }}>
-                      <PlaceIcon fontSize="small" sx={{ color: pinColor }} />
+                {suggestions.map((item, idx) => (
+                  <ListItemButton
+                    key={item.id}
+                    onClick={() => handleSelectSuggestion(item)}
+                    divider={idx < suggestions.length - 1}
+                    sx={{ py: 1.15, px: 1.5, '&:hover': { bgcolor: '#F8FAFC' } }}
+                  >
+                    <ListItemIcon sx={{ minWidth: 32 }}>
+                      <Box
+                        sx={{
+                          width: 24,
+                          height: 24,
+                          borderRadius: '50%',
+                          bgcolor: `${pinColor}16`,
+                          display: 'grid',
+                          placeItems: 'center',
+                        }}
+                      >
+                        <PlaceIcon sx={{ fontSize: 15, color: pinColor }} />
+                      </Box>
                     </ListItemIcon>
                     <ListItemText
                       primary={item.title}
                       secondary={item.subtitle}
-                      primaryTypographyProps={{ fontWeight: 700, fontSize: '0.86rem', noWrap: true }}
-                      secondaryTypographyProps={{ fontSize: '0.73rem', noWrap: true }}
+                      primaryTypographyProps={{ fontWeight: 700, fontSize: '0.84rem', color: '#0F172A', noWrap: true }}
+                      secondaryTypographyProps={{ fontSize: '0.72rem', color: '#64748B', noWrap: true }}
                     />
                   </ListItemButton>
                 ))}
@@ -849,9 +898,9 @@ export function MapPinPickerDrawer({
             startIcon={<ConfirmIcon />}
             disabled={!picked.line1 && !picked.lat}
             onClick={handleConfirm}
-            sx={{ fontWeight: 800, py: 1.35 }}
+            sx={{ fontWeight: 800, minHeight: 46, borderRadius: 2 }}
           >
-            Confirm {title.replace(/^Select\s+/i, '')}
+            {title.toLowerCase().includes('pickup') ? 'Confirm Pickup Location' : 'Confirm Drop Destination'}
           </Button>
         </Stack>
       </Box>

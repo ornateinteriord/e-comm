@@ -7,7 +7,6 @@ import {
   Button,
   Chip,
   CircularProgress,
-  Divider,
   IconButton,
   Stack,
   TextField,
@@ -496,72 +495,62 @@ export const BookPage: React.FC = () => {
                 <TaxiIcon sx={{ color: '#FF8509', fontSize: 28 }} />
               </Stack>
 
-              {/* Signature Uber/Ola Dual-Node Map Route Capsule */}
+              {/* Signature: Precision-Aligned Uber/Ola Route Well */}
               <Box
                 sx={{
                   position: 'relative',
-                  borderRadius: 3,
-                  border: '1.5px solid #E2E8F0',
-                  bgcolor: '#F8FAFC',
+                  borderRadius: 2.5,
+                  border: '1px solid #CBD5E1',
+                  bgcolor: '#FFFFFF',
                   overflow: 'hidden',
+                  boxShadow: '0 2px 10px -4px rgba(11,13,14,0.06)',
                 }}
               >
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    left: 22,
-                    top: 32,
-                    bottom: 32,
-                    width: '1.5px',
-                    borderLeft: '2px dashed #CBD5E1',
-                    pointerEvents: 'none',
-                    zIndex: 1,
-                  }}
-                />
-
-                {/* Pickup Tap Row */}
+                {/* Row 1: Pickup */}
                 <Box
                   role="button"
                   tabIndex={0}
                   onClick={() => setPickerTarget('pickup')}
                   onKeyDown={(e) => e.key === 'Enter' && setPickerTarget('pickup')}
                   sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1.5,
-                    px: 1.75,
-                    py: 1.4,
-                    pr: 6,
+                    display: 'grid',
+                    gridTemplateColumns: '32px minmax(0, 1fr) 44px',
+                    alignItems: 'stretch',
                     cursor: 'pointer',
+                    bgcolor: '#F8FAFC',
                     '&:hover': { bgcolor: '#F1F5F9' },
                   }}
                 >
-                  <Box
-                    sx={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: '50%',
-                      bgcolor: '#059669',
-                      border: '3px solid #D1FAE5',
-                      flexShrink: 0,
-                      zIndex: 2,
-                    }}
-                  />
-                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Box sx={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <Box sx={{ flex: 1 }} />
+                    <Box
+                      sx={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: '50%',
+                        bgcolor: '#059669',
+                        border: '3px solid #D1FAE5',
+                        zIndex: 2,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <Box sx={{ flex: 1, width: 0, borderLeft: '2px dashed #CBD5E1', my: '1px' }} />
+                  </Box>
+                  <Box sx={{ py: 1.35, minWidth: 0, borderBottom: '1px solid #E2E8F0' }}>
                     <Typography
                       variant="caption"
                       sx={{
                         display: 'block',
-                        fontSize: '0.67rem',
+                        fontSize: '0.65rem',
                         fontWeight: 800,
-                        letterSpacing: '0.06em',
+                        letterSpacing: '0.07em',
                         color: '#059669',
                         textTransform: 'uppercase',
                       }}
                     >
                       Pickup Spot
                     </Typography>
-                    <Typography variant="body2" fontWeight={700} noWrap sx={{ color: pickup.line1 ? '#0B0D0E' : '#64748B' }}>
+                    <Typography variant="body2" fontWeight={700} noWrap sx={{ color: pickup.line1 ? '#0B0D0E' : '#64748B', fontSize: '0.88rem' }}>
                       {detectingGps && !pickup.line1
                         ? 'Detecting live GPS pickup...'
                         : pickup.line1
@@ -569,47 +558,47 @@ export const BookPage: React.FC = () => {
                           : 'Tap to pin pickup on map'}
                     </Typography>
                   </Box>
+                  <Box sx={{ borderBottom: '1px solid #E2E8F0' }} />
                 </Box>
 
-                <Divider sx={{ mx: 1.75 }} />
-
-                {/* Drop Tap Row */}
+                {/* Row 2: Drop */}
                 <Box
                   role="button"
                   tabIndex={0}
                   onClick={() => setPickerTarget('drop')}
                   onKeyDown={(e) => e.key === 'Enter' && setPickerTarget('drop')}
                   sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1.5,
-                    px: 1.75,
-                    py: 1.55,
-                    pr: 6,
+                    display: 'grid',
+                    gridTemplateColumns: '32px minmax(0, 1fr) 44px',
+                    alignItems: 'stretch',
                     cursor: 'pointer',
-                    bgcolor: drop.line1 ? 'transparent' : '#FFFFFF',
+                    bgcolor: '#FFFFFF',
                     '&:hover': { bgcolor: '#FFF7ED' },
                   }}
                 >
-                  <Box
-                    sx={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: '3px',
-                      bgcolor: '#FF8509',
-                      border: '3px solid #FFEDD5',
-                      flexShrink: 0,
-                      zIndex: 2,
-                    }}
-                  />
-                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Box sx={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <Box sx={{ flex: 1, width: 0, borderLeft: '2px dashed #CBD5E1', my: '1px' }} />
+                    <Box
+                      sx={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: '3px',
+                        bgcolor: '#FF8509',
+                        border: '3px solid #FFEDD5',
+                        zIndex: 2,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <Box sx={{ flex: 1 }} />
+                  </Box>
+                  <Box sx={{ py: 1.45, minWidth: 0 }}>
                     <Typography
                       variant="caption"
                       sx={{
                         display: 'block',
-                        fontSize: '0.67rem',
+                        fontSize: '0.65rem',
                         fontWeight: 800,
-                        letterSpacing: '0.06em',
+                        letterSpacing: '0.07em',
                         color: '#EA580C',
                         textTransform: 'uppercase',
                       }}
@@ -620,13 +609,14 @@ export const BookPage: React.FC = () => {
                       variant="body2"
                       fontWeight={drop.line1 ? 700 : 800}
                       noWrap
-                      sx={{ color: drop.line1 ? '#0B0D0E' : '#EA580C' }}
+                      sx={{ color: drop.line1 ? '#0B0D0E' : '#EA580C', fontSize: '0.88rem' }}
                     >
                       {drop.line1
                         ? `${drop.line1}${drop.city ? `, ${drop.city}` : ''}`
                         : 'Where to? Search or pin on map →'}
                     </Typography>
                   </Box>
+                  <Box />
                 </Box>
 
                 <IconButton
@@ -635,37 +625,37 @@ export const BookPage: React.FC = () => {
                   onClick={swapStops}
                   sx={{
                     position: 'absolute',
-                    right: 10,
+                    right: 8,
                     top: '50%',
                     transform: 'translateY(-50%)',
                     bgcolor: '#FFFFFF',
                     border: '1px solid #E2E8F0',
-                    width: 34,
-                    height: 34,
+                    width: 32,
+                    height: 32,
                     boxShadow: '0 2px 6px rgba(11,13,14,0.08)',
                   }}
                 >
-                  <SwapIcon sx={{ fontSize: 18, color: '#0B0D0E' }} />
+                  <SwapIcon sx={{ fontSize: 17, color: '#0B0D0E' }} />
                 </IconButton>
               </Box>
 
-              <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: -0.5 }}>
                 <Button
                   size="small"
                   onClick={handleDetectCurrentPickup}
                   disabled={detectingGps}
-                  startIcon={detectingGps ? <CircularProgress size={13} /> : <GpsIcon sx={{ fontSize: 15 }} />}
-                  sx={{ color: '#059669', fontWeight: 700, fontSize: '0.76rem', px: 1 }}
+                  startIcon={detectingGps ? <CircularProgress size={12} /> : <GpsIcon sx={{ fontSize: 14 }} />}
+                  sx={{ color: '#059669', fontWeight: 700, fontSize: '0.74rem', minHeight: 28, px: 0.5 }}
                 >
-                  Use Current GPS Pickup
+                  Refresh GPS Pickup
                 </Button>
                 {pickup.lat && (
-                  <Chip
-                    size="small"
-                    icon={<VerifiedIcon sx={{ fontSize: 14, color: '#059669 !important' }} />}
-                    label="GPS Ready"
-                    sx={{ height: 22, fontSize: '0.7rem', fontWeight: 700, bgcolor: '#ECFDF5', color: '#047857' }}
-                  />
+                  <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: '#047857' }}>
+                    <VerifiedIcon sx={{ fontSize: 14 }} />
+                    <Typography variant="caption" fontWeight={700} sx={{ fontSize: '0.72rem' }}>
+                      GPS Locked
+                    </Typography>
+                  </Stack>
                 )}
               </Stack>
 
@@ -806,10 +796,10 @@ export const BookPage: React.FC = () => {
               endIcon={quoteLoading ? <CircularProgress size={16} color="inherit" /> : undefined}
               onClick={() => void fetchTaxiQuote()}
               sx={{
-                minHeight: 48,
+                minHeight: 46,
                 fontWeight: 900,
-                fontSize: '0.96rem',
-                borderRadius: 2.5,
+                fontSize: '0.94rem',
+                borderRadius: 2,
                 bgcolor: '#0B0D0E',
                 color: '#FF8509',
                 '&:hover': { bgcolor: '#1E2326' },

@@ -634,207 +634,206 @@ export const BookPage: React.FC = () => {
           {/* ════════ STAGE 1: MAP-FIRST LOCATIONS & SERVICE ════════ */}
           {stage === 'locations' && (
             <Stack spacing={1.75}>
-              {/* Service Selector Segmented Pill */}
-              <Box
-                sx={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  p: 0.5,
-                  borderRadius: 2.5,
-                  bgcolor: '#F1F5F9',
-                  border: '1px solid #E2E8F0',
-                }}
-              >
-                <Button
-                  size="small"
-                  onClick={() => setServiceMode('trucks')}
-                  startIcon={<TruckIcon sx={{ fontSize: 17 }} />}
+              {/* Mode & Trip Scope Integrated Studio Header */}
+              <Box>
+                <Box
                   sx={{
-                    minHeight: 36,
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    p: 0.45,
                     borderRadius: 2,
-                    fontWeight: 800,
-                    fontSize: '0.82rem',
-                    bgcolor: serviceMode === 'trucks' ? '#FFFFFF' : 'transparent',
-                    color: serviceMode === 'trucks' ? '#DC2626' : '#475569',
-                    boxShadow: serviceMode === 'trucks' ? '0 2px 8px rgba(15,23,42,0.08)' : 'none',
+                    bgcolor: '#F1F5F9',
+                    border: '1px solid #E2E8F0',
+                    mb: 1,
                   }}
                 >
-                  Trucks
-                </Button>
-                <Button
-                  size="small"
-                  onClick={() => setServiceMode('packers')}
-                  startIcon={<PackersIcon sx={{ fontSize: 17 }} />}
-                  sx={{
-                    minHeight: 36,
-                    borderRadius: 2,
-                    fontWeight: 800,
-                    fontSize: '0.82rem',
-                    bgcolor: serviceMode === 'packers' ? '#FFFFFF' : 'transparent',
-                    color: serviceMode === 'packers' ? '#DC2626' : '#475569',
-                    boxShadow: serviceMode === 'packers' ? '0 2px 8px rgba(15,23,42,0.08)' : 'none',
-                  }}
-                >
-                  Packers &amp; Movers
-                </Button>
+                  <Button
+                    size="small"
+                    onClick={() => setServiceMode('trucks')}
+                    startIcon={<TruckIcon sx={{ fontSize: 16 }} />}
+                    sx={{
+                      minHeight: 36,
+                      borderRadius: 1.6,
+                      fontWeight: 800,
+                      fontSize: '0.82rem',
+                      bgcolor: serviceMode === 'trucks' ? '#FFFFFF' : 'transparent',
+                      color: serviceMode === 'trucks' ? '#DC2626' : '#475569',
+                      boxShadow: serviceMode === 'trucks' ? '0 1px 4px rgba(15,23,42,0.08)' : 'none',
+                    }}
+                  >
+                    Trucks
+                  </Button>
+                  <Button
+                    size="small"
+                    onClick={() => setServiceMode('packers')}
+                    startIcon={<PackersIcon sx={{ fontSize: 16 }} />}
+                    sx={{
+                      minHeight: 36,
+                      borderRadius: 1.6,
+                      fontWeight: 800,
+                      fontSize: '0.82rem',
+                      bgcolor: serviceMode === 'packers' ? '#FFFFFF' : 'transparent',
+                      color: serviceMode === 'packers' ? '#DC2626' : '#475569',
+                      boxShadow: serviceMode === 'packers' ? '0 1px 4px rgba(15,23,42,0.08)' : 'none',
+                    }}
+                  >
+                    Packers &amp; Movers
+                  </Button>
+                </Box>
+
+                <Stack direction="row" spacing={2} sx={{ px: 0.25, borderBottom: '1px solid #F1F5F9' }}>
+                  <Box
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setTripScope('within_city')}
+                    sx={{
+                      pb: 0.85,
+                      pt: 0.25,
+                      cursor: 'pointer',
+                      borderBottom: tripScope === 'within_city' ? '2px solid #0F172A' : '2px solid transparent',
+                    }}
+                  >
+                    <Typography
+                      variant="caption"
+                      fontWeight={tripScope === 'within_city' ? 800 : 600}
+                      sx={{ color: tripScope === 'within_city' ? '#0F172A' : '#64748B', fontSize: '0.78rem' }}
+                    >
+                      Within City
+                    </Typography>
+                  </Box>
+                  <Box
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setTripScope('outstation')}
+                    sx={{
+                      pb: 0.85,
+                      pt: 0.25,
+                      cursor: 'pointer',
+                      borderBottom: tripScope === 'outstation' ? '2px solid #0F172A' : '2px solid transparent',
+                    }}
+                  >
+                    <Typography
+                      variant="caption"
+                      fontWeight={tripScope === 'outstation' ? 800 : 600}
+                      sx={{ color: tripScope === 'outstation' ? '#0F172A' : '#64748B', fontSize: '0.78rem' }}
+                    >
+                      Outstation (Intercity)
+                    </Typography>
+                  </Box>
+                </Stack>
               </Box>
 
-              {/* Trip Scope Toggle */}
-              <Stack direction="row" spacing={1}>
-                <Chip
-                  clickable
-                  onClick={() => setTripScope('within_city')}
-                  label="Within City"
-                  sx={{
-                    flex: 1,
-                    height: 32,
-                    fontWeight: 800,
-                    fontSize: '0.78rem',
-                    bgcolor: tripScope === 'within_city' ? '#0F172A' : '#F8FAFC',
-                    color: tripScope === 'within_city' ? '#FFFFFF' : '#475569',
-                    border: '1px solid',
-                    borderColor: tripScope === 'within_city' ? '#0F172A' : '#E2E8F0',
-                  }}
-                />
-                <Chip
-                  clickable
-                  onClick={() => setTripScope('outstation')}
-                  label="Outstation (Intercity)"
-                  sx={{
-                    flex: 1,
-                    height: 32,
-                    fontWeight: 800,
-                    fontSize: '0.78rem',
-                    bgcolor: tripScope === 'outstation' ? '#0F172A' : '#F8FAFC',
-                    color: tripScope === 'outstation' ? '#FFFFFF' : '#475569',
-                    border: '1px solid',
-                    borderColor: tripScope === 'outstation' ? '#0F172A' : '#E2E8F0',
-                  }}
-                />
-              </Stack>
-
-              {/* Signature: Dual-Node Map Route Well (Zero Inline Inputs) */}
+              {/* Signature: Precision-Aligned Dual-Node Route Well */}
               <Box
                 sx={{
                   position: 'relative',
-                  borderRadius: 3,
-                  border: '1.5px solid #E2E8F0',
-                  bgcolor: '#F8FAFC',
+                  borderRadius: 2.5,
+                  border: '1px solid #CBD5E1',
+                  bgcolor: '#FFFFFF',
                   overflow: 'hidden',
+                  boxShadow: '0 2px 10px -4px rgba(15,23,42,0.06)',
                 }}
               >
-                {/* Connecting Vertical Dashed Line */}
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    left: 22,
-                    top: 32,
-                    bottom: 32,
-                    width: '1.5px',
-                    borderLeft: '2px dashed #CBD5E1',
-                    pointerEvents: 'none',
-                    zIndex: 1,
-                  }}
-                />
-
-                {/* Pickup Row */}
+                {/* Row 1: Pickup */}
                 <Box
                   role="button"
                   tabIndex={0}
                   onClick={handlePickupFocus}
                   onKeyDown={(e) => e.key === 'Enter' && handlePickupFocus()}
                   sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1.5,
-                    px: 1.75,
-                    py: 1.35,
-                    pr: 6,
+                    display: 'grid',
+                    gridTemplateColumns: '32px minmax(0, 1fr) 44px',
+                    alignItems: 'stretch',
                     cursor: 'pointer',
-                    transition: 'background-color 120ms ease',
+                    bgcolor: '#F8FAFC',
                     '&:hover': { bgcolor: '#F1F5F9' },
                   }}
                 >
-                  <Box
-                    sx={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: '50%',
-                      bgcolor: '#059669',
-                      border: '3px solid #D1FAE5',
-                      flexShrink: 0,
-                      zIndex: 2,
-                    }}
-                  />
-                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                  {/* Mathematically Centered Left Rail Column */}
+                  <Box sx={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <Box sx={{ flex: 1 }} />
+                    <Box
+                      sx={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: '50%',
+                        bgcolor: '#059669',
+                        border: '3px solid #D1FAE5',
+                        zIndex: 2,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <Box sx={{ flex: 1, width: 0, borderLeft: '2px dashed #CBD5E1', my: '1px' }} />
+                  </Box>
+                  <Box sx={{ py: 1.35, minWidth: 0, borderBottom: '1px solid #E2E8F0' }}>
                     <Typography
                       variant="caption"
                       sx={{
                         display: 'block',
-                        fontSize: '0.67rem',
+                        fontSize: '0.65rem',
                         fontWeight: 800,
-                        letterSpacing: '0.06em',
+                        letterSpacing: '0.07em',
                         color: '#059669',
                         textTransform: 'uppercase',
                       }}
                     >
-                      Pickup Location
+                      Pickup
                     </Typography>
                     <Typography
                       variant="body2"
                       fontWeight={700}
                       noWrap
-                      sx={{ color: pickup.line1 ? '#0F172A' : '#64748B' }}
+                      sx={{ color: pickup.line1 ? '#0F172A' : '#64748B', fontSize: '0.88rem' }}
                     >
                       {detectingGps && !pickup.line1
-                        ? 'Detecting live GPS location...'
+                        ? 'Detecting current GPS...'
                         : pickup.line1
                           ? `${pickup.line1}${pickup.city ? `, ${pickup.city}` : ''}`
                           : 'Tap to pin pickup on map'}
                     </Typography>
                   </Box>
+                  <Box sx={{ borderBottom: '1px solid #E2E8F0' }} />
                 </Box>
 
-                <Divider sx={{ mx: 1.75, borderColor: '#E2E8F0' }} />
-
-                {/* Drop Row */}
+                {/* Row 2: Drop */}
                 <Box
                   role="button"
                   tabIndex={0}
                   onClick={handleDropFocus}
                   onKeyDown={(e) => e.key === 'Enter' && handleDropFocus()}
                   sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1.5,
-                    px: 1.75,
-                    py: 1.45,
-                    pr: 6,
+                    display: 'grid',
+                    gridTemplateColumns: '32px minmax(0, 1fr) 44px',
+                    alignItems: 'stretch',
                     cursor: 'pointer',
-                    bgcolor: drop.line1 ? 'transparent' : '#FFFFFF',
-                    transition: 'background-color 120ms ease',
-                    '&:hover': { bgcolor: '#F1F5F9' },
+                    bgcolor: '#FFFFFF',
+                    '&:hover': { bgcolor: '#FEF2F2' },
                   }}
                 >
-                  <Box
-                    sx={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: '3px',
-                      bgcolor: '#DC2626',
-                      border: '3px solid #FEE2E2',
-                      flexShrink: 0,
-                      zIndex: 2,
-                    }}
-                  />
-                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                  {/* Mathematically Centered Left Rail Column */}
+                  <Box sx={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <Box sx={{ flex: 1, width: 0, borderLeft: '2px dashed #CBD5E1', my: '1px' }} />
+                    <Box
+                      sx={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: '3px',
+                        bgcolor: '#DC2626',
+                        border: '3px solid #FEE2E2',
+                        zIndex: 2,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <Box sx={{ flex: 1 }} />
+                  </Box>
+                  <Box sx={{ py: 1.45, minWidth: 0 }}>
                     <Typography
                       variant="caption"
                       sx={{
                         display: 'block',
-                        fontSize: '0.67rem',
+                        fontSize: '0.65rem',
                         fontWeight: 800,
-                        letterSpacing: '0.06em',
+                        letterSpacing: '0.07em',
                         color: '#DC2626',
                         textTransform: 'uppercase',
                       }}
@@ -845,55 +844,56 @@ export const BookPage: React.FC = () => {
                       variant="body2"
                       fontWeight={drop.line1 ? 700 : 800}
                       noWrap
-                      sx={{ color: drop.line1 ? '#0F172A' : '#DC2626' }}
+                      sx={{ color: drop.line1 ? '#0F172A' : '#DC2626', fontSize: '0.88rem' }}
                     >
                       {drop.line1
                         ? `${drop.line1}${drop.city ? `, ${drop.city}` : ''}`
                         : 'Where to? Select drop on map →'}
                     </Typography>
                   </Box>
+                  <Box />
                 </Box>
 
-                {/* Swap Stops FAB */}
+                {/* Swap Stops Button anchored neatly in right column */}
                 <IconButton
                   size="small"
                   aria-label="Swap pickup and drop"
                   onClick={swapStops}
                   sx={{
                     position: 'absolute',
-                    right: 10,
+                    right: 8,
                     top: '50%',
                     transform: 'translateY(-50%)',
                     bgcolor: '#FFFFFF',
                     border: '1px solid #E2E8F0',
-                    width: 34,
-                    height: 34,
+                    width: 32,
+                    height: 32,
                     boxShadow: '0 2px 6px rgba(15,23,42,0.08)',
                     '&:hover': { bgcolor: '#F8FAFC' },
                   }}
                 >
-                  <SwapIcon sx={{ fontSize: 18, color: '#0F172A' }} />
+                  <SwapIcon sx={{ fontSize: 17, color: '#0F172A' }} />
                 </IconButton>
               </Box>
 
-              {/* Quick GPS Refresh */}
-              <Stack direction="row" justifyContent="space-between" alignItems="center">
+              {/* Slim GPS utility strip */}
+              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: -0.5 }}>
                 <Button
                   size="small"
                   onClick={handleDetectCurrentPickup}
                   disabled={detectingGps}
-                  startIcon={detectingGps ? <CircularProgress size={13} /> : <GpsIcon sx={{ fontSize: 15 }} />}
-                  sx={{ color: '#059669', fontWeight: 700, fontSize: '0.76rem', px: 1 }}
+                  startIcon={detectingGps ? <CircularProgress size={12} /> : <GpsIcon sx={{ fontSize: 14 }} />}
+                  sx={{ color: '#059669', fontWeight: 700, fontSize: '0.74rem', minHeight: 28, px: 0.5 }}
                 >
-                  Use Current GPS for Pickup
+                  Refresh GPS Pickup
                 </Button>
                 {pickup.lat && (
-                  <Chip
-                    size="small"
-                    icon={<VerifiedIcon sx={{ fontSize: 14, color: '#059669 !important' }} />}
-                    label="GPS Verified"
-                    sx={{ height: 22, fontSize: '0.7rem', fontWeight: 700, bgcolor: '#ECFDF5', color: '#047857' }}
-                  />
+                  <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: '#047857' }}>
+                    <VerifiedIcon sx={{ fontSize: 14 }} />
+                    <Typography variant="caption" fontWeight={700} sx={{ fontSize: '0.72rem' }}>
+                      GPS Locked
+                    </Typography>
+                  </Stack>
                 )}
               </Stack>
 
@@ -1327,7 +1327,7 @@ export const BookPage: React.FC = () => {
               disabled={!pickup.line1 || !drop.line1 || quoteLoading}
               endIcon={quoteLoading ? <CircularProgress size={16} color="inherit" /> : <ChevronRightIcon />}
               onClick={() => void fetchQuote()}
-              sx={{ minHeight: 48, fontWeight: 900, fontSize: '0.96rem', borderRadius: 2.5 }}
+              sx={{ minHeight: 46, fontWeight: 900, fontSize: '0.94rem', borderRadius: 2 }}
             >
               {!pickup.line1
                 ? 'Select Pickup on Map'
