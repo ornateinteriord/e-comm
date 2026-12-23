@@ -272,6 +272,19 @@ describe('VayGo & ODOO Partner State, Geofence & OTP Guards', () => {
     expect(resOk.statusCode).toBe(200);
     expect(resOk.body.data.deliveryOtp).toBeUndefined();
     expect(assignment.otpVerified).toBe(true);
+
+    // Requires Firebase OTP token when firebaseOtpRequired is set and no legacy deliveryOtp is sent
+    const fbRequiredAsg = makeAssignment({ status: 'arrived_customer', pickupOtpVerified: true, firebaseOtpRequired: true });
+    mockAssignmentFindOne.mockResolvedValue(fbRequiredAsg);
+    const reqMissingFb = {
+      params: { id: 'CRR-ASG-1' },
+      user: { userId: '507f1f77bcf86cd799439011', deliveryPartnerId: 'DLV00006', role: 'delivery_partner' },
+      body: { status: 'delivered', lat: 12.9784, lng: 77.6408 },
+    } as unknown as Request;
+    const resMissingFb = mockRes();
+    await updateVayGoPartnerAssignmentStatus(reqMissingFb, resMissingFb, nextFn);
+    expect(resMissingFb.statusCode).toBe(422);
+    expect(resMissingFb.body.error.code).toBe('FIREBASE_OTP_REQUIRED');
   });
 
   it('ODOO Taxi: strips startOtp from partner rides & blocks skipping arrived_pickup / distant completion', async () => {

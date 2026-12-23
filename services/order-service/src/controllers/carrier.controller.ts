@@ -37,6 +37,7 @@ import {
   mergeCarrierRates,
   normalizeIndianPhoneDigits,
   resolveTripScopeFromCities,
+  verifyFirebasePhoneIdToken,
 } from '../domain/carrier-lifecycle.js';
 import {
   cancelActiveAssignmentForCarrierOrder,
@@ -1875,6 +1876,7 @@ export async function updateVayGoPartnerAssignmentStatus(
       status,
       pickupOtp,
       deliveryOtp,
+      firebaseIdToken,
       otp,
       photoUrl,
       signatureDataUrl,
@@ -2043,22 +2045,31 @@ export async function updateVayGoPartnerAssignmentStatus(
       return;
     }
 
-    // Strict Delivery OTP verification on completion
+    // Strict Delivery Verification on completion (Firebase 6-digit SMS OTP or fallback 4-digit PIN)
     if (status === 'delivered') {
+      const submittedToken = String(firebaseIdToken || '').trim();
       const submittedDeliveryOtp = String(deliveryOtp ?? otp ?? '').replace(/\D/g, '').trim();
       const expectedDeliveryOtp = String(assignment.deliveryOtp ?? '').replace(/\D/g, '').trim();
-      if (expectedDeliveryOtp) {
-        if (submittedDeliveryOtp.length !== 4) {
-          res.status(422).json({
+
+      if (submittedToken) {
+        const fbVerify = await verifyFirebasePhoneIdToken(
+          submittedToken,
+          assignment.dropLocation?.phone,
+        );
+        if (!fbVerify.ok) {
+          res.status(400).json({
             success: false,
             error: {
-              code: 'DELIVERY_OTP_REQUIRED',
-              message: 'Enter the 4-digit Delivery Handover OTP from the booking customer.',
+              code: fbVerify.code || 'INVALID_FIREBASE_OTP',
+              message: fbVerify.message || 'Receiver Firebase SMS OTP verification failed.',
             },
           });
           return;
         }
-        if (submittedDeliveryOtp !== expectedDeliveryOtp) {
+        assignment.firebaseVerifiedUid = fbVerify.uid;
+        assignment.firebaseVerifiedPhone = fbVerify.phoneNumber;
+      } else if (expectedDeliveryOtp && submittedDeliveryOtp) {
+        if (submittedDeliveryOtp.length !== 4 || submittedDeliveryOtp !== expectedDeliveryOtp) {
           res.status(400).json({
             success: false,
             error: {
@@ -2068,7 +2079,26 @@ export async function updateVayGoPartnerAssignmentStatus(
           });
           return;
         }
+      } else if (assignment.firebaseOtpRequired) {
+        res.status(422).json({
+          success: false,
+          error: {
+            code: 'FIREBASE_OTP_REQUIRED',
+            message: 'Send and verify the 6-digit Firebase SMS OTP on the receiver phone first.',
+          },
+        });
+        return;
+      } else if (expectedDeliveryOtp) {
+        res.status(422).json({
+          success: false,
+          error: {
+            code: 'DELIVERY_OTP_REQUIRED',
+            message: 'Enter the 4-digit Delivery Handover OTP from the booking customer.',
+          },
+        });
+        return;
       }
+
       assignment.otpVerified = true;
       assignment.podPhotoUrl = photoUrl || assignment.podPhotoUrl;
       assignment.podSignatureUrl = signatureDataUrl || assignment.podSignatureUrl;

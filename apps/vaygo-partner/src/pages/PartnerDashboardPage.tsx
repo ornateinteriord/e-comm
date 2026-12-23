@@ -920,6 +920,9 @@ export const PartnerDashboardPage: React.FC = () => {
                       contactName={
                         otpDialogMode === 'delivery' ? activeTrip.dropLocation?.name : activeTrip.pickupLocation?.name
                       }
+                      receiverPhone={
+                        otpDialogMode === 'delivery' ? activeTrip.dropLocation?.phone : undefined
+                      }
                       coords={liveCoords}
                       onClose={() => setOtpDialogMode(null)}
                       onSuccess={() => {

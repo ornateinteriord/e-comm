@@ -375,42 +375,17 @@ export const OrderTrackPage: React.FC = () => {
               </Box>
             )}
 
-            {deliveryOtp && (
+            {['picked_up', 'in_transit', 'arrived_drop'].includes(order.status) && (
               <Box sx={{ p: 2, borderRadius: 3, bgcolor: '#0F172A', color: '#FFFFFF' }}>
-                <Typography variant="caption" fontWeight={800} sx={{ letterSpacing: '0.06em', color: '#CBD5E1', display: 'block', mb: 1 }}>
-                  DROP DELIVERY PIN · SENT TO RECEIVER ({order.dropLocation?.phone || 'SMS'})
+                <Typography variant="caption" fontWeight={800} sx={{ letterSpacing: '0.06em', color: '#FCA5A5', display: 'block', mb: 0.75 }}>
+                  DROP VERIFICATION · RECEIVER SMS OTP
                 </Typography>
-                <Stack direction="row" spacing={1.25} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
-                  <Stack direction="row" spacing={1}>
-                    {String(deliveryOtp)
-                      .slice(0, 4)
-                      .split('')
-                      .map((digit, i) => (
-                        <Box
-                          key={i}
-                          className="tnum"
-                          sx={{
-                            width: 44,
-                            height: 48,
-                            borderRadius: 2,
-                            bgcolor: '#1E293B',
-                            border: '1px solid #334155',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '1.35rem',
-                            fontWeight: 900,
-                            color: '#FFFFFF',
-                          }}
-                        >
-                          {digit}
-                        </Box>
-                      ))}
-                  </Stack>
-                  <Typography variant="caption" sx={{ color: '#94A3B8', maxWidth: 175 }}>
-                    Partner enters this PIN after cargo reaches the receiver.
-                  </Typography>
-                </Stack>
+                <Typography variant="body2" fontWeight={700} color="#FFFFFF">
+                  At drop-off, VayGo Partner sends a 6-digit Firebase SMS OTP to {order.dropLocation?.name || 'the receiver'} ({order.dropLocation?.phone || 'mobile'}).
+                </Typography>
+                <Typography variant="caption" sx={{ color: '#94A3B8', display: 'block', mt: 0.5 }}>
+                  Once the receiver shares that SMS code after checking the cargo, the delivery is completed cleanly.
+                </Typography>
               </Box>
             )}
 
