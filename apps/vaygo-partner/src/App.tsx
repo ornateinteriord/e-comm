@@ -8,6 +8,7 @@ import { WifiOff as OfflineIcon } from '@mui/icons-material';
 import { AppPermissionsGate } from '@/components/common/AppPermissionsGate';
 import { AppUpdateBanner } from '@/components/common/AppUpdateBanner';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
+import { IncomingOrderWatcher } from '@/components/common/IncomingOrderWatcher';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { Navbar } from '@/components/layout/Navbar';
 import { notifyNativeOtaReady } from '@/hooks/useAppUpdater';
@@ -122,6 +123,7 @@ export const App: React.FC = () => {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <MobileBottomNav />
+          <IncomingOrderWatcher />
           <AppPermissionsGate />
           <AppUpdateBanner />
         </BrowserRouter>

@@ -239,21 +239,7 @@ async function fetchEligibleTaxiDrivers(params: {
     if (pid) busyMap.set(pid, r.rideCode);
   }
 
-  const nowMs = Date.now();
-  const staleIds: mongoose.Types.ObjectId[] = [];
-  for (const p of partners) {
-    if (p.availabilityStatus === 'online' && !busyMap.has(p.partnerId) && isOnlinePartnerStale(p, nowMs)) {
-      p.availabilityStatus = 'offline';
-      staleIds.push(p._id);
-    }
-  }
-  if (staleIds.length > 0) {
-    await authDb
-      .collection('taxi_partners')
-      .updateMany({ _id: { $in: staleIds }, availabilityStatus: 'online' }, { $set: { availabilityStatus: 'offline' } })
-      .catch(() => undefined);
-  }
-
+  // Keep online ODOO partners online until they explicitly toggle offline themselves
   const declined = new Set(params.declinedPartnerIds || []);
   const radiusKm = params.maxRadiusKm ?? 25;
 
@@ -683,7 +669,39 @@ export async function getTaxiRideById(req: Request, res: Response, next: NextFun
       if (refreshed) ride = refreshed;
     }
 
-    res.json({ success: true, data: { ...ride, id: String(ride._id) } });
+    let hydratedRide: any = { ...ride, id: String(ride._id) };
+    const partnerId = hydratedRide.driverDetails?.partnerId;
+    if (partnerId && !['completed', 'cancelled'].includes(String(hydratedRide.status || ''))) {
+      const authDb = getAuthDb();
+      const partnerLocDoc = await authDb
+        .collection('taxi_partners')
+        .findOne({ partnerId }, { projection: { currentLocation: 1 } })
+        .catch(() => null);
+      const rideLoc = hydratedRide.driverDetails?.lastKnownLocation;
+      const partnerLoc = partnerLocDoc?.currentLocation;
+      const rideMs = rideLoc?.updatedAt ? Date.parse(String(rideLoc.updatedAt)) : 0;
+      const partnerMs = partnerLoc?.updatedAt ? Date.parse(String(partnerLoc.updatedAt)) : 0;
+      const bestLoc =
+        partnerLoc?.lat && (!rideLoc?.lat || (Number.isFinite(partnerMs) && partnerMs >= (Number.isFinite(rideMs) ? rideMs : 0)))
+          ? partnerLoc
+          : rideLoc?.lat
+            ? rideLoc
+            : partnerLoc?.lat
+              ? partnerLoc
+              : undefined;
+      if (bestLoc && hydratedRide.driverDetails) {
+        hydratedRide = {
+          ...hydratedRide,
+          driverDetails: {
+            ...hydratedRide.driverDetails,
+            lastKnownLocation: bestLoc,
+            currentLocation: bestLoc,
+          },
+        };
+      }
+    }
+
+    res.json({ success: true, data: hydratedRide });
   } catch (err) {
     next(err);
   }
@@ -1048,6 +1066,7 @@ export async function updatePartnerTaxiRideStatus(
         dropName: 'drop destination',
         dropLine1: ride.dropLocation?.line1,
         maxRadiusMeters,
+        requirePickupCoords: true,
       });
 
       if (!geofence.ok) {

@@ -30,16 +30,7 @@ import com.getcapacitor.annotation.PermissionCallback;
             alias = "location"
         ),
         @Permission(strings = { Manifest.permission.ACCESS_BACKGROUND_LOCATION }, alias = "backgroundLocation"),
-        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications"),
-        @Permission(strings = { Manifest.permission.CAMERA }, alias = "camera"),
-        @Permission(
-            strings = { Manifest.permission.READ_MEDIA_IMAGES },
-            alias = "mediaImages"
-        ),
-        @Permission(
-            strings = { Manifest.permission.READ_EXTERNAL_STORAGE },
-            alias = "legacyStorage"
-        )
+        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications")
     }
 )
 public class AppPermissionsPlugin extends Plugin {
@@ -57,11 +48,6 @@ public class AppPermissionsPlugin extends Plugin {
         boolean notifications =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             isGranted(ctx, Manifest.permission.POST_NOTIFICATIONS);
-        boolean camera = isGranted(ctx, Manifest.permission.CAMERA);
-        boolean files =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                ? isGranted(ctx, Manifest.permission.READ_MEDIA_IMAGES)
-                : isGranted(ctx, Manifest.permission.READ_EXTERNAL_STORAGE);
 
         boolean gpsHardwareOn = false;
         LocationManager lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
@@ -89,8 +75,6 @@ public class AppPermissionsPlugin extends Plugin {
         obj.put("backgroundLocation", bgLocation ? "granted" : "denied");
         obj.put("notifications", notifications ? "granted" : "denied");
         obj.put("backgroundRun", batteryOk ? "granted" : "denied");
-        obj.put("camera", camera ? "granted" : "denied");
-        obj.put("files", files ? "granted" : "denied");
         return obj;
     }
 
@@ -181,28 +165,6 @@ public class AppPermissionsPlugin extends Plugin {
             }
         }
         call.resolve(buildReport(ctx));
-    }
-
-    @PluginMethod
-    public void requestMediaPermissions(PluginCall call) {
-        Context ctx = getContext();
-        if (ctx == null) {
-            call.reject("Context unavailable");
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            requestPermissionForAliases(
-                new String[] { "camera", "mediaImages" },
-                call,
-                "permissionsCallback"
-            );
-        } else {
-            requestPermissionForAliases(
-                new String[] { "camera", "legacyStorage" },
-                call,
-                "permissionsCallback"
-            );
-        }
     }
 
     @PermissionCallback

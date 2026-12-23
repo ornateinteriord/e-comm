@@ -102,7 +102,11 @@ export const OrderTrackPage: React.FC = () => {
   }
 
   const assignment = order.activeAssignment;
-  const partnerLoc = assignment?.lastKnownLocation || null;
+  const rawPartnerLoc = assignment?.lastKnownLocation || order?.deliveryDetails?.lastKnownLocation || null;
+  const partnerLoc =
+    rawPartnerLoc && typeof rawPartnerLoc.lat === 'number' && typeof rawPartnerLoc.lng === 'number'
+      ? rawPartnerLoc
+      : null;
   const currentRank = statusRank(order.status);
   const isTerminal = ['delivered', 'cancelled', 'failed'].includes(order.status);
   const pickupPin = order.pickupOtp || assignment?.pickupOtp;
@@ -212,6 +216,18 @@ export const OrderTrackPage: React.FC = () => {
           </IconButton>
 
           <Stack direction="row" spacing={1} sx={{ pointerEvents: 'auto' }}>
+            {partnerLoc && !isTerminal && (
+              <Chip
+                size="small"
+                label="● Partner Live"
+                sx={{
+                  bgcolor: 'rgba(16,185,129,0.95)',
+                  color: '#FFFFFF',
+                  fontWeight: 800,
+                  boxShadow: '0 6px 16px rgba(5,150,105,0.28)',
+                }}
+              />
+            )}
             <Chip
               label={`#${order.bookingCode}`}
               className="tnum"

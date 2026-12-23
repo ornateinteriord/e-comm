@@ -101,7 +101,13 @@ export const RideTrackPage: React.FC = () => {
   }
 
   const driver = ride.driverDetails;
-  const driverLoc = driver?.currentLocation?.lat ? driver.currentLocation : null;
+  const driverLoc =
+    driver?.lastKnownLocation?.lat && driver?.lastKnownLocation?.lng
+      ? driver.lastKnownLocation
+      : driver?.currentLocation?.lat && driver?.currentLocation?.lng
+        ? driver.currentLocation
+        : null;
+  const isTerminalRide = ['completed', 'cancelled'].includes(ride.status);
   const currentRank = rankOf(ride.status);
   const canCancel = [
     'payment_pending',
@@ -203,6 +209,18 @@ export const RideTrackPage: React.FC = () => {
           </IconButton>
 
           <Stack direction="row" spacing={1} sx={{ pointerEvents: 'auto' }}>
+            {driverLoc && !isTerminalRide && (
+              <Chip
+                size="small"
+                label="● Driver Live"
+                sx={{
+                  bgcolor: 'rgba(16,185,129,0.95)',
+                  color: '#FFFFFF',
+                  fontWeight: 800,
+                  boxShadow: '0 6px 16px rgba(5,150,105,0.28)',
+                }}
+              />
+            )}
             <Chip
               label={`#${ride.rideCode}`}
               className="tnum"

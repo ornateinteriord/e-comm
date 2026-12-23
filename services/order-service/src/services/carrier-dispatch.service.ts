@@ -186,27 +186,8 @@ export async function fetchEligibleCarrierPartners(options: {
     if (a.partnerId) busyByPartnerId.set(a.partnerId, a.orderNumber);
   }
 
+  // Keep online VayGo partners online until they explicitly switch off duty
   const nowMs = Date.now();
-  const stalePartnerIds: mongoose.Types.ObjectId[] = [];
-  for (const p of rawPartners) {
-    if (
-      p.availabilityStatus === 'online' &&
-      !busyByPartnerId.has(p.partnerId) &&
-      isOnlinePartnerStale(p, nowMs)
-    ) {
-      p.availabilityStatus = 'offline';
-      stalePartnerIds.push(p._id);
-    }
-  }
-  if (stalePartnerIds.length > 0) {
-    await authDb
-      .collection('delivery_partners')
-      .updateMany(
-        { _id: { $in: stalePartnerIds }, availabilityStatus: 'online' },
-        { $set: { availabilityStatus: 'offline' } },
-      )
-      .catch(() => undefined);
-  }
 
   // Rank ALL verified VayGo partners first so we can report nearby alternatives on zero-match
   const allRanked = rankNearestEligiblePartners({

@@ -74,6 +74,7 @@ public class MainActivity extends BridgeActivity {
         AppUpdatePlugin.prepareOtaBeforeBridgeLoad(this);
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(AppPermissionsPlugin.class);
+        registerPlugin(PartnerAlertPlugin.class);
         super.onCreate(savedInstanceState);
         AppUpdatePlugin.startBootWatchdog(getApplicationContext(), getBridge());
 

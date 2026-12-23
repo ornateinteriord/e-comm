@@ -63,7 +63,8 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
       updatePartner({ currentLocation: point });
 
       const now = Date.now();
-      if (!force && now - lastSentRef.current < 15_000) {
+      const minIntervalMs = activeAssignmentId ? 5_000 : 15_000;
+      if (!force && now - lastSentRef.current < minIntervalMs) {
         return point;
       }
       lastSentRef.current = now;
@@ -109,7 +110,7 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
         }
         const pos = await Geolocation.getCurrentPosition({
           enableHighAccuracy: true,
-          maximumAge: 30_000,
+          maximumAge: 5_000,
           timeout: 10_000,
         });
         return await syncLocationToBackend(pos.coords.latitude, pos.coords.longitude, true);
@@ -156,7 +157,7 @@ export function useGeolocationSync(activeAssignmentId?: string | null): Geolocat
           );
           resolve(null);
         },
-        { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
+        { enableHighAccuracy: true, timeout: 10_000, maximumAge: 5_000 },
       );
     });
   }, [isNative, syncLocationToBackend]);

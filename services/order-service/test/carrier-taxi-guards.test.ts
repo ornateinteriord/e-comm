@@ -92,6 +92,7 @@ import {
   updateVayGoPartnerAssignmentStatus,
 } from '../src/controllers/carrier.controller.js';
 import {
+  getTaxiRideById,
   listPartnerTaxiRides,
   updatePartnerTaxiRideStatus,
 } from '../src/controllers/taxi.controller.js';
@@ -387,5 +388,49 @@ describe('VayGo & ODOO Partner State, Geofence & OTP Guards', () => {
     await updatePartnerTaxiRideStatus(reqFarComplete, resFarComplete, nextFn);
     expect(resFarComplete.statusCode).toBe(422);
     expect(resFarComplete.body.error.code).toBe('CUSTOMER_TOO_FAR');
+
+    // Hydrates customer live tracking pin from taxi_partners.currentLocation when ride lastKnownLocation is unset
+    mockTaxiRideFindOne.mockReturnValue({
+      lean: async () => ({
+        _id: '507f1f77bcf86cd799439055',
+        rideCode: 'ODO-LIVE',
+        userId: 'cust-1',
+        status: 'driver_accepted',
+        paymentStatus: 'paid',
+        driverDetails: { partnerId: 'ODO0001', name: 'Raju' },
+      }),
+    });
+    mockPartnerFindOne.mockResolvedValueOnce({
+      partnerId: 'ODO0001',
+      currentLocation: { lat: 12.972, lng: 77.595, updatedAt: new Date().toISOString() },
+    });
+    const reqTrackRide = {
+      params: { id: 'ODO-LIVE' },
+      user: { userId: 'cust-1', role: 'customer' },
+    } as unknown as Request;
+    const resTrackRide = mockRes();
+    await getTaxiRideById(reqTrackRide, resTrackRide, nextFn);
+    expect(resTrackRide.statusCode).toBe(200);
+    expect(resTrackRide.body.data.driverDetails.lastKnownLocation.lat).toBe(12.972);
+    expect(resTrackRide.body.data.driverDetails.currentLocation.lng).toBe(77.595);
+
+    // Fails closed if VayGo pickup coordinates cannot be verified
+    mockPartnerFindOne.mockResolvedValue(activeVayGoPartner);
+    mockCarrierOrderFindOne.mockReturnValue({ select: () => ({ lean: async () => ({ status: 'rider_accepted' }) }) });
+    mockAssignmentFindOne.mockResolvedValue(
+      makeAssignment({
+        status: 'accepted',
+        pickupLocation: { name: 'Unknown', phone: '9999911111', line1: '', city: '', pincode: '' },
+      }),
+    );
+    const reqNoPickupCoords = {
+      params: { id: 'CRR-ASG-1' },
+      user: { userId: '507f1f77bcf86cd799439011', deliveryPartnerId: 'DLV00006', role: 'delivery_partner' },
+      body: { status: 'arrived_pickup', lat: 12.9716, lng: 77.5946 },
+    } as unknown as Request;
+    const resNoPickupCoords = mockRes();
+    await updateVayGoPartnerAssignmentStatus(reqNoPickupCoords, resNoPickupCoords, nextFn);
+    expect(resNoPickupCoords.statusCode).toBe(422);
+    expect(resNoPickupCoords.body.error.code).toBe('PICKUP_COORDS_MISSING');
   });
 });

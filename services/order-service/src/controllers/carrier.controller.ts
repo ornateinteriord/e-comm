@@ -809,29 +809,62 @@ export async function getCarrierBookingById(
       orderId: String(carrierOrder._id),
       status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
     })
-      .select('assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtp pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
+      .select('partnerId assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtp pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
       .lean();
 
     const latestAssignment =
       activeAssignment ||
       (await DeliveryAssignment.findOne({ orderId: String(carrierOrder._id) })
         .sort({ createdAt: -1 })
-        .select('assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtp pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
+        .select('partnerId assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtp pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
         .lean());
+
+    let hydratedAssignment: any = latestAssignment;
+    if (
+      hydratedAssignment?.partnerId &&
+      !['delivered', 'cancelled', 'failed'].includes(String(carrierOrder.status || ''))
+    ) {
+      const authDb = getAuthDbForCarrier();
+      const partnerLocDoc = await authDb
+        .collection('delivery_partners')
+        .findOne(
+          { partnerId: hydratedAssignment.partnerId },
+          { projection: { currentLocation: 1 } },
+        )
+        .catch(() => null);
+      const assignLoc = hydratedAssignment.lastKnownLocation;
+      const partnerLoc = partnerLocDoc?.currentLocation;
+      const assignMs = assignLoc?.updatedAt ? Date.parse(String(assignLoc.updatedAt)) : 0;
+      const partnerMs = partnerLoc?.updatedAt ? Date.parse(String(partnerLoc.updatedAt)) : 0;
+      const bestLoc =
+        partnerLoc?.lat && (!assignLoc?.lat || (Number.isFinite(partnerMs) && partnerMs >= (Number.isFinite(assignMs) ? assignMs : 0)))
+          ? partnerLoc
+          : assignLoc?.lat
+            ? assignLoc
+            : partnerLoc?.lat
+              ? partnerLoc
+              : undefined;
+      if (bestLoc) {
+        hydratedAssignment = {
+          ...hydratedAssignment,
+          lastKnownLocation: bestLoc,
+        };
+      }
+    }
 
     const showPickupOtp =
       !carrierOrder.pickupOtpVerified &&
-      !latestAssignment?.pickupOtpVerified &&
+      !hydratedAssignment?.pickupOtpVerified &&
       !['picked_up', 'in_transit', 'arrived_drop', 'delivered', 'cancelled', 'failed'].includes(
         carrierOrder.status,
       );
     const resolvedPickupOtp = showPickupOtp
-      ? latestAssignment?.pickupOtp || carrierOrder.pickupOtp
+      ? hydratedAssignment?.pickupOtp || carrierOrder.pickupOtp
       : undefined;
 
     const showDeliveryOtp =
-      Boolean(latestAssignment?.deliveryOtp) &&
-      !latestAssignment?.otpVerified &&
+      Boolean(hydratedAssignment?.deliveryOtp) &&
+      !hydratedAssignment?.otpVerified &&
       ['picked_up', 'in_transit', 'arrived_drop'].includes(carrierOrder.status);
 
     res.json({
@@ -840,13 +873,13 @@ export async function getCarrierBookingById(
         ...carrierOrder,
         id: String(carrierOrder._id),
         pickupOtp: resolvedPickupOtp,
-        deliveryOtp: showDeliveryOtp ? latestAssignment?.deliveryOtp : undefined,
-        activeAssignment: latestAssignment
+        deliveryOtp: showDeliveryOtp ? hydratedAssignment?.deliveryOtp : undefined,
+        activeAssignment: hydratedAssignment
           ? {
-              ...latestAssignment,
-              id: String(latestAssignment._id),
+              ...hydratedAssignment,
+              id: String(hydratedAssignment._id),
               pickupOtp: resolvedPickupOtp,
-              deliveryOtp: showDeliveryOtp ? latestAssignment.deliveryOtp : undefined,
+              deliveryOtp: showDeliveryOtp ? hydratedAssignment.deliveryOtp : undefined,
             }
           : null,
       },
@@ -2029,6 +2062,7 @@ export async function updateVayGoPartnerAssignmentStatus(
       dropName: assignment.dropLocation?.name,
       dropLine1: assignment.dropLocation?.line1,
       maxRadiusMeters,
+      requirePickupCoords: true,
     });
     if (!geofence.ok) {
       res.status(422).json({

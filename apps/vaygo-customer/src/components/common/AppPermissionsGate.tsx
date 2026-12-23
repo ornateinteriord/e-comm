@@ -18,7 +18,6 @@ import {
 } from '@mui/material';
 import {
   BatteryChargingFull as BatteryIcon,
-  CameraAlt as CameraIcon,
   LocationOn as GpsIcon,
   MyLocation as BgLocationIcon,
   NotificationsActive as NotificationIcon,
@@ -34,8 +33,6 @@ interface PermissionsReport {
   backgroundLocation: 'granted' | 'denied';
   notifications: 'granted' | 'denied';
   backgroundRun: 'granted' | 'denied';
-  camera: 'granted' | 'denied';
-  files: 'granted' | 'denied';
 }
 
 interface AppPermissionsPluginNative {
@@ -44,7 +41,6 @@ interface AppPermissionsPluginNative {
   requestBackgroundLocation(): Promise<PermissionsReport>;
   requestNotificationPermission(): Promise<PermissionsReport>;
   requestBatteryOptimization(): Promise<PermissionsReport>;
-  requestMediaPermissions(): Promise<PermissionsReport>;
   openLocationSettings(): Promise<void>;
   openAppSettings(): Promise<void>;
 }
@@ -52,7 +48,7 @@ interface AppPermissionsPluginNative {
 const NativePermissions = registerPlugin<AppPermissionsPluginNative>('AppPermissions');
 
 interface PermStep {
-  id: 'gps' | 'background_location' | 'notifications' | 'background_battery' | 'media';
+  id: 'gps' | 'background_location' | 'notifications' | 'background_battery';
   title: string;
   category: string;
   description: string;
@@ -86,17 +82,6 @@ const STEPS: PermStep[] = [
     isSettings: false,
     request: async () => { await NativePermissions.requestNotificationPermission(); },
   },
-
-  {
-    id: 'media',
-    title: 'Camera & Photos Access',
-    category: 'Profile & Support Uploads',
-    description: 'Lets you attach photos when updating your profile or contacting support.',
-    actionLabel: 'Allow Camera & Photos',
-    isGranted: (r) => r.camera === 'granted' && r.files === 'granted',
-    isSettings: false,
-    request: async () => { await NativePermissions.requestMediaPermissions(); },
-  },
 ];
 
 const STEP_ICONS: Record<PermStep['id'], React.ReactNode> = {
@@ -104,7 +89,6 @@ const STEP_ICONS: Record<PermStep['id'], React.ReactNode> = {
   background_location: <BgLocationIcon />,
   notifications: <NotificationIcon />,
   background_battery: <BatteryIcon />,
-  media: <CameraIcon />,
 };
 
 const DISMISS_KEY = 'vaygo_customer_perms_wizard_done';
