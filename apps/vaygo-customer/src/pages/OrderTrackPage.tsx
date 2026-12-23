@@ -157,9 +157,13 @@ export const OrderTrackPage: React.FC = () => {
   };
 
   const handleShareTrip = async () => {
-    const shareText = `Track my VayGo cargo #${order.bookingCode} (${order.vehicleLabel}): ${window.location.href}`;
+    const rawOrigin = window.location.origin;
+    const isLocalHost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawOrigin) || !rawOrigin.startsWith('http');
+    const shareOrigin = isLocalHost ? 'https://www.vaygo.biz' : rawOrigin;
+    const shareUrl = `${shareOrigin}${window.location.pathname}`;
+    const shareText = `Track my VayGo cargo #${order.bookingCode} (${order.vehicleLabel}): ${shareUrl}`;
     if (navigator.share) {
-      await navigator.share({ title: `VayGo #${order.bookingCode}`, text: shareText, url: window.location.href }).catch(() => undefined);
+      await navigator.share({ title: `VayGo #${order.bookingCode}`, text: shareText, url: shareUrl }).catch(() => undefined);
     } else if (navigator.clipboard) {
       await navigator.clipboard.writeText(shareText).catch(() => undefined);
       setActionMsg({ type: 'success', text: 'Live tracking link copied to clipboard.' });

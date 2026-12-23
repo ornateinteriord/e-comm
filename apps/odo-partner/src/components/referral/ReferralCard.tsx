@@ -19,8 +19,14 @@ export const ReferralCard: React.FC<{
 
   if (!sponsorCode) return null;
 
+  const rawOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const isLocalHost =
+    !rawOrigin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawOrigin) || !rawOrigin.startsWith('http');
   const customerOrigin = (import.meta.env.VITE_ODOTAXI_CUSTOMER_URL || 'https://www.odootaxi.com').replace(/\/+$/, '');
-  const partnerOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://partner.odootaxi.com';
+  const partnerOrigin = (
+    import.meta.env.VITE_ODOTAXI_PARTNER_URL ||
+    (isLocalHost ? 'https://partner.odootaxi.com' : rawOrigin)
+  ).replace(/\/+$/, '');
   const effectiveRole = isPartner ? targetRole : 'customer';
   const baseUrl = effectiveRole === 'partner' ? partnerOrigin : customerOrigin;
   const referralLink = `${baseUrl}/register?ref=${encodeURIComponent(sponsorCode)}`;
