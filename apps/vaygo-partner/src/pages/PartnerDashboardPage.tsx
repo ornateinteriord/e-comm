@@ -48,6 +48,7 @@ import { useGeolocationSync } from '@/hooks/useGeolocationSync';
 import { api, getApiErrorMessage } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { openGoogleMapsNavigation } from '@/utils/googleMaps';
+import { registerBackHandler } from '@/utils/nativeBack';
 import {
   evaluateStopGeofence,
   formatDestinationZone,
@@ -93,6 +94,24 @@ export const PartnerDashboardPage: React.FC = () => {
   const [otpDialogMode, setOtpDialogMode] = useState<'pickup' | 'delivery' | null>(null);
   const [issueDialogOpen, setIssueDialogOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (otpDialogMode !== null) {
+        setOtpDialogMode(null);
+        return true;
+      }
+      if (issueDialogOpen) {
+        setIssueDialogOpen(false);
+        return true;
+      }
+      if (feedTab === 'history') {
+        setFeedTab('active');
+        return true;
+      }
+      return false;
+    });
+  }, [otpDialogMode, issueDialogOpen, feedTab]);
 
   useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);

@@ -34,6 +34,7 @@ import {
 import { BookingAuthSheet } from '@/components/auth/BookingAuthSheet';
 import { fetchCurrentGpsAddress } from '@/utils/gpsAddress';
 import { launchTaxiRazorpayCheckout } from '@/utils/razorpay';
+import { registerBackHandler } from '@/utils/nativeBack';
 import { isNativeApp } from '@/utils/platform';
 
 interface TaxiQuoteOption {
@@ -90,6 +91,25 @@ export const BookPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [riderPhoneOverride, setRiderPhoneOverride] = useState('');
+
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (pickerTarget !== null) {
+        setPickerTarget(null);
+        return true;
+      }
+      if (authSheetOpen) {
+        pendingResumeRef.current = false;
+        setAuthSheetOpen(false);
+        return true;
+      }
+      if (step === 'rides') {
+        setStep('route');
+        return true;
+      }
+      return false;
+    });
+  }, [pickerTarget, authSheetOpen, step]);
 
   // Pre-fill passenger contact details when signed in
   useEffect(() => {

@@ -18,6 +18,8 @@ import { ProfilePage } from '@/pages/ProfilePage';
 import { RidesPage } from '@/pages/RidesPage';
 import { RideTrackPage } from '@/pages/RideTrackPage';
 import { queryClient } from '@/services/queryClient';
+import { useAuthStore } from '@/store/useAuthStore';
+import { consumeNativeBack } from '@/utils/nativeBack';
 import { isNativeApp } from '@/utils/platform';
 
 function CustomerLifecycleGuards() {
@@ -51,13 +53,19 @@ function CustomerLifecycleGuards() {
 
     const backHandle = CapApp.addListener('backButton', ({ canGoBack }) => {
       if (!active) return;
+      if (consumeNativeBack()) return;
       const cur = pathRef.current;
-      if (cur !== '/' && cur !== '/book' && cur !== '/login') {
-        if (canGoBack || window.history.length > 1) navigateRef.current(-1);
-        else navigateRef.current('/', { replace: true });
+      if (cur !== '/') {
+        if ((cur === '/login' || cur === '/register') && !useAuthStore.getState().role) {
+          navigateRef.current('/', { replace: true });
+        } else if (canGoBack && window.history.length > 1) {
+          navigateRef.current(-1);
+        } else {
+          navigateRef.current('/', { replace: true });
+        }
         return;
       }
-      if (canGoBack && cur !== '/' && cur !== '/book') navigateRef.current(-1);
+      if (canGoBack) navigateRef.current(-1);
       else void CapApp.exitApp();
     });
 

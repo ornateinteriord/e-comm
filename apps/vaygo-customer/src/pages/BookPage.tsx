@@ -42,6 +42,7 @@ import {
 import { BookingAuthSheet } from '@/components/auth/BookingAuthSheet';
 import { fetchCurrentGpsAddress } from '@/utils/gpsAddress';
 import { launchVayGoRazorpayCheckout } from '@/utils/razorpay';
+import { registerBackHandler } from '@/utils/nativeBack';
 import { isNativeApp } from '@/utils/platform';
 
 interface NearbyAlternative {
@@ -138,6 +139,33 @@ export const BookPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [pendingUnpaidId, setPendingUnpaidId] = useState<string | null>(null);
+
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (pickerTarget !== null) {
+        setPickerTarget(null);
+        return true;
+      }
+      if (authSheetOpen) {
+        pendingResumeRef.current = false;
+        setAuthSheetOpen(false);
+        return true;
+      }
+      if (mobileAltOpen) {
+        setMobileAltOpen(false);
+        return true;
+      }
+      if (stage === 'checkout') {
+        setStage('vehicles');
+        return true;
+      }
+      if (stage === 'vehicles') {
+        setStage('locations');
+        return true;
+      }
+      return false;
+    });
+  }, [pickerTarget, authSheetOpen, mobileAltOpen, stage]);
 
   // Respect query params cleanly (?mode=packers)
   useEffect(() => {

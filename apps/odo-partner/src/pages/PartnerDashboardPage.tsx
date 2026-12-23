@@ -45,6 +45,7 @@ import { useGeolocationSync } from '@/hooks/useGeolocationSync';
 import { api, getApiErrorMessage } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { openGoogleMapsNavigation } from '@/utils/googleMaps';
+import { registerBackHandler } from '@/utils/nativeBack';
 import {
   calculateStopDistanceMeters,
   evaluateStopGeofence,
@@ -84,6 +85,24 @@ export const PartnerDashboardPage: React.FC = () => {
   const [startOtpOpen, setStartOtpOpen] = useState(false);
   const [issueOpen, setIssueOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (startOtpOpen) {
+        setStartOtpOpen(false);
+        return true;
+      }
+      if (issueOpen) {
+        setIssueOpen(false);
+        return true;
+      }
+      if (feedTab === 'history') {
+        setFeedTab('active');
+        return true;
+      }
+      return false;
+    });
+  }, [startOtpOpen, issueOpen, feedTab]);
 
   useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);

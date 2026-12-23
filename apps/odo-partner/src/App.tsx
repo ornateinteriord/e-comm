@@ -16,6 +16,8 @@ import { PartnerDashboardPage } from '@/pages/PartnerDashboardPage';
 import { PolicyPage } from '@/pages/PolicyPage';
 import { ProfilePage } from '@/pages/ProfilePage';
 import { queryClient } from '@/services/queryClient';
+import { useAuthStore } from '@/store/useAuthStore';
+import { consumeNativeBack } from '@/utils/nativeBack';
 
 function PartnerLifecycleGuards() {
   const navigate = useNavigate();
@@ -54,9 +56,11 @@ function PartnerLifecycleGuards() {
 
     const backHandle = CapApp.addListener('backButton', ({ canGoBack }) => {
       if (!active) return;
+      if (consumeNativeBack()) return;
       const cur = pathRef.current;
-      if (cur !== '/' && cur !== '/login') {
-        if (canGoBack || window.history.length > 1) navigateRef.current(-1);
+      const signedIn = Boolean(useAuthStore.getState().role);
+      if (cur !== '/' && (cur !== '/login' || signedIn)) {
+        if (canGoBack && window.history.length > 1) navigateRef.current(-1);
         else navigateRef.current('/', { replace: true });
         return;
       }

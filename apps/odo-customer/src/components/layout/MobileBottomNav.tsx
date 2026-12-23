@@ -20,9 +20,11 @@ export const MobileBottomNav: React.FC = () => {
     ? '/rides'
     : location.pathname.startsWith('/profile')
       ? '/profile'
-      : location.pathname.startsWith('/book') || (native && location.pathname === '/')
-        ? '/book'
-        : '/';
+      : native && location.pathname === '/'
+        ? '/'
+        : location.pathname.startsWith('/book')
+          ? '/book'
+          : '/';
 
   return (
     <Paper
