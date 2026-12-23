@@ -1,64 +1,62 @@
 import React, { useState } from 'react';
-import { Link as RouterLink, Navigate, useParams } from 'react-router';
+import { Navigate, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
+  Avatar,
   Box,
   Button,
-  Card,
   Chip,
   CircularProgress,
   Container,
   Divider,
-  Grid,
+  IconButton,
   Stack,
-  Step,
-  StepLabel,
-  Stepper,
+  TextField,
   Typography,
 } from '@mui/material';
 import {
   ArrowBack as BackIcon,
-  Call as CallIcon,
-  Cancel as CancelIcon,
-  CheckCircle as VerifiedIcon,
-  LocalShipping as TruckIcon,
+  CheckCircle as DoneIcon,
+  Close as CancelIcon,
+  Lock as PayIcon,
+  Phone as PhoneIcon,
   Refresh as RefreshIcon,
+  Share as ShareIcon,
+  VerifiedUser as ShieldIcon,
 } from '@mui/icons-material';
-import { MapLibreRouteMap } from '@/components/map/MapLibreRouteMap';
 import { api, getApiErrorMessage } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
+import { MapLibreRouteMap } from '@/components/map/MapLibreRouteMap';
 import { launchVayGoRazorpayCheckout } from '@/utils/razorpay';
 
-const STEPS = ['Confirmed', 'Assigned', 'Accepted', 'Picked Up', 'In Transit', 'Delivered'];
+const MILESTONES = [
+  { key: 'payment_pending', label: 'Payment Pending', sub: 'Complete prepaid checkout to dispatch' },
+  { key: 'searching_rider', label: 'Finding Partner', sub: 'Scanning nearest verified VayGo fleet' },
+  { key: 'partner_assigned', label: 'Partner Assigned', sub: 'Driver is heading to your pickup point' },
+  { key: 'arrived_pickup', label: 'At Pickup', sub: 'Verify rider’s 4-digit Pickup OTP to start' },
+  { key: 'picked_up', label: 'Cargo Loaded', sub: 'Dispatch verified · heading to destination' },
+  { key: 'in_transit', label: 'In Transit', sub: 'On the way to drop location' },
+  { key: 'arrived_drop', label: 'At Drop', sub: 'Share Delivery OTP after unloading check' },
+  { key: 'delivered', label: 'Delivered', sub: 'POD completed & trip settled' },
+];
 
-function getStepIndex(status?: string): number {
-  switch (status) {
-    case 'searching_rider':
-      return 0;
-    case 'rider_assigned':
-      return 1;
-    case 'rider_accepted':
-    case 'arrived_pickup':
-      return 2;
-    case 'picked_up':
-      return 3;
-    case 'in_transit':
-    case 'arrived_drop':
-      return 4;
-    case 'delivered':
-      return 5;
-    default:
-      return 0;
-  }
-}
+const statusRank = (s: string) => {
+  const idx = MILESTONES.findIndex((m) => m.key === s);
+  return idx === -1 ? 0 : idx;
+};
+
+const rupees = (paise?: number) => `₹${Math.round((paise || 0) / 100)}`;
 
 export const OrderTrackPage: React.FC = () => {
-  const { id } = useParams();
-  const queryClient = useQueryClient();
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
   const { role, user } = useAuthStore();
-  const [actionError, setActionError] = useState('');
-  const [busy, setBusy] = useState(false);
+
+  const [pickupOtp, setPickupOtp] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionMsg, setActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const {
     data: order,
@@ -66,259 +64,499 @@ export const OrderTrackPage: React.FC = () => {
     isError,
     error,
     refetch,
-  } = useQuery<any | null>({
-    queryKey: ['vaygo-order-detail', id],
+  } = useQuery<any>({
+    queryKey: ['vaygo-order', id],
     queryFn: async () => {
       const resp = await api.get(`/carrier/orders/${id}`);
-      return resp.data?.data || null;
+      return resp.data?.data;
     },
     enabled: role === 'customer' && Boolean(id),
-    refetchInterval: 8_000,
-    placeholderData: (prev: any) => prev,
+    refetchInterval: (q) => {
+      const st = q.state.data?.status;
+      return st === 'delivered' || st === 'cancelled' || st === 'failed' ? false : 5000;
+    },
   });
 
   if (role !== 'customer') return <Navigate to="/login" replace />;
 
-  const handleCancel = async () => {
-    if (!order) return;
-    setBusy(true);
-    setActionError('');
-    try {
-      await api.post(`/carrier/orders/${order.id || order._id}/cancel`, { reason: 'Cancelled by customer' });
-      void queryClient.invalidateQueries({ queryKey: ['vaygo-order-detail', id] });
-      void queryClient.invalidateQueries({ queryKey: ['vaygo-orders'] });
-    } catch (err) {
-      setActionError(getApiErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+  if (isLoading) {
+    return (
+      <Box sx={{ py: 12, textAlign: 'center' }}>
+        <CircularProgress color="secondary" />
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+          Loading live shipment telemetry...
+        </Typography>
+      </Box>
+    );
+  }
 
-  const handleRetryPayment = async () => {
-    if (!order) return;
-    setBusy(true);
-    setActionError('');
+  if (isError || !order) {
+    return (
+      <Container maxWidth="sm" sx={{ py: 6 }}>
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {getApiErrorMessage(error, 'Could not load this booking.')}
+        </Alert>
+        <Button variant="outlined" onClick={() => navigate('/orders')}>
+          Back to Bookings
+        </Button>
+      </Container>
+    );
+  }
+
+  const assignment = order.activeAssignment;
+  const partnerLoc = assignment?.lastKnownLocation || null;
+  const currentRank = statusRank(order.status);
+  const isTerminal = ['delivered', 'cancelled', 'failed'].includes(order.status);
+  const canVerifyPickupOtp =
+    ['partner_assigned', 'arrived_pickup'].includes(order.status) && !assignment?.pickupOtpVerified;
+  const deliveryOtp = order.deliveryOtp || assignment?.deliveryOtp;
+  const canCancel = ['payment_pending', 'searching_rider', 'partner_assigned', 'arrived_pickup'].includes(
+    order.status,
+  );
+
+  const handlePayNow = async () => {
+    setActionBusy(true);
+    setActionMsg(null);
     try {
       await launchVayGoRazorpayCheckout({
         booking: order,
         userEmail: user?.email,
         onSuccess: async () => {
-          void queryClient.invalidateQueries({ queryKey: ['vaygo-order-detail', id] });
-          setBusy(false);
+          setActionBusy(false);
+          await qc.invalidateQueries({ queryKey: ['vaygo-order', id] });
+          await refetch();
         },
         onError: (msg) => {
-          setActionError(msg);
-          setBusy(false);
+          setActionBusy(false);
+          setActionMsg({ type: 'error', text: msg });
         },
-        onDismiss: () => setBusy(false),
+        onDismiss: () => setActionBusy(false),
       });
     } catch (err) {
-      setActionError(getApiErrorMessage(err));
-      setBusy(false);
+      setActionBusy(false);
+      setActionMsg({ type: 'error', text: getApiErrorMessage(err) });
     }
   };
 
-  if (isLoading) {
-    return (
-      <Box sx={{ py: 12, textAlign: 'center' }}><CircularProgress color="secondary" /></Box>
-    );
-  }
+  const handleVerifyPickupOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = pickupOtp.replace(/\D/g, '').slice(0, 4);
+    if (clean.length !== 4) {
+      setActionMsg({ type: 'error', text: 'Enter the 4-digit Pickup OTP shown on your rider’s phone.' });
+      return;
+    }
+    setActionBusy(true);
+    setActionMsg(null);
+    try {
+      await api.post(`/carrier/orders/${id}/verify-pickup-otp`, { otp: clean });
+      setPickupOtp('');
+      setActionMsg({ type: 'success', text: 'Pickup OTP verified! Rider can now begin transit.' });
+      await refetch();
+    } catch (err) {
+      setActionMsg({ type: 'error', text: getApiErrorMessage(err) });
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
-  if (!order) {
-    return (
-      <Container maxWidth="sm" sx={{ py: 6 }}>
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {isError ? getApiErrorMessage(error) : 'Order not found.'}
-        </Alert>
-        <Button component={RouterLink} to="/orders" variant="contained">Back to Orders</Button>
-      </Container>
-    );
-  }
+  const handleCancelOrder = async () => {
+    setActionBusy(true);
+    setActionMsg(null);
+    try {
+      await api.post(`/carrier/orders/${id}/cancel`, { reason: 'Cancelled by customer' });
+      setActionMsg({ type: 'success', text: 'Booking cancelled. Any prepaid amount will be refunded.' });
+      await refetch();
+    } catch (err) {
+      setActionMsg({ type: 'error', text: getApiErrorMessage(err) });
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
-  const riderLoc = order.activeAssignment?.lastKnownLocation || order.deliveryDetails?.lastKnownLocation;
-  const driverName = order.activeAssignment?.partnerName || order.deliveryDetails?.partnerName;
-  const driverPhone = order.activeAssignment?.partnerPhone || order.deliveryDetails?.partnerPhone;
-  const vehicleNo = order.activeAssignment?.vehicleNumber || order.deliveryDetails?.vehicleNumber;
-  const canCancel = ['payment_pending', 'searching_rider', 'rider_assigned', 'rider_accepted', 'arrived_pickup'].includes(order.status);
-  const deliveryOtp = order.deliveryOtp || order.activeAssignment?.deliveryOtp;
-  const podPhoto = order.activeAssignment?.podPhotoUrl || order.deliveryDetails?.podPhotoUrl;
-  const podRecipient = order.activeAssignment?.podRecipientName || order.deliveryDetails?.podRecipientName;
+  const handleShareTrip = async () => {
+    const shareText = `Track my VayGo cargo #${order.bookingCode} (${order.vehicleLabel}): ${window.location.href}`;
+    if (navigator.share) {
+      await navigator.share({ title: `VayGo #${order.bookingCode}`, text: shareText, url: window.location.href }).catch(() => undefined);
+    } else if (navigator.clipboard) {
+      await navigator.clipboard.writeText(shareText).catch(() => undefined);
+      setActionMsg({ type: 'success', text: 'Live tracking link copied to clipboard.' });
+    }
+  };
+
+  const visibleMilestones = MILESTONES.filter(
+    (m) => m.key !== 'payment_pending' || order.status === 'payment_pending',
+  );
 
   return (
-    <Box sx={{ bgcolor: '#F8FAFC', minHeight: 'calc(100vh - 64px)', pb: { xs: 10, md: 6 } }}>
-      <Box sx={{ height: { xs: 270, md: 360 } }}>
+    <Box sx={{ bgcolor: '#F8FAFC', minHeight: 'calc(100dvh - 58px)', pb: { xs: 10, md: 6 } }}>
+      {/* Full-bleed Live Telemetry Map */}
+      <Box sx={{ position: 'relative', height: { xs: '44vh', md: '48vh' }, minHeight: 290 }}>
         <MapLibreRouteMap
           pickup={order.pickupLocation}
           drop={order.dropLocation}
-          riderLocation={riderLoc}
+          riderLocation={partnerLoc}
           height="100%"
+          borderRadius={0}
         />
+
+        {/* Floating Top Overlay Controls */}
+        <Box
+          sx={{
+            position: 'absolute',
+            top: 14,
+            left: 14,
+            right: 14,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            pointerEvents: 'none',
+          }}
+        >
+          <IconButton
+            onClick={() => navigate('/orders')}
+            sx={{
+              pointerEvents: 'auto',
+              bgcolor: 'rgba(255,255,255,0.95)',
+              boxShadow: '0 6px 16px rgba(15,23,42,0.18)',
+              '&:hover': { bgcolor: '#FFFFFF' },
+            }}
+          >
+            <BackIcon sx={{ color: '#0F172A' }} />
+          </IconButton>
+
+          <Stack direction="row" spacing={1} sx={{ pointerEvents: 'auto' }}>
+            <Chip
+              label={`#${order.bookingCode}`}
+              className="tnum"
+              sx={{
+                bgcolor: 'rgba(15,23,42,0.92)',
+                color: '#FFFFFF',
+                fontWeight: 900,
+                boxShadow: '0 6px 16px rgba(15,23,42,0.2)',
+              }}
+            />
+            <IconButton
+              size="small"
+              onClick={() => void refetch()}
+              sx={{
+                bgcolor: 'rgba(255,255,255,0.95)',
+                boxShadow: '0 6px 16px rgba(15,23,42,0.18)',
+                '&:hover': { bgcolor: '#FFFFFF' },
+              }}
+            >
+              <RefreshIcon sx={{ fontSize: 18, color: '#0F172A' }} />
+            </IconButton>
+          </Stack>
+        </Box>
       </Box>
 
-      <Container maxWidth="md" sx={{ mt: -3, position: 'relative', zIndex: 5 }}>
-        <Stack spacing={2}>
-          <Card sx={{ p: { xs: 2, sm: 3 } }}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <Button component={RouterLink} to="/orders" size="small" color="inherit" sx={{ minWidth: 32, px: 0.5 }}>
-                  <BackIcon fontSize="small" />
-                </Button>
-                <Box>
-                  <Typography variant="h6" fontWeight={800} className="tnum">#{order.bookingCode}</Typography>
-                  <Typography variant="caption" className="tnum" color="text.secondary" fontWeight={600}>
-                    {order.vehicleLabel} · {order.distanceKm} km · ₹{Math.round((order.pricing?.grandTotalPaise || 0) / 100)}
-                  </Typography>
-                </Box>
-              </Stack>
-              <Stack direction="row" spacing={1} alignItems="center">
+      {/* Overlapping Studio Bottom Sheet */}
+      <Container maxWidth="md" sx={{ position: 'relative', zIndex: 10, mt: -3, px: { xs: 0, sm: 2 } }}>
+        <Box
+          sx={{
+            bgcolor: '#FFFFFF',
+            borderTopLeftRadius: 24,
+            borderTopRightRadius: 24,
+            borderRadius: { sm: 4 },
+            border: '1px solid #E2E8F0',
+            boxShadow: '0 -10px 30px -15px rgba(15,23,42,0.2)',
+            p: { xs: 2.25, sm: 3 },
+          }}
+        >
+          <Box sx={{ width: 38, height: 4, borderRadius: 99, bgcolor: '#CBD5E1', mx: 'auto', mb: 2, display: { sm: 'none' } }} />
+
+          <Stack spacing={2.25}>
+            {/* Status Headline & Price */}
+            <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1.5}>
+              <Box>
                 <Chip
                   size="small"
-                  color={order.status === 'delivered' ? 'success' : order.status === 'cancelled' || order.status === 'failed' ? 'error' : 'secondary'}
-                  label={String(order.status || '').replace(/_/g, ' ')}
-                  sx={{ fontWeight: 800, textTransform: 'capitalize' }}
+                  color={
+                    order.status === 'delivered'
+                      ? 'success'
+                      : order.status === 'cancelled' || order.status === 'failed'
+                        ? 'error'
+                        : 'secondary'
+                  }
+                  label={String(order.status || '').replace(/_/g, ' ').toUpperCase()}
+                  sx={{ fontWeight: 900, fontSize: '0.68rem', letterSpacing: '0.04em', mb: 0.75 }}
                 />
-                <Button size="small" variant="outlined" onClick={() => void refetch()} sx={{ minWidth: 36, px: 1 }}>
-                  <RefreshIcon fontSize="small" />
-                </Button>
-              </Stack>
+                <Typography variant="h6" fontWeight={900} color="#0F172A">
+                  {order.vehicleLabel} · {order.distanceKm} km
+                </Typography>
+              </Box>
+              <Box textAlign="right">
+                <Typography variant="h6" fontWeight={900} className="tnum" color="#DC2626">
+                  {rupees(order.pricing?.grandTotalPaise)}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                  {order.paymentStatus === 'paid' ? 'Prepaid · Paid' : String(order.paymentStatus || 'pending')}
+                </Typography>
+              </Box>
             </Stack>
 
-            {actionError && <Alert severity="error" sx={{ mt: 2 }}>{actionError}</Alert>}
-
-            {order.status === 'payment_pending' && (
-              <Alert
-                severity="warning"
-                sx={{ mt: 2, borderRadius: 2 }}
-                action={
-                  <Button size="small" variant="contained" color="secondary" disabled={busy} onClick={() => void handleRetryPayment()}>
-                    Pay Now
-                  </Button>
-                }
-              >
-                Prepaid payment pending. Complete payment to assign a VayGo partner.
+            {actionMsg && (
+              <Alert severity={actionMsg.type} onClose={() => setActionMsg(null)}>
+                {actionMsg.text}
               </Alert>
             )}
 
-            {order.status !== 'cancelled' && order.status !== 'payment_pending' && (
-              <Box sx={{ mt: 3, overflowX: 'auto' }}>
-                <Stepper activeStep={getStepIndex(order.status)} alternativeLabel sx={{ minWidth: 420 }}>
-                  {STEPS.map((label) => (
-                    <Step key={label}>
-                      <StepLabel>{label}</StepLabel>
-                    </Step>
-                  ))}
-                </Stepper>
-              </Box>
-            )}
-
-            {order.pickupOtp && !order.pickupOtpVerified && order.status !== 'cancelled' && order.status !== 'payment_pending' && (
-              <Box sx={{ mt: 2.5, p: 2, borderRadius: 2.5, bgcolor: '#0F172A', color: '#FFFFFF', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1.5 }}>
-                <Box>
-                  <Typography variant="caption" sx={{ color: '#94A3B8', fontWeight: 800, letterSpacing: '0.06em' }}>
-                    STEP 1 · PICKUP HANDOVER OTP
-                  </Typography>
-                  <Typography variant="body2" sx={{ color: '#E2E8F0', fontSize: '0.82rem' }}>
-                    Share this code with your VayGo partner when they arrive at pickup.
-                  </Typography>
-                </Box>
-                <Typography variant="h4" fontWeight={900} className="tnum" sx={{ letterSpacing: '0.18em', color: '#FCA5A5', flexShrink: 0 }}>
-                  {order.pickupOtp}
+            {/* Payment Pending Action Banner */}
+            {order.status === 'payment_pending' && (
+              <Box sx={{ p: 2, borderRadius: 3, bgcolor: '#FEF2F2', border: '1px solid #FECACA' }}>
+                <Typography variant="subtitle2" fontWeight={800} color="#991B1B" sx={{ mb: 0.5 }}>
+                  Prepaid Payment Required
                 </Typography>
-              </Box>
-            )}
-
-            {deliveryOtp && ['picked_up', 'in_transit', 'arrived_drop'].includes(order.status) && (
-              <Box sx={{ mt: 2.5, p: 2, borderRadius: 2.5, bgcolor: '#064E3B', color: '#FFFFFF', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1.5 }}>
-                <Box>
-                  <Typography variant="caption" sx={{ color: '#6EE7B7', fontWeight: 800, letterSpacing: '0.06em' }}>
-                    STEP 2 · DELIVERY COMPLETION OTP
-                  </Typography>
-                  <Typography variant="body2" sx={{ color: '#D1FAE5', fontSize: '0.82rem' }}>
-                    Share this 4-digit OTP with your partner only upon safe delivery at drop.
-                  </Typography>
-                </Box>
-                <Typography variant="h4" fontWeight={900} className="tnum" sx={{ letterSpacing: '0.18em', color: '#FFFFFF', flexShrink: 0 }}>
-                  {deliveryOtp}
+                <Typography variant="caption" color="#7F1D1D" display="block" sx={{ mb: 1.5 }}>
+                  Finish Razorpay checkout to dispatch the nearest VayGo partner immediately.
                 </Typography>
-              </Box>
-            )}
-          </Card>
-
-          {order.status === 'delivered' && (
-            <Card sx={{ p: 2.5, borderColor: '#A7F3D0', bgcolor: '#ECFDF5' }}>
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-                <VerifiedIcon sx={{ color: '#059669' }} />
-                <Typography fontWeight={800} color="#065F46">Delivered &amp; Proof Verified</Typography>
-              </Stack>
-              <Typography variant="body2" color="#047857">
-                Received by <strong>{podRecipient || order.dropLocation?.name || 'Receiver'}</strong>
-                {order.deliveredAt ? ` on ${new Date(order.deliveredAt).toLocaleString('en-IN')}` : ''}.
-              </Typography>
-              {podPhoto && (
-                <Box component="img" src={podPhoto} alt="Proof of delivery" sx={{ mt: 1.5, maxHeight: 180, borderRadius: 2, border: '1px solid #A7F3D0' }} />
-              )}
-            </Card>
-          )}
-
-          {driverName ? (
-            <Card sx={{ p: 2.5 }}>
-              <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
-                <Stack direction="row" spacing={1.5} alignItems="center">
-                  <Box sx={{ width: 44, height: 44, borderRadius: '12px', bgcolor: '#FEF2F2', color: '#DC2626', display: 'grid', placeItems: 'center' }}>
-                    <TruckIcon />
-                  </Box>
-                  <Box>
-                    <Typography fontWeight={800}>{driverName}</Typography>
-                    <Typography variant="caption" color="text.secondary" fontWeight={600}>
-                      {order.vehicleLabel} {vehicleNo ? `· ${vehicleNo}` : ''}
-                    </Typography>
-                  </Box>
-                </Stack>
-                {driverPhone && (
-                  <Button component="a" href={`tel:${driverPhone}`} variant="contained" startIcon={<CallIcon />} sx={{ fontWeight: 800 }}>
-                    Call
-                  </Button>
-                )}
-              </Stack>
-            </Card>
-          ) : order.status === 'searching_rider' ? (
-            <Card sx={{ p: 2.5, textAlign: 'center' }}>
-              <CircularProgress size={26} color="secondary" sx={{ mb: 1 }} />
-              <Typography fontWeight={800}>Searching for the nearest VayGo partner…</Typography>
-              <Typography variant="caption" color="text.secondary">Updates automatically every few seconds.</Typography>
-            </Card>
-          ) : null}
-
-          <Card sx={{ p: 2.5 }}>
-            <Grid container spacing={2}>
-              <Grid item xs={12} sm={6}>
-                <Typography variant="caption" fontWeight={800} color="#059669">PICKUP</Typography>
-                <Typography variant="body2" fontWeight={700}>{order.pickupLocation?.line1}</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {order.pickupLocation?.city} · {order.pickupLocation?.pincode}
-                </Typography>
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <Typography variant="caption" fontWeight={800} color="#DC2626">DROP</Typography>
-                <Typography variant="body2" fontWeight={700}>{order.dropLocation?.line1}</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {order.dropLocation?.city} · {order.dropLocation?.pincode}
-                </Typography>
-              </Grid>
-            </Grid>
-            <Divider sx={{ my: 2 }} />
-            <Stack direction="row" justifyContent="space-between" alignItems="center">
-              <Typography variant="body2" color="text.secondary">
-                Payment: <strong>{String(order.paymentStatus || '').toUpperCase()}</strong> ({order.paymentMethod})
-              </Typography>
-              {canCancel && (
-                <Button size="small" color="error" variant="outlined" startIcon={<CancelIcon />} disabled={busy} onClick={() => void handleCancel()}>
-                  Cancel Booking
+                <Button
+                  fullWidth
+                  variant="contained"
+                  color="secondary"
+                  disabled={actionBusy}
+                  startIcon={<PayIcon />}
+                  onClick={handlePayNow}
+                  sx={{ fontWeight: 900 }}
+                >
+                  Pay {rupees(order.pricing?.grandTotalPaise)} via Razorpay
                 </Button>
-              )}
+              </Box>
+            )}
+
+            {/* Searching Radar Pulse Card */}
+            {order.status === 'searching_rider' && (
+              <Box
+                sx={{
+                  p: 2,
+                  borderRadius: 3,
+                  bgcolor: '#FFFBEB',
+                  border: '1px solid #FDE68A',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1.75,
+                }}
+              >
+                <CircularProgress size={26} sx={{ color: '#D97706', flexShrink: 0 }} />
+                <Box>
+                  <Typography variant="subtitle2" fontWeight={800} color="#92400E">
+                    Matching Nearby VayGo Partner...
+                  </Typography>
+                  <Typography variant="caption" color="#78350F">
+                    Notifying active {order.vehicleLabel} partners near your pickup. Auto-refreshing every 5s.
+                  </Typography>
+                </Box>
+              </Box>
+            )}
+
+            {/* Signature OTP Boxes: Pickup Verification OR Delivery Handshake */}
+            {canVerifyPickupOtp && (
+              <Box
+                component="form"
+                onSubmit={handleVerifyPickupOtp}
+                sx={{ p: 2, borderRadius: 3, bgcolor: '#ECFDF5', border: '1px solid #A7F3D0' }}
+              >
+                <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mb: 0.5 }}>
+                  <ShieldIcon sx={{ fontSize: 17, color: '#059669' }} />
+                  <Typography variant="subtitle2" fontWeight={900} color="#065F46">
+                    Verify Partner’s Pickup OTP
+                  </Typography>
+                </Stack>
+                <Typography variant="caption" color="#047857" display="block" sx={{ mb: 1.25 }}>
+                  Ask your assigned partner for their 4-digit Pickup PIN when they arrive to unlock dispatch.
+                </Typography>
+                <Stack direction="row" spacing={1}>
+                  <TextField
+                    size="small"
+                    placeholder="4-digit PIN"
+                    value={pickupOtp}
+                    onChange={(e) => setPickupOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    inputProps={{
+                      maxLength: 4,
+                      style: { textAlign: 'center', fontWeight: 900, letterSpacing: '0.35em', fontSize: '1.1rem' },
+                    }}
+                    sx={{ width: 150, bgcolor: '#FFFFFF' }}
+                  />
+                  <Button type="submit" variant="contained" color="success" disabled={actionBusy} sx={{ fontWeight: 900, flex: 1 }}>
+                    Verify Pickup
+                  </Button>
+                </Stack>
+              </Box>
+            )}
+
+            {deliveryOtp && (
+              <Box sx={{ p: 2, borderRadius: 3, bgcolor: '#0F172A', color: '#FFFFFF' }}>
+                <Typography variant="caption" fontWeight={800} sx={{ letterSpacing: '0.06em', color: '#CBD5E1', display: 'block', mb: 1 }}>
+                  DELIVERY HANDSHAKE PIN · SHARE ONLY AT DROP
+                </Typography>
+                <Stack direction="row" spacing={1.25} alignItems="center" justifyContent="space-between">
+                  <Stack direction="row" spacing={1}>
+                    {String(deliveryOtp)
+                      .slice(0, 4)
+                      .split('')
+                      .map((digit, i) => (
+                        <Box
+                          key={i}
+                          className="tnum"
+                          sx={{
+                            width: 44,
+                            height: 48,
+                            borderRadius: 2,
+                            bgcolor: '#1E293B',
+                            border: '1px solid #334155',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '1.35rem',
+                            fontWeight: 900,
+                            color: '#FFFFFF',
+                          }}
+                        >
+                          {digit}
+                        </Box>
+                      ))}
+                  </Stack>
+                  <Typography variant="caption" sx={{ color: '#94A3B8', maxWidth: 160, textAlign: 'right' }}>
+                    Give this PIN to your driver after cargo inspection.
+                  </Typography>
+                </Stack>
+              </Box>
+            )}
+
+            {/* Assigned Partner Card */}
+            {assignment?.partnerName && (
+              <Box sx={{ p: 1.75, borderRadius: 3, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1.5}>
+                  <Stack direction="row" alignItems="center" spacing={1.5} sx={{ minWidth: 0 }}>
+                    <Avatar sx={{ width: 46, height: 46, bgcolor: '#0F172A', fontWeight: 900 }}>
+                      {assignment.partnerName.charAt(0).toUpperCase()}
+                    </Avatar>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography fontWeight={800} noWrap>{assignment.partnerName}</Typography>
+                      <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mt: 0.25 }}>
+                        <Box
+                          component="span"
+                          sx={{
+                            px: 1,
+                            py: 0.2,
+                            borderRadius: 1,
+                            bgcolor: '#0F172A',
+                            color: '#FFFFFF',
+                            fontSize: '0.72rem',
+                            fontWeight: 900,
+                            letterSpacing: '0.06em',
+                          }}
+                        >
+                          {assignment.vehicleNumber || 'FLEET'}
+                        </Box>
+                        <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                          {assignment.vehicleType}
+                        </Typography>
+                      </Stack>
+                    </Box>
+                  </Stack>
+
+                  <Stack direction="row" spacing={1}>
+                    {assignment.partnerPhone && (
+                      <IconButton
+                        component="a"
+                        href={`tel:${assignment.partnerPhone}`}
+                        sx={{ bgcolor: '#ECFDF5', color: '#059669', border: '1px solid #A7F3D0' }}
+                      >
+                        <PhoneIcon fontSize="small" />
+                      </IconButton>
+                    )}
+                    <IconButton
+                      onClick={handleShareTrip}
+                      sx={{ bgcolor: '#FFFFFF', color: '#0F172A', border: '1px solid #E2E8F0' }}
+                    >
+                      <ShareIcon fontSize="small" />
+                    </IconButton>
+                  </Stack>
+                </Stack>
+              </Box>
+            )}
+
+            {/* Vertical Compact Milestone Timeline (Mobile-safe replacement for horizontal Stepper) */}
+            <Box>
+              <Typography variant="caption" fontWeight={800} color="text.secondary" display="block" sx={{ mb: 1.25 }}>
+                TRIP PROGRESS
+              </Typography>
+              <Stack spacing={0}>
+                {visibleMilestones.map((m, i) => {
+                  const mRank = statusRank(m.key);
+                  const done = currentRank > mRank || order.status === 'delivered';
+                  const active = order.status === m.key && order.status !== 'delivered';
+                  const isLast = i === visibleMilestones.length - 1;
+                  return (
+                    <Stack key={m.key} direction="row" spacing={1.5} alignItems="flex-start">
+                      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 20 }}>
+                        {done ? (
+                          <DoneIcon sx={{ fontSize: 18, color: '#059669' }} />
+                        ) : (
+                          <Box
+                            sx={{
+                              width: active ? 14 : 10,
+                              height: active ? 14 : 10,
+                              my: active ? 0.25 : 0.5,
+                              borderRadius: '50%',
+                              bgcolor: active ? '#DC2626' : '#CBD5E1',
+                              boxShadow: active ? '0 0 0 4px rgba(220,38,38,0.18)' : 'none',
+                            }}
+                          />
+                        )}
+                        {!isLast && (
+                          <Box sx={{ width: 2, height: 22, bgcolor: done ? '#A7F3D0' : '#E2E8F0', my: 0.25 }} />
+                        )}
+                      </Box>
+                      <Box sx={{ pb: isLast ? 0 : 1 }}>
+                        <Typography
+                          variant="body2"
+                          fontWeight={active || done ? 800 : 600}
+                          color={active ? '#DC2626' : done ? '#0F172A' : '#94A3B8'}
+                          sx={{ lineHeight: 1.2 }}
+                        >
+                          {m.label}
+                        </Typography>
+                        {active && (
+                          <Typography variant="caption" color="text.secondary">
+                            {m.sub}
+                          </Typography>
+                        )}
+                      </Box>
+                    </Stack>
+                  );
+                })}
+              </Stack>
+            </Box>
+
+            <Divider />
+
+            {/* Route & Proof Summary */}
+            <Stack spacing={1}>
+              <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                PICKUP: <strong style={{ color: '#0F172A' }}>{order.pickupLocation?.line1}, {order.pickupLocation?.city}</strong>
+              </Typography>
+              <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                DROP: <strong style={{ color: '#0F172A' }}>{order.dropLocation?.line1}, {order.dropLocation?.city}</strong>
+              </Typography>
             </Stack>
-          </Card>
-        </Stack>
+
+            {canCancel && !isTerminal && (
+              <Button
+                variant="outlined"
+                color="error"
+                size="small"
+                disabled={actionBusy}
+                startIcon={<CancelIcon />}
+                onClick={handleCancelOrder}
+                sx={{ alignSelf: 'flex-start', fontWeight: 800 }}
+              >
+                Cancel Booking
+              </Button>
+            )}
+          </Stack>
+        </Box>
       </Container>
     </Box>
   );

@@ -212,15 +212,55 @@ export const AuthPage: React.FC<{ defaultTab?: 'login' | 'register' }> = ({ defa
               </Typography>
             </Box>
 
-            <Tabs
-              value={tab}
-              onChange={(_e, v) => (setTab(v), setError(''), setInfo(''))}
-              variant="fullWidth"
-              sx={{ borderBottom: '1px solid #E5E7EB', '& .MuiTab-root': { fontWeight: 800 } }}
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                p: 0.5,
+                borderRadius: 2.5,
+                bgcolor: '#F1F5F9',
+                border: '1px solid #E2E8F0',
+              }}
             >
-              <Tab value="login" label="Login" />
-              <Tab value="register" label="Register" />
-            </Tabs>
+              <Button
+                size="small"
+                onClick={() => {
+                  setTab('login');
+                  setError('');
+                  setInfo('');
+                }}
+                sx={{
+                  minHeight: 38,
+                  borderRadius: 2,
+                  fontWeight: 800,
+                  fontSize: '0.84rem',
+                  bgcolor: tab === 'login' ? '#FFFFFF' : 'transparent',
+                  color: tab === 'login' ? '#0B0D0E' : '#475569',
+                  boxShadow: tab === 'login' ? '0 2px 8px rgba(11,13,14,0.08)' : 'none',
+                }}
+              >
+                Driver Sign In
+              </Button>
+              <Button
+                size="small"
+                onClick={() => {
+                  setTab('register');
+                  setError('');
+                  setInfo('');
+                }}
+                sx={{
+                  minHeight: 38,
+                  borderRadius: 2,
+                  fontWeight: 800,
+                  fontSize: '0.84rem',
+                  bgcolor: tab === 'register' ? '#FFFFFF' : 'transparent',
+                  color: tab === 'register' ? '#EA580C' : '#475569',
+                  boxShadow: tab === 'register' ? '0 2px 8px rgba(11,13,14,0.08)' : 'none',
+                }}
+              >
+                Register Driver
+              </Button>
+            </Box>
 
             {error && <Alert severity="error" sx={{ borderRadius: 2 }}>{error}</Alert>}
             {info && <Alert severity="success" sx={{ borderRadius: 2 }}>{info}</Alert>}
