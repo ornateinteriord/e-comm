@@ -1,6 +1,6 @@
 import React from 'react';
 import { Navigate, useNavigate } from 'react-router';
-import { Avatar, Box, Button, Card, Chip, Container, Divider, Stack, Typography } from '@mui/material';
+import { Avatar, Box, Button, Card, Chip, Container, Stack, Typography } from '@mui/material';
 import { Logout as LogoutIcon } from '@mui/icons-material';
 import { useAuthStore } from '@/store/useAuthStore';
 import { ReferralCard } from '@/components/referral/ReferralCard';
@@ -20,80 +20,118 @@ export const ProfilePage: React.FC = () => {
       : user?.referralSelfCode || user?.linkedEshopyCustomerId || user?.customerId || phone || '';
 
   return (
-    <Box sx={{ bgcolor: '#F7F8FA', minHeight: 'calc(100vh - 64px)', py: 4, pb: { xs: 10, md: 6 } }}>
+    <Box sx={{ bgcolor: '#F7F8FA', minHeight: 'calc(100vh - 64px)', py: { xs: 2.5, md: 4 }, pb: { xs: 10, md: 6 } }}>
       <Container maxWidth="sm">
         <Stack spacing={2.5}>
-          <Card sx={{ p: 3 }}>
-            <Stack spacing={2} alignItems="center" textAlign="center">
-              <Avatar sx={{ width: 64, height: 64, bgcolor: '#0B0D0E', color: '#FF8509', fontSize: '1.5rem', fontWeight: 800 }}>
-                {(name || 'U').charAt(0).toUpperCase()}
+          <Card sx={{ overflow: 'hidden' }}>
+            <Box
+              sx={{
+                bgcolor: '#0B0D0E',
+                color: '#FFFFFF',
+                p: 3,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 2,
+              }}
+            >
+              <Avatar
+                sx={{
+                  width: 58,
+                  height: 58,
+                  bgcolor: '#FF8509',
+                  color: '#0B0D0E',
+                  fontSize: '1.35rem',
+                  fontWeight: 900,
+                }}
+              >
+                {(name || 'D').charAt(0).toUpperCase()}
               </Avatar>
-              <Box>
-                <Typography variant="h6" fontWeight={800}>{name}</Typography>
-                <Stack direction="row" spacing={0.75} justifyContent="center" flexWrap="wrap" sx={{ mt: 0.75 }}>
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Typography variant="h6" fontWeight={900} color="#FFFFFF" noWrap>
+                  {name}
+                </Typography>
+                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
                   <Chip
                     size="small"
-                    label={role === 'partner' ? `ODOO DRIVER · ${partner?.partnerId}` : `ODOO USER · ${sponsorSelfCode}`}
-                    sx={{ bgcolor: '#FFF7ED', color: '#EA580C', fontWeight: 800 }}
+                    className="tnum"
+                    label={`ODOO DRIVER · ${partner?.partnerId || sponsorSelfCode}`}
+                    sx={{ bgcolor: 'rgba(255,133,9,0.2)', color: '#FDBA74', fontWeight: 800, height: 22 }}
                   />
-                  {role === 'customer' && user?.authSource === 'eshopy' && (
-                    <Chip size="small" label="E-Shopy Linked" sx={{ bgcolor: '#ECFDF5', color: '#047857', fontWeight: 800 }} />
-                  )}
+                  <Chip
+                    size="small"
+                    label={String(partner?.kycStatus || 'pending').toUpperCase()}
+                    sx={{
+                      bgcolor: partner?.kycStatus === 'verified' ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.2)',
+                      color: partner?.kycStatus === 'verified' ? '#6EE7B7' : '#FDE68A',
+                      fontWeight: 800,
+                      height: 22,
+                    }}
+                  />
                 </Stack>
               </Box>
-            </Stack>
+            </Box>
 
-            <Divider sx={{ my: 2.5 }} />
-
-            <Stack spacing={1.25}>
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2" color="text.secondary">Mobile</Typography>
-                <Typography variant="body2" fontWeight={700}>{phone || '—'}</Typography>
-              </Stack>
-              <Stack direction="row" justifyContent="space-between">
-                <Typography variant="body2" color="text.secondary">Email</Typography>
-                <Typography variant="body2" fontWeight={700}>{email || '—'}</Typography>
-              </Stack>
-              {role === 'customer' && user?.referralName && (
-                <Stack direction="row" justifyContent="space-between">
-                  <Typography variant="body2" color="text.secondary">Sponsor</Typography>
-                  <Typography variant="body2" fontWeight={700}>
-                    {user.referralName} ({user.referralCode})
+            <Box sx={{ p: 2.5 }}>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                  gap: 1.25,
+                }}
+              >
+                <Box sx={{ p: 1.4, borderRadius: 2, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                  <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">
+                    MOBILE
                   </Typography>
-                </Stack>
-              )}
-              {role === 'partner' && (
-                <>
-                  <Stack direction="row" justifyContent="space-between">
-                    <Typography variant="body2" color="text.secondary">Vehicle</Typography>
-                    <Typography variant="body2" fontWeight={700}>{partner?.vehicleType} · {partner?.vehicleNumber}</Typography>
-                  </Stack>
-                  <Stack direction="row" justifyContent="space-between">
-                    <Typography variant="body2" color="text.secondary">KYC Status</Typography>
-                    <Typography variant="body2" fontWeight={700} sx={{ textTransform: 'capitalize' }}>{partner?.kycStatus}</Typography>
-                  </Stack>
-                </>
-              )}
-            </Stack>
+                  <Typography variant="body2" fontWeight={800} className="tnum">
+                    {phone || '—'}
+                  </Typography>
+                </Box>
+                <Box sx={{ p: 1.4, borderRadius: 2, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                  <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">
+                    EMAIL
+                  </Typography>
+                  <Typography variant="body2" fontWeight={800} noWrap>
+                    {email || '—'}
+                  </Typography>
+                </Box>
+                <Box
+                  sx={{
+                    p: 1.4,
+                    borderRadius: 2,
+                    bgcolor: '#F8FAFC',
+                    border: '1px solid #E2E8F0',
+                    gridColumn: { sm: 'span 2' },
+                  }}
+                >
+                  <Typography variant="caption" color="text.secondary" fontWeight={700} display="block">
+                    REGISTERED CAB
+                  </Typography>
+                  <Typography variant="body2" fontWeight={800}>
+                    {partner?.vehicleType} · {partner?.vehicleNumber}
+                  </Typography>
+                </Box>
+              </Box>
 
-            <Button
-              fullWidth
-              variant="outlined"
-              color="error"
-              startIcon={<LogoutIcon />}
-              onClick={() => {
-                clearAuth();
-                navigate('/login');
-              }}
-              sx={{ mt: 3, fontWeight: 800 }}
-            >
-              Sign Out
-            </Button>
+              <Button
+                fullWidth
+                variant="outlined"
+                color="error"
+                startIcon={<LogoutIcon />}
+                onClick={() => {
+                  clearAuth();
+                  navigate('/login');
+                }}
+                sx={{ mt: 2.25, fontWeight: 800 }}
+              >
+                Sign Out
+              </Button>
+            </Box>
           </Card>
 
           <ReferralCard
             sponsorCode={sponsorSelfCode}
-            displayName={name || 'ODOO Taxi Member'}
+            displayName={name || 'ODOO Taxi Driver'}
             isPartner={role === 'partner'}
           />
         </Stack>

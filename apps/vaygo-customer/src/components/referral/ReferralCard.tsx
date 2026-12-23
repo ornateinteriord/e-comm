@@ -19,9 +19,15 @@ export const ReferralCard: React.FC<{
 
   if (!sponsorCode) return null;
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.vaygo.biz';
+  const rawOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const isLocalHost =
+    !rawOrigin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawOrigin) || !rawOrigin.startsWith('http');
+  const publicCustomerOrigin = (
+    import.meta.env.VITE_VAYGO_CUSTOMER_URL ||
+    (isLocalHost ? 'https://www.vaygo.biz' : rawOrigin)
+  ).replace(/\/+$/, '');
   const effectiveRole = isPartner ? targetRole : 'customer';
-  const referralLink = `${origin}/register?role=${effectiveRole}&ref=${encodeURIComponent(sponsorCode)}`;
+  const referralLink = `${publicCustomerOrigin}/register?role=${effectiveRole}&ref=${encodeURIComponent(sponsorCode)}`;
   const targetLabel = effectiveRole === 'partner' ? 'VayGo Partner' : 'VayGo Customer';
 
   const handleCopyCode = async () => {

@@ -4,7 +4,7 @@ export interface INotificationLog extends Document {
   recipient: string;
   subject: string;
   type: string;
-  channel: 'email' | 'whatsapp';
+  channel: 'email' | 'whatsapp' | 'sms';
   status: 'sent' | 'simulated' | 'failed';
   deliveryStatus?: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
   whatsappMessageId?: string;
@@ -20,7 +20,7 @@ const notificationLogSchema = new Schema<INotificationLog>(
     type: { type: String, required: true, index: true },
     channel: {
       type: String,
-      enum: ['email', 'whatsapp'],
+      enum: ['email', 'whatsapp', 'sms'],
       default: 'email',
       index: true,
     },

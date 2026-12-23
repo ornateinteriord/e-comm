@@ -83,10 +83,16 @@ vi.mock('../src/controllers/delivery.controller.js', () => ({
   triggerThrottledDispatchSweep: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('../src/utils/notification.client.js', () => ({
+  triggerDeliveryOtpNotification: vi.fn().mockResolvedValue({ delivered: true, emailSent: false, whatsappSent: true }),
+}));
+
 import {
+  getCarrierBookingById,
   updateVayGoPartnerAssignmentStatus,
 } from '../src/controllers/carrier.controller.js';
 import {
+  getTaxiRideById,
   listPartnerTaxiRides,
   updatePartnerTaxiRideStatus,
 } from '../src/controllers/taxi.controller.js';
@@ -267,6 +273,19 @@ describe('VayGo & ODOO Partner State, Geofence & OTP Guards', () => {
     expect(resOk.statusCode).toBe(200);
     expect(resOk.body.data.deliveryOtp).toBeUndefined();
     expect(assignment.otpVerified).toBe(true);
+
+    // Requires Firebase OTP token when firebaseOtpRequired is set and no legacy deliveryOtp is sent
+    const fbRequiredAsg = makeAssignment({ status: 'arrived_customer', pickupOtpVerified: true, firebaseOtpRequired: true });
+    mockAssignmentFindOne.mockResolvedValue(fbRequiredAsg);
+    const reqMissingFb = {
+      params: { id: 'CRR-ASG-1' },
+      user: { userId: '507f1f77bcf86cd799439011', deliveryPartnerId: 'DLV00006', role: 'delivery_partner' },
+      body: { status: 'delivered', lat: 12.9784, lng: 77.6408 },
+    } as unknown as Request;
+    const resMissingFb = mockRes();
+    await updateVayGoPartnerAssignmentStatus(reqMissingFb, resMissingFb, nextFn);
+    expect(resMissingFb.statusCode).toBe(422);
+    expect(resMissingFb.body.error.code).toBe('FIREBASE_OTP_REQUIRED');
   });
 
   it('ODOO Taxi: strips startOtp from partner rides & blocks skipping arrived_pickup / distant completion', async () => {
@@ -287,6 +306,40 @@ describe('VayGo & ODOO Partner State, Geofence & OTP Guards', () => {
     await listPartnerTaxiRides(listReq, listRes, nextFn);
     expect(listRes.statusCode).toBe(200);
     expect(listRes.body.data.items[0].startOtp).toBeUndefined();
+    expect(listRes.body.data.items[0].isDropLocked).toBe(true);
+
+    // Exposes pickupOtp to VayGo customer until picked_up
+    mockCarrierOrderFindOne.mockReturnValue({
+      lean: async () => ({
+        _id: '507f1f77bcf86cd799439033',
+        userId: 'cust-1',
+        bookingCode: 'CRR-1001',
+        status: 'arrived_pickup',
+        pickupOtp: '4321',
+        pickupOtpVerified: false,
+      }),
+    });
+    mockAssignmentFindOne.mockReturnValue({
+      select: () => ({
+        lean: async () => ({
+          _id: '507f1f77bcf86cd799439022',
+          assignmentCode: 'CRR-ASG-1',
+          pickupOtp: '4321',
+          pickupOtpVerified: false,
+          deliveryOtp: '8765',
+          otpVerified: false,
+        }),
+      }),
+    });
+    const trackReq = {
+      params: { id: 'CRR-1001' },
+      user: { userId: 'cust-1', role: 'customer' },
+    } as unknown as Request;
+    const trackRes = mockRes();
+    await getCarrierBookingById(trackReq, trackRes, nextFn);
+    expect(trackRes.statusCode).toBe(200);
+    expect(trackRes.body.data.pickupOtp).toBe('4321');
+    expect(trackRes.body.data.deliveryOtp).toBeUndefined();
 
     // Skipping arrived_pickup blocked
     mockTaxiRideFindOne.mockResolvedValue({
@@ -335,5 +388,49 @@ describe('VayGo & ODOO Partner State, Geofence & OTP Guards', () => {
     await updatePartnerTaxiRideStatus(reqFarComplete, resFarComplete, nextFn);
     expect(resFarComplete.statusCode).toBe(422);
     expect(resFarComplete.body.error.code).toBe('CUSTOMER_TOO_FAR');
+
+    // Hydrates customer live tracking pin from taxi_partners.currentLocation when ride lastKnownLocation is unset
+    mockTaxiRideFindOne.mockReturnValue({
+      lean: async () => ({
+        _id: '507f1f77bcf86cd799439055',
+        rideCode: 'ODO-LIVE',
+        userId: 'cust-1',
+        status: 'driver_accepted',
+        paymentStatus: 'paid',
+        driverDetails: { partnerId: 'ODO0001', name: 'Raju' },
+      }),
+    });
+    mockPartnerFindOne.mockResolvedValueOnce({
+      partnerId: 'ODO0001',
+      currentLocation: { lat: 12.972, lng: 77.595, updatedAt: new Date().toISOString() },
+    });
+    const reqTrackRide = {
+      params: { id: 'ODO-LIVE' },
+      user: { userId: 'cust-1', role: 'customer' },
+    } as unknown as Request;
+    const resTrackRide = mockRes();
+    await getTaxiRideById(reqTrackRide, resTrackRide, nextFn);
+    expect(resTrackRide.statusCode).toBe(200);
+    expect(resTrackRide.body.data.driverDetails.lastKnownLocation.lat).toBe(12.972);
+    expect(resTrackRide.body.data.driverDetails.currentLocation.lng).toBe(77.595);
+
+    // Fails closed if VayGo pickup coordinates cannot be verified
+    mockPartnerFindOne.mockResolvedValue(activeVayGoPartner);
+    mockCarrierOrderFindOne.mockReturnValue({ select: () => ({ lean: async () => ({ status: 'rider_accepted' }) }) });
+    mockAssignmentFindOne.mockResolvedValue(
+      makeAssignment({
+        status: 'accepted',
+        pickupLocation: { name: 'Unknown', phone: '9999911111', line1: '', city: '', pincode: '' },
+      }),
+    );
+    const reqNoPickupCoords = {
+      params: { id: 'CRR-ASG-1' },
+      user: { userId: '507f1f77bcf86cd799439011', deliveryPartnerId: 'DLV00006', role: 'delivery_partner' },
+      body: { status: 'arrived_pickup', lat: 12.9716, lng: 77.5946 },
+    } as unknown as Request;
+    const resNoPickupCoords = mockRes();
+    await updateVayGoPartnerAssignmentStatus(reqNoPickupCoords, resNoPickupCoords, nextFn);
+    expect(resNoPickupCoords.statusCode).toBe(422);
+    expect(resNoPickupCoords.body.error.code).toBe('PICKUP_COORDS_MISSING');
   });
 });

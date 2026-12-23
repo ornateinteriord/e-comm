@@ -125,7 +125,7 @@ export const StartOtpDialog: React.FC<StartOtpDialogProps> = ({
             Cancel
           </Button>
           <Button type="submit" variant="contained" color="secondary" disabled={submitting || otp.length !== 4}>
-            {submitting ? 'Verifying...' : 'Verify OTP & Start Ride'}
+            {submitting ? 'Verifying...' : 'Confirm PIN & Start Ride'}
           </Button>
         </DialogActions>
       </Box>

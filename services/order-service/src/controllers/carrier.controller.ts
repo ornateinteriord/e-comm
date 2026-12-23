@@ -37,6 +37,7 @@ import {
   mergeCarrierRates,
   normalizeIndianPhoneDigits,
   resolveTripScopeFromCities,
+  verifyFirebasePhoneIdToken,
 } from '../domain/carrier-lifecycle.js';
 import {
   cancelActiveAssignmentForCarrierOrder,
@@ -50,6 +51,7 @@ import {
 } from '../services/carrier-dispatch.service.js';
 import { geocodeStopLocation, isBroadCountryCentroid } from '../utils/geocode.js';
 import { buildDateRangeCondition } from '../utils/date-filter.js';
+import { triggerDeliveryOtpNotification } from '../utils/notification.client.js';
 import { createLogger } from '@ornate/logger';
 
 const log = createLogger('carrier-controller');
@@ -807,19 +809,62 @@ export async function getCarrierBookingById(
       orderId: String(carrierOrder._id),
       status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
     })
-      .select('assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
+      .select('partnerId assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtp pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
       .lean();
 
     const latestAssignment =
       activeAssignment ||
       (await DeliveryAssignment.findOne({ orderId: String(carrierOrder._id) })
         .sort({ createdAt: -1 })
-        .select('assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
+        .select('partnerId assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtp pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
         .lean());
 
+    let hydratedAssignment: any = latestAssignment;
+    if (
+      hydratedAssignment?.partnerId &&
+      !['delivered', 'cancelled', 'failed'].includes(String(carrierOrder.status || ''))
+    ) {
+      const authDb = getAuthDbForCarrier();
+      const partnerLocDoc = await authDb
+        .collection('delivery_partners')
+        .findOne(
+          { partnerId: hydratedAssignment.partnerId },
+          { projection: { currentLocation: 1 } },
+        )
+        .catch(() => null);
+      const assignLoc = hydratedAssignment.lastKnownLocation;
+      const partnerLoc = partnerLocDoc?.currentLocation;
+      const assignMs = assignLoc?.updatedAt ? Date.parse(String(assignLoc.updatedAt)) : 0;
+      const partnerMs = partnerLoc?.updatedAt ? Date.parse(String(partnerLoc.updatedAt)) : 0;
+      const bestLoc =
+        partnerLoc?.lat && (!assignLoc?.lat || (Number.isFinite(partnerMs) && partnerMs >= (Number.isFinite(assignMs) ? assignMs : 0)))
+          ? partnerLoc
+          : assignLoc?.lat
+            ? assignLoc
+            : partnerLoc?.lat
+              ? partnerLoc
+              : undefined;
+      if (bestLoc) {
+        hydratedAssignment = {
+          ...hydratedAssignment,
+          lastKnownLocation: bestLoc,
+        };
+      }
+    }
+
+    const showPickupOtp =
+      !carrierOrder.pickupOtpVerified &&
+      !hydratedAssignment?.pickupOtpVerified &&
+      !['picked_up', 'in_transit', 'arrived_drop', 'delivered', 'cancelled', 'failed'].includes(
+        carrierOrder.status,
+      );
+    const resolvedPickupOtp = showPickupOtp
+      ? hydratedAssignment?.pickupOtp || carrierOrder.pickupOtp
+      : undefined;
+
     const showDeliveryOtp =
-      Boolean(latestAssignment?.deliveryOtp) &&
-      !latestAssignment?.otpVerified &&
+      Boolean(hydratedAssignment?.deliveryOtp) &&
+      !hydratedAssignment?.otpVerified &&
       ['picked_up', 'in_transit', 'arrived_drop'].includes(carrierOrder.status);
 
     res.json({
@@ -827,12 +872,14 @@ export async function getCarrierBookingById(
       data: {
         ...carrierOrder,
         id: String(carrierOrder._id),
-        deliveryOtp: showDeliveryOtp ? latestAssignment?.deliveryOtp : undefined,
-        activeAssignment: latestAssignment
+        pickupOtp: resolvedPickupOtp,
+        deliveryOtp: showDeliveryOtp ? hydratedAssignment?.deliveryOtp : undefined,
+        activeAssignment: hydratedAssignment
           ? {
-              ...latestAssignment,
-              id: String(latestAssignment._id),
-              deliveryOtp: showDeliveryOtp ? latestAssignment.deliveryOtp : undefined,
+              ...hydratedAssignment,
+              id: String(hydratedAssignment._id),
+              pickupOtp: resolvedPickupOtp,
+              deliveryOtp: showDeliveryOtp ? hydratedAssignment.deliveryOtp : undefined,
             }
           : null,
       },
@@ -1862,6 +1909,7 @@ export async function updateVayGoPartnerAssignmentStatus(
       status,
       pickupOtp,
       deliveryOtp,
+      firebaseIdToken,
       otp,
       photoUrl,
       signatureDataUrl,
@@ -2014,6 +2062,7 @@ export async function updateVayGoPartnerAssignmentStatus(
       dropName: assignment.dropLocation?.name,
       dropLine1: assignment.dropLocation?.line1,
       maxRadiusMeters,
+      requirePickupCoords: true,
     });
     if (!geofence.ok) {
       res.status(422).json({
@@ -2030,22 +2079,31 @@ export async function updateVayGoPartnerAssignmentStatus(
       return;
     }
 
-    // Strict Delivery OTP verification on completion
+    // Strict Delivery Verification on completion (Firebase 6-digit SMS OTP or fallback 4-digit PIN)
     if (status === 'delivered') {
+      const submittedToken = String(firebaseIdToken || '').trim();
       const submittedDeliveryOtp = String(deliveryOtp ?? otp ?? '').replace(/\D/g, '').trim();
       const expectedDeliveryOtp = String(assignment.deliveryOtp ?? '').replace(/\D/g, '').trim();
-      if (expectedDeliveryOtp) {
-        if (submittedDeliveryOtp.length !== 4) {
-          res.status(422).json({
+
+      if (submittedToken) {
+        const fbVerify = await verifyFirebasePhoneIdToken(
+          submittedToken,
+          assignment.dropLocation?.phone,
+        );
+        if (!fbVerify.ok) {
+          res.status(400).json({
             success: false,
             error: {
-              code: 'DELIVERY_OTP_REQUIRED',
-              message: 'Enter the 4-digit Delivery Handover OTP from the booking customer.',
+              code: fbVerify.code || 'INVALID_FIREBASE_OTP',
+              message: fbVerify.message || 'Receiver Firebase SMS OTP verification failed.',
             },
           });
           return;
         }
-        if (submittedDeliveryOtp !== expectedDeliveryOtp) {
+        assignment.firebaseVerifiedUid = fbVerify.uid;
+        assignment.firebaseVerifiedPhone = fbVerify.phoneNumber;
+      } else if (expectedDeliveryOtp && submittedDeliveryOtp) {
+        if (submittedDeliveryOtp.length !== 4 || submittedDeliveryOtp !== expectedDeliveryOtp) {
           res.status(400).json({
             success: false,
             error: {
@@ -2055,7 +2113,26 @@ export async function updateVayGoPartnerAssignmentStatus(
           });
           return;
         }
+      } else if (assignment.firebaseOtpRequired) {
+        res.status(422).json({
+          success: false,
+          error: {
+            code: 'FIREBASE_OTP_REQUIRED',
+            message: 'Send and verify the 6-digit Firebase SMS OTP on the receiver phone first.',
+          },
+        });
+        return;
+      } else if (expectedDeliveryOtp) {
+        res.status(422).json({
+          success: false,
+          error: {
+            code: 'DELIVERY_OTP_REQUIRED',
+            message: 'Enter the 4-digit Delivery Handover OTP from the booking customer.',
+          },
+        });
+        return;
       }
+
       assignment.otpVerified = true;
       assignment.podPhotoUrl = photoUrl || assignment.podPhotoUrl;
       assignment.podSignatureUrl = signatureDataUrl || assignment.podSignatureUrl;
@@ -2096,6 +2173,18 @@ export async function updateVayGoPartnerAssignmentStatus(
       lat: parsedLat,
       lng: parsedLng,
     });
+
+    // Notify receiver via normal SMS + WhatsApp with 4-digit Drop PIN when pickup is verified
+    if (status === 'picked_up' && assignment.deliveryOtp && assignment.dropLocation?.phone) {
+      void triggerDeliveryOtpNotification({
+        phone: assignment.dropLocation.phone,
+        name: assignment.dropLocation.name || 'Receiver',
+        orderNumber: assignment.orderNumber,
+        otp: assignment.deliveryOtp,
+        partnerName: partner.name,
+        assignmentCode: assignment.assignmentCode,
+      });
+    }
 
     if (status === 'delivered' || status === 'failed') {
       const authDb = getAuthDbForCarrier();

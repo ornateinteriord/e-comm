@@ -19,8 +19,14 @@ export const ReferralCard: React.FC<{
 
   if (!sponsorCode) return null;
 
+  const rawOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const isLocalHost =
+    !rawOrigin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawOrigin) || !rawOrigin.startsWith('http');
   const customerOrigin = (import.meta.env.VITE_VAYGO_CUSTOMER_URL || 'https://www.vaygo.biz').replace(/\/+$/, '');
-  const partnerOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://partner.vaygo.biz';
+  const partnerOrigin = (
+    import.meta.env.VITE_VAYGO_PARTNER_URL ||
+    (isLocalHost ? 'https://partner.vaygo.biz' : rawOrigin)
+  ).replace(/\/+$/, '');
   const effectiveRole = isPartner ? targetRole : 'customer';
   const baseUrl = effectiveRole === 'partner' ? partnerOrigin : customerOrigin;
   const referralLink = `${baseUrl}/register?ref=${encodeURIComponent(sponsorCode)}`;

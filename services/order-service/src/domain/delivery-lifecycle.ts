@@ -196,11 +196,17 @@ export function validateStopGeofence(params: {
   dropName?: string;
   dropLine1?: string;
   maxRadiusMeters?: number;
+  requirePickupCoords?: boolean;
 }):
   | { ok: true; distanceMeters?: number }
   | {
       ok: false;
-      code: 'GPS_REQUIRED' | 'PICKUP_TOO_FAR' | 'CUSTOMER_TOO_FAR' | 'STILL_AT_PICKUP';
+      code:
+        | 'GPS_REQUIRED'
+        | 'PICKUP_TOO_FAR'
+        | 'PICKUP_COORDS_MISSING'
+        | 'CUSTOMER_TOO_FAR'
+        | 'STILL_AT_PICKUP';
       message: string;
       distanceMeters?: number;
       maxRadiusMeters: number;
@@ -238,6 +244,14 @@ export function validateStopGeofence(params: {
       params.pickupLat,
       params.pickupLng,
     );
+    if (params.requirePickupCoords && distanceMeters === undefined) {
+      return {
+        ok: false,
+        code: 'PICKUP_COORDS_MISSING',
+        message: 'Pickup GPS coordinates are unavailable; cannot verify 300 m arrival perimeter.',
+        maxRadiusMeters,
+      };
+    }
     if (distanceMeters !== undefined && distanceMeters > maxRadiusMeters) {
       const label = params.pickupName || 'the pickup store';
       return {

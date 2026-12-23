@@ -95,8 +95,8 @@ export async function launchTaxiRazorpayCheckout(params: {
 
   const logoImage = await buildSquareLogoDataUrl(
     window.location.protocol === 'https:'
-      ? `${window.location.origin}/odootaxi-logo.png`
-      : '/odootaxi-logo.png',
+      ? `${window.location.origin}/odootaxi-icon.png`
+      : '/odootaxi-icon.png',
   );
 
   const rzpOrderId = payData.orderId || payData.razorpayOrderId || payData.gatewayOrderId;

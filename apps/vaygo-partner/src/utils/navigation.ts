@@ -74,7 +74,10 @@ export function evaluateStopGeofence(params: {
       pickupLocation?.lat,
       pickupLocation?.lng,
     );
-    if (dist !== null && dist > maxRadius) {
+    if (dist === null) {
+      return 'Pickup GPS coordinates are unavailable. Refresh or wait for coordinates before marking arrived.';
+    }
+    if (dist > maxRadius) {
       return `Move within ${maxRadius} m of pickup to update status (${formatDistanceMetersLabel(dist)} away).`;
     }
     return null;

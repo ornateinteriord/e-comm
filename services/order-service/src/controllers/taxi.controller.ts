@@ -19,7 +19,9 @@ import { getDeliverySettings, updateDeliverySettings } from '../models/delivery-
 import {
   DEFAULT_PICKUP_GEOFENCE_METERS,
   calculateHaversineKm,
+  formatDropAreaLabel,
   generateDeliveryOtp,
+  maskDropLocationUntilPickup,
   validateStopGeofence,
 } from '../domain/delivery-lifecycle.js';
 import { createThrottledDispatchSweeper, isOnlinePartnerStale } from '../services/dispatch-engine.service.js';
@@ -50,6 +52,21 @@ const TAXI_TRANSITIONS: Record<TaxiRideStatus, readonly TaxiRideStatus[]> = {
 function sanitizeRideForPartner(ride: Record<string, any>) {
   const obj: Record<string, any> = { ...ride, id: ride.id || String(ride._id) };
   delete obj.startOtp;
+
+  const unlocked = Boolean(
+    ride.startOtpVerified || ride.status === 'in_progress' || ride.status === 'completed',
+  );
+  obj.isDropLocked = !unlocked;
+  if (ride.dropLocation) {
+    obj.dropAreaLabel = formatDropAreaLabel(ride.dropLocation);
+    if (!unlocked) {
+      obj.dropLocation = {
+        ...maskDropLocationUntilPickup(ride.dropLocation),
+        name: 'Drop Destination Locked',
+        line1: 'Drop address unlocks after verifying passenger Start PIN',
+      };
+    }
+  }
   return obj;
 }
 
@@ -222,21 +239,7 @@ async function fetchEligibleTaxiDrivers(params: {
     if (pid) busyMap.set(pid, r.rideCode);
   }
 
-  const nowMs = Date.now();
-  const staleIds: mongoose.Types.ObjectId[] = [];
-  for (const p of partners) {
-    if (p.availabilityStatus === 'online' && !busyMap.has(p.partnerId) && isOnlinePartnerStale(p, nowMs)) {
-      p.availabilityStatus = 'offline';
-      staleIds.push(p._id);
-    }
-  }
-  if (staleIds.length > 0) {
-    await authDb
-      .collection('taxi_partners')
-      .updateMany({ _id: { $in: staleIds }, availabilityStatus: 'online' }, { $set: { availabilityStatus: 'offline' } })
-      .catch(() => undefined);
-  }
-
+  // Keep online ODOO partners online until they explicitly toggle offline themselves
   const declined = new Set(params.declinedPartnerIds || []);
   const radiusKm = params.maxRadiusKm ?? 25;
 
@@ -666,7 +669,39 @@ export async function getTaxiRideById(req: Request, res: Response, next: NextFun
       if (refreshed) ride = refreshed;
     }
 
-    res.json({ success: true, data: { ...ride, id: String(ride._id) } });
+    let hydratedRide: any = { ...ride, id: String(ride._id) };
+    const partnerId = hydratedRide.driverDetails?.partnerId;
+    if (partnerId && !['completed', 'cancelled'].includes(String(hydratedRide.status || ''))) {
+      const authDb = getAuthDb();
+      const partnerLocDoc = await authDb
+        .collection('taxi_partners')
+        .findOne({ partnerId }, { projection: { currentLocation: 1 } })
+        .catch(() => null);
+      const rideLoc = hydratedRide.driverDetails?.lastKnownLocation;
+      const partnerLoc = partnerLocDoc?.currentLocation;
+      const rideMs = rideLoc?.updatedAt ? Date.parse(String(rideLoc.updatedAt)) : 0;
+      const partnerMs = partnerLoc?.updatedAt ? Date.parse(String(partnerLoc.updatedAt)) : 0;
+      const bestLoc =
+        partnerLoc?.lat && (!rideLoc?.lat || (Number.isFinite(partnerMs) && partnerMs >= (Number.isFinite(rideMs) ? rideMs : 0)))
+          ? partnerLoc
+          : rideLoc?.lat
+            ? rideLoc
+            : partnerLoc?.lat
+              ? partnerLoc
+              : undefined;
+      if (bestLoc && hydratedRide.driverDetails) {
+        hydratedRide = {
+          ...hydratedRide,
+          driverDetails: {
+            ...hydratedRide.driverDetails,
+            lastKnownLocation: bestLoc,
+            currentLocation: bestLoc,
+          },
+        };
+      }
+    }
+
+    res.json({ success: true, data: hydratedRide });
   } catch (err) {
     next(err);
   }
@@ -1031,6 +1066,7 @@ export async function updatePartnerTaxiRideStatus(
         dropName: 'drop destination',
         dropLine1: ride.dropLocation?.line1,
         maxRadiusMeters,
+        requirePickupCoords: true,
       });
 
       if (!geofence.ok) {

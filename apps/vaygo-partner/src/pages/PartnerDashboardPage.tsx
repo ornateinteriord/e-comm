@@ -46,8 +46,10 @@ import { IssueReportDialog } from '@/components/trip/IssueReportDialog';
 import { OtpPodDialog } from '@/components/trip/OtpPodDialog';
 import { useGeolocationSync } from '@/hooks/useGeolocationSync';
 import { api, getApiErrorMessage } from '@/services/api';
+import { stopOrderBellAlert } from '@/utils/orderAlertAudio';
 import { useAuthStore } from '@/store/useAuthStore';
 import { openGoogleMapsNavigation } from '@/utils/googleMaps';
+import { registerBackHandler } from '@/utils/nativeBack';
 import {
   evaluateStopGeofence,
   formatDestinationZone,
@@ -93,6 +95,24 @@ export const PartnerDashboardPage: React.FC = () => {
   const [otpDialogMode, setOtpDialogMode] = useState<'pickup' | 'delivery' | null>(null);
   const [issueDialogOpen, setIssueDialogOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (otpDialogMode !== null) {
+        setOtpDialogMode(null);
+        return true;
+      }
+      if (issueDialogOpen) {
+        setIssueDialogOpen(false);
+        return true;
+      }
+      if (feedTab === 'history') {
+        setFeedTab('active');
+        return true;
+      }
+      return false;
+    });
+  }, [otpDialogMode, issueDialogOpen, feedTab]);
 
   useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -181,6 +201,7 @@ export const PartnerDashboardPage: React.FC = () => {
 
   const acceptRejectMutation = useMutation({
     mutationFn: async ({ id, action }: { id: string; action: 'accept' | 'reject' }) => {
+      stopOrderBellAlert();
       const coords = action === 'accept' ? liveCoords || (await geo.pingNow()) : null;
       if (action === 'accept' && !coords) {
         throw new Error('Live GPS is required to accept a booking. Tap Refresh GPS and retry.');
@@ -199,9 +220,9 @@ export const PartnerDashboardPage: React.FC = () => {
 
   const statusMutation = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: string }) => {
-      const coords = liveCoords || (await geo.pingNow());
+      const coords = await geo.pingNow();
       if (!coords) {
-        throw new Error('Live GPS is required to confirm this milestone. Turn on Location Services.');
+        throw new Error('Fresh live GPS fix is required to confirm this milestone. Turn on Location Services.');
       }
       const resp = await api.patch(`/carrier/partner/assignments/${id}/status`, {
         status,
@@ -919,6 +940,9 @@ export const PartnerDashboardPage: React.FC = () => {
                       orderNumber={activeTrip.orderNumber}
                       contactName={
                         otpDialogMode === 'delivery' ? activeTrip.dropLocation?.name : activeTrip.pickupLocation?.name
+                      }
+                      receiverPhone={
+                        otpDialogMode === 'delivery' ? activeTrip.dropLocation?.phone : undefined
                       }
                       coords={liveCoords}
                       onClose={() => setOtpDialogMode(null)}

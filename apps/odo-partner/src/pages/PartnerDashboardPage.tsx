@@ -43,8 +43,10 @@ import { RideIssueDialog } from '@/components/trip/RideIssueDialog';
 import { StartOtpDialog } from '@/components/trip/StartOtpDialog';
 import { useGeolocationSync } from '@/hooks/useGeolocationSync';
 import { api, getApiErrorMessage } from '@/services/api';
+import { stopOrderBellAlert } from '@/utils/orderAlertAudio';
 import { useAuthStore } from '@/store/useAuthStore';
 import { openGoogleMapsNavigation } from '@/utils/googleMaps';
+import { registerBackHandler } from '@/utils/nativeBack';
 import {
   calculateStopDistanceMeters,
   evaluateStopGeofence,
@@ -84,6 +86,24 @@ export const PartnerDashboardPage: React.FC = () => {
   const [startOtpOpen, setStartOtpOpen] = useState(false);
   const [issueOpen, setIssueOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    return registerBackHandler(() => {
+      if (startOtpOpen) {
+        setStartOtpOpen(false);
+        return true;
+      }
+      if (issueOpen) {
+        setIssueOpen(false);
+        return true;
+      }
+      if (feedTab === 'history') {
+        setFeedTab('active');
+        return true;
+      }
+      return false;
+    });
+  }, [startOtpOpen, issueOpen, feedTab]);
 
   useEffect(() => {
     const t = window.setInterval(() => setNowMs(Date.now()), 1000);
@@ -167,6 +187,7 @@ export const PartnerDashboardPage: React.FC = () => {
 
   const acceptRejectMutation = useMutation({
     mutationFn: async ({ id, action }: { id: string; action: 'accept' | 'reject' }) => {
+      stopOrderBellAlert();
       const coords = action === 'accept' ? liveCoords || (await geo.pingNow()) : null;
       if (action === 'accept' && !coords) {
         throw new Error('Live GPS is required to accept rides. Tap Refresh GPS and retry.');
@@ -185,9 +206,9 @@ export const PartnerDashboardPage: React.FC = () => {
 
   const statusMutation = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: 'arrived_pickup' | 'completed' }) => {
-      const coords = liveCoords || (await geo.pingNow());
+      const coords = await geo.pingNow();
       if (!coords) {
-        throw new Error('Live GPS is required to confirm this ride milestone. Enable Location Services.');
+        throw new Error('Fresh live GPS fix is required to confirm this ride milestone. Enable Location Services.');
       }
       const resp = await api.patch(`/taxi/partner/rides/${id}/status`, {
         status,
@@ -483,7 +504,7 @@ export const PartnerDashboardPage: React.FC = () => {
                 <Card sx={{ py: 6, textAlign: 'center' }}><CircularProgress color="secondary" /></Card>
               ) : activeRide ? (() => {
                 const rid = activeRide.id || activeRide._id;
-                const headingToDrop = activeRide.status === 'in_progress';
+                const headingToDrop = activeRide.status === 'in_progress' && !activeRide.isDropLocked;
                 const navTarget = headingToDrop ? activeRide.dropLocation : activeRide.pickupLocation;
                 const stepIdx = resolveRideStepIndex(activeRide.status);
                 const pickupBlock = evaluateStopGeofence({
@@ -584,7 +605,7 @@ export const PartnerDashboardPage: React.FC = () => {
                       <Box sx={{ height: 215, borderRadius: 2, overflow: 'hidden' }}>
                         <MapLibreRouteMap
                           pickup={activeRide.pickupLocation}
-                          drop={activeRide.dropLocation}
+                          drop={headingToDrop ? activeRide.dropLocation : null}
                           driverLocation={liveCoords || activeRide.driverDetails?.lastKnownLocation}
                           height="100%"
                         />
@@ -640,6 +661,28 @@ export const PartnerDashboardPage: React.FC = () => {
                         Navigate to {headingToDrop ? 'Drop' : 'Pickup'} in Google Maps
                       </Button>
                     </Card>
+
+                    {!headingToDrop && (
+                      <Paper
+                        elevation={0}
+                        sx={{
+                          p: 1.75,
+                          borderRadius: 2.5,
+                          bgcolor: '#F8FAFC',
+                          border: '1px solid #E2E8F0',
+                        }}
+                      >
+                        <Typography variant="caption" fontWeight={800} color="text.secondary" letterSpacing="0.04em" display="block">
+                          DROP DESTINATION LOCKED
+                        </Typography>
+                        <Typography variant="body2" fontWeight={800} sx={{ mt: 0.25 }}>
+                          {activeRide.dropAreaLabel || activeRide.dropLocation?.city || 'Drop Area'}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          Full passenger drop address &amp; Drop navigation unlock after entering the 4-digit Start PIN.
+                        </Typography>
+                      </Paper>
+                    )}
 
                     <Card sx={{ p: 2 }}>
                       <Stack spacing={1.25}>
@@ -786,7 +829,7 @@ export const PartnerDashboardPage: React.FC = () => {
                             <strong>Pickup:</strong> {r.pickupLocation?.line1}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            <strong>Drop:</strong> {r.dropLocation?.line1}
+                            <strong>Drop Area:</strong> {r.isDropLocked ? (r.dropAreaLabel || r.dropLocation?.city || 'Unlocks on Start PIN') : r.dropLocation?.line1}
                           </Typography>
                           <Stack direction="row" spacing={1.25} sx={{ mt: 2 }}>
                             <Button

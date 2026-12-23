@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { App as CapApp } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
 import { Alert, Box } from '@mui/material';
 import { WifiOff as OfflineIcon } from '@mui/icons-material';
 import { AppPermissionsGate } from '@/components/common/AppPermissionsGate';
@@ -19,6 +18,9 @@ import { OrderTrackPage } from '@/pages/OrderTrackPage';
 import { PolicyPage } from '@/pages/PolicyPage';
 import { ProfilePage } from '@/pages/ProfilePage';
 import { queryClient } from '@/services/queryClient';
+import { useAuthStore } from '@/store/useAuthStore';
+import { consumeNativeBack } from '@/utils/nativeBack';
+import { isNativeApp } from '@/utils/platform';
 
 function CustomerLifecycleGuards() {
   const navigate = useNavigate();
@@ -33,13 +35,7 @@ function CustomerLifecycleGuards() {
 
   useEffect(() => {
     let active = true;
-    const isNative = (() => {
-      try {
-        return Capacitor.isNativePlatform();
-      } catch {
-        return false;
-      }
-    })();
+    const native = isNativeApp();
 
     const stateHandle = CapApp.addListener('appStateChange', ({ isActive }) => {
       if (isActive) {
@@ -48,7 +44,7 @@ function CustomerLifecycleGuards() {
       }
     });
 
-    if (!isNative) {
+    if (!native) {
       return () => {
         active = false;
         void stateHandle.then((h) => h.remove()).catch(() => undefined);
@@ -57,13 +53,19 @@ function CustomerLifecycleGuards() {
 
     const backHandle = CapApp.addListener('backButton', ({ canGoBack }) => {
       if (!active) return;
+      if (consumeNativeBack()) return;
       const cur = pathRef.current;
-      if (cur !== '/' && cur !== '/login') {
-        if (canGoBack || window.history.length > 1) navigateRef.current(-1);
-        else navigateRef.current('/', { replace: true });
+      if (cur !== '/') {
+        if ((cur === '/login' || cur === '/register') && !useAuthStore.getState().role) {
+          navigateRef.current('/', { replace: true });
+        } else if (canGoBack && window.history.length > 1) {
+          navigateRef.current(-1);
+        } else {
+          navigateRef.current('/', { replace: true });
+        }
         return;
       }
-      if (canGoBack && cur !== '/') navigateRef.current(-1);
+      if (canGoBack) navigateRef.current(-1);
       else void CapApp.exitApp();
     });
 
@@ -78,6 +80,7 @@ function CustomerLifecycleGuards() {
 }
 
 export const App: React.FC = () => {
+  const native = isNativeApp();
   const [isOnlineNet, setIsOnlineNet] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
@@ -101,14 +104,15 @@ export const App: React.FC = () => {
           <CustomerLifecycleGuards />
           <Navbar />
           {!isOnlineNet && (
-            <Box sx={{ px: 2, pt: 1, bgcolor: '#F8FAFC' }}>
+            <Box sx={{ px: 2, pt: 1, bgcolor: '#F4F6F9' }}>
               <Alert severity="warning" icon={<OfflineIcon fontSize="small" />} sx={{ borderRadius: 2 }}>
                 You are offline. Reconnect to fetch live vehicle fares and track bookings.
               </Alert>
             </Box>
           )}
           <Routes>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={native ? <BookPage /> : <HomePage />} />
+            <Route path="/home" element={<HomePage />} />
             <Route path="/login" element={<AuthPage defaultTab="login" />} />
             <Route path="/register" element={<AuthPage defaultTab="register" />} />
             <Route path="/book" element={<BookPage />} />

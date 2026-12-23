@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { emailService } from '../services/email.service.js';
 import { whatsappService } from '../services/whatsapp.service.js';
+import { smsService } from '../services/sms.service.js';
 import { generateInvoicePdfBuffer, InvoiceData } from '../services/pdf-invoice.service.js';
 import { NotificationLog } from '../models/notification.model.js';
 import { createLogger } from '@ornate/logger';
@@ -679,7 +680,7 @@ export async function notifyDeliveryOtp(req: Request, res: Response, next: NextF
     const cleanOtp = String(otp).trim();
     const results: Record<string, any> = {};
 
-    const [emailResult, waResult] = await Promise.all([
+    const [emailResult, waResult, smsResult] = await Promise.all([
       to
         ? emailService
             .sendDeliveryOtpEmail({
@@ -708,6 +709,24 @@ export async function notifyDeliveryOtp(req: Request, res: Response, next: NextF
               messageId: undefined,
               data: undefined,
               error: { message: err?.message || 'WhatsApp failed' },
+            }))
+        : Promise.resolve(null),
+      phone
+        ? smsService
+            .sendDeliveryOtpSms({
+              to: String(phone),
+              name: safeName,
+              orderNumber,
+              otp: cleanOtp,
+              partnerName,
+            })
+            .catch((err: any) => ({
+              success: false,
+              simulated: false,
+              provider: 'none' as const,
+              recipient: String(phone),
+              message: '',
+              error: err?.message || 'SMS failed',
             }))
         : Promise.resolve(null),
     ]);
@@ -739,6 +758,20 @@ export async function notifyDeliveryOtp(req: Request, res: Response, next: NextF
         body: `WhatsApp delivery OTP dispatched for #${orderNumber}`,
         metadata: { orderNumber, assignmentCode, partnerName, metaResponse: waResult.data, error: waResult.error },
       }).catch((err) => log.warn({ err }, 'Failed to save delivery OTP whatsapp log'));
+    }
+
+    if (smsResult && phone) {
+      results.sms = smsResult;
+      await NotificationLog.create({
+        recipient: smsResult.recipient || String(phone),
+        subject: `SMS Delivery OTP #${orderNumber}`,
+        type: 'delivery_otp',
+        channel: 'sms',
+        status: smsResult.success ? (smsResult.simulated ? 'simulated' : 'sent') : 'failed',
+        deliveryStatus: smsResult.success ? 'sent' : 'failed',
+        body: smsResult.message || `SMS delivery OTP dispatched for #${orderNumber}`,
+        metadata: { orderNumber, assignmentCode, partnerName, provider: smsResult.provider, error: smsResult.error },
+      }).catch((err) => log.warn({ err }, 'Failed to save delivery OTP sms log'));
     }
 
     res.json({
