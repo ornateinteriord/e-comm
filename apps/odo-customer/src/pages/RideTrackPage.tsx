@@ -32,8 +32,9 @@ import { launchTaxiRazorpayCheckout } from '@/utils/razorpay';
 const RIDE_MILESTONES = [
   { key: 'payment_pending', label: 'Payment Pending', sub: 'Finish prepaid checkout to find your cab' },
   { key: 'searching_driver', label: 'Finding Driver', sub: 'Broadcasting to nearest available drivers' },
-  { key: 'driver_assigned', label: 'Driver Assigned', sub: 'Your cab is heading to pickup point' },
-  { key: 'driver_arrived', label: 'Driver Arrived', sub: 'Share your 4-digit Start PIN to begin trip' },
+  { key: 'driver_assigned', label: 'Driver Assigned', sub: 'Waiting for driver confirmation' },
+  { key: 'driver_accepted', label: 'On the Way', sub: 'Driver is heading to your pickup point' },
+  { key: 'arrived_pickup', label: 'Driver Arrived', sub: 'Share your 4-digit Start PIN to begin trip' },
   { key: 'in_progress', label: 'Ride in Progress', sub: 'Enjoy a safe trip to your destination' },
   { key: 'completed', label: 'Trip Completed', sub: 'Reached destination · Thank you for riding!' },
 ];
@@ -102,9 +103,13 @@ export const RideTrackPage: React.FC = () => {
   const driver = ride.driverDetails;
   const driverLoc = driver?.currentLocation?.lat ? driver.currentLocation : null;
   const currentRank = rankOf(ride.status);
-  const canCancel = ['payment_pending', 'searching_driver', 'driver_assigned', 'driver_arrived'].includes(
-    ride.status,
-  );
+  const canCancel = [
+    'payment_pending',
+    'searching_driver',
+    'driver_assigned',
+    'driver_accepted',
+    'arrived_pickup',
+  ].includes(ride.status);
 
   const handlePayNow = async () => {
     setActionBusy(true);
@@ -310,7 +315,9 @@ export const RideTrackPage: React.FC = () => {
             )}
 
             {/* Signature Uber/Ola Boxed 4-Digit Start PIN Card */}
-            {ride.startOtp && !ride.startOtpVerified && ['driver_assigned', 'driver_arrived'].includes(ride.status) && (
+            {ride.startOtp &&
+              !ride.startOtpVerified &&
+              ['driver_assigned', 'driver_accepted', 'arrived_pickup'].includes(ride.status) && (
               <Box sx={{ p: 2, borderRadius: 3, bgcolor: '#0B0D0E', color: '#FFFFFF' }}>
                 <Typography
                   variant="caption"
@@ -319,7 +326,7 @@ export const RideTrackPage: React.FC = () => {
                 >
                   RIDE START PIN · SHARE WITH DRIVER AT PICKUP
                 </Typography>
-                <Stack direction="row" spacing={1.25} alignItems="center" justifyContent="space-between">
+                <Stack direction="row" spacing={1.25} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
                   <Stack direction="row" spacing={1}>
                     {String(ride.startOtp)
                       .slice(0, 4)
@@ -346,8 +353,8 @@ export const RideTrackPage: React.FC = () => {
                         </Box>
                       ))}
                   </Stack>
-                  <Typography variant="caption" sx={{ color: '#94A3B8', maxWidth: 160, textAlign: 'right' }}>
-                    Driver enters this PIN in their app to start your ride.
+                  <Typography variant="caption" sx={{ color: '#94A3B8', maxWidth: 175 }}>
+                    Driver enters this PIN in their app to confirm &amp; reveal drop location.
                   </Typography>
                 </Stack>
               </Box>

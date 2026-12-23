@@ -146,8 +146,8 @@ export const OtpPodDialog: React.FC<OtpPodDialogProps> = ({
             >
               <Typography variant="caption" fontWeight={800} color="text.secondary" display="block" sx={{ mb: 1 }}>
                 {mode === 'pickup'
-                  ? 'ASK SENDER FOR 4-DIGIT PICKUP OTP'
-                  : 'ASK CUSTOMER/RECEIVER FOR 4-DIGIT DELIVERY OTP'}
+                  ? 'ASK CUSTOMER FOR 4-DIGIT PICKUP PIN'
+                  : 'ASK RECEIVER FOR 4-DIGIT DROP PIN (SENT BY SMS)'}
               </Typography>
               <TextField
                 autoFocus

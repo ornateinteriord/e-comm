@@ -50,6 +50,7 @@ import {
 } from '../services/carrier-dispatch.service.js';
 import { geocodeStopLocation, isBroadCountryCentroid } from '../utils/geocode.js';
 import { buildDateRangeCondition } from '../utils/date-filter.js';
+import { triggerDeliveryOtpNotification } from '../utils/notification.client.js';
 import { createLogger } from '@ornate/logger';
 
 const log = createLogger('carrier-controller');
@@ -807,15 +808,25 @@ export async function getCarrierBookingById(
       orderId: String(carrierOrder._id),
       status: { $in: [...ACTIVE_DELIVERY_STATUSES] },
     })
-      .select('assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
+      .select('assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtp pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
       .lean();
 
     const latestAssignment =
       activeAssignment ||
       (await DeliveryAssignment.findOne({ orderId: String(carrierOrder._id) })
         .sort({ createdAt: -1 })
-        .select('assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
+        .select('assignmentCode status lastKnownLocation pickupLocation dropLocation partnerName partnerPhone vehicleType vehicleNumber pickupOtp pickupOtpVerified deliveryOtp otpVerified podPhotoUrl podSignatureUrl podRecipientName podNotes deliveredAt trackingHistory')
         .lean());
+
+    const showPickupOtp =
+      !carrierOrder.pickupOtpVerified &&
+      !latestAssignment?.pickupOtpVerified &&
+      !['picked_up', 'in_transit', 'arrived_drop', 'delivered', 'cancelled', 'failed'].includes(
+        carrierOrder.status,
+      );
+    const resolvedPickupOtp = showPickupOtp
+      ? latestAssignment?.pickupOtp || carrierOrder.pickupOtp
+      : undefined;
 
     const showDeliveryOtp =
       Boolean(latestAssignment?.deliveryOtp) &&
@@ -827,11 +838,13 @@ export async function getCarrierBookingById(
       data: {
         ...carrierOrder,
         id: String(carrierOrder._id),
+        pickupOtp: resolvedPickupOtp,
         deliveryOtp: showDeliveryOtp ? latestAssignment?.deliveryOtp : undefined,
         activeAssignment: latestAssignment
           ? {
               ...latestAssignment,
               id: String(latestAssignment._id),
+              pickupOtp: resolvedPickupOtp,
               deliveryOtp: showDeliveryOtp ? latestAssignment.deliveryOtp : undefined,
             }
           : null,
@@ -2096,6 +2109,18 @@ export async function updateVayGoPartnerAssignmentStatus(
       lat: parsedLat,
       lng: parsedLng,
     });
+
+    // Notify receiver via normal SMS + WhatsApp with 4-digit Drop PIN when pickup is verified
+    if (status === 'picked_up' && assignment.deliveryOtp && assignment.dropLocation?.phone) {
+      void triggerDeliveryOtpNotification({
+        phone: assignment.dropLocation.phone,
+        name: assignment.dropLocation.name || 'Receiver',
+        orderNumber: assignment.orderNumber,
+        otp: assignment.deliveryOtp,
+        partnerName: partner.name,
+        assignmentCode: assignment.assignmentCode,
+      });
+    }
 
     if (status === 'delivered' || status === 'failed') {
       const authDb = getAuthDbForCarrier();

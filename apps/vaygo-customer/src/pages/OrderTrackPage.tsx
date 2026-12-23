@@ -12,7 +12,6 @@ import {
   Divider,
   IconButton,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import {
@@ -34,7 +33,7 @@ const MILESTONES = [
   { key: 'payment_pending', label: 'Payment Pending', sub: 'Complete prepaid checkout to dispatch' },
   { key: 'searching_rider', label: 'Finding Partner', sub: 'Scanning nearest verified VayGo fleet' },
   { key: 'partner_assigned', label: 'Partner Assigned', sub: 'Driver is heading to your pickup point' },
-  { key: 'arrived_pickup', label: 'At Pickup', sub: 'Verify rider’s 4-digit Pickup OTP to start' },
+  { key: 'arrived_pickup', label: 'At Pickup', sub: 'Share your 4-digit Pickup PIN with your partner to start' },
   { key: 'picked_up', label: 'Cargo Loaded', sub: 'Dispatch verified · heading to destination' },
   { key: 'in_transit', label: 'In Transit', sub: 'On the way to drop location' },
   { key: 'arrived_drop', label: 'At Drop', sub: 'Share Delivery OTP after unloading check' },
@@ -54,7 +53,6 @@ export const OrderTrackPage: React.FC = () => {
   const qc = useQueryClient();
   const { role, user } = useAuthStore();
 
-  const [pickupOtp, setPickupOtp] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionMsg, setActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -107,8 +105,14 @@ export const OrderTrackPage: React.FC = () => {
   const partnerLoc = assignment?.lastKnownLocation || null;
   const currentRank = statusRank(order.status);
   const isTerminal = ['delivered', 'cancelled', 'failed'].includes(order.status);
-  const canVerifyPickupOtp =
-    ['partner_assigned', 'arrived_pickup'].includes(order.status) && !assignment?.pickupOtpVerified;
+  const pickupPin = order.pickupOtp || assignment?.pickupOtp;
+  const showPickupPin =
+    Boolean(pickupPin) &&
+    !order.pickupOtpVerified &&
+    !assignment?.pickupOtpVerified &&
+    !['picked_up', 'in_transit', 'arrived_drop', 'delivered', 'cancelled', 'failed'].includes(
+      order.status,
+    );
   const deliveryOtp = order.deliveryOtp || assignment?.deliveryOtp;
   const canCancel = ['payment_pending', 'searching_rider', 'partner_assigned', 'arrived_pickup'].includes(
     order.status,
@@ -135,27 +139,6 @@ export const OrderTrackPage: React.FC = () => {
     } catch (err) {
       setActionBusy(false);
       setActionMsg({ type: 'error', text: getApiErrorMessage(err) });
-    }
-  };
-
-  const handleVerifyPickupOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = pickupOtp.replace(/\D/g, '').slice(0, 4);
-    if (clean.length !== 4) {
-      setActionMsg({ type: 'error', text: 'Enter the 4-digit Pickup OTP shown on your rider’s phone.' });
-      return;
-    }
-    setActionBusy(true);
-    setActionMsg(null);
-    try {
-      await api.post(`/carrier/orders/${id}/verify-pickup-otp`, { otp: clean });
-      setPickupOtp('');
-      setActionMsg({ type: 'success', text: 'Pickup OTP verified! Rider can now begin transit.' });
-      await refetch();
-    } catch (err) {
-      setActionMsg({ type: 'error', text: getApiErrorMessage(err) });
-    } finally {
-      setActionBusy(false);
     }
   };
 
@@ -349,37 +332,45 @@ export const OrderTrackPage: React.FC = () => {
               </Box>
             )}
 
-            {/* Signature OTP Boxes: Pickup Verification OR Delivery Handshake */}
-            {canVerifyPickupOtp && (
-              <Box
-                component="form"
-                onSubmit={handleVerifyPickupOtp}
-                sx={{ p: 2, borderRadius: 3, bgcolor: '#ECFDF5', border: '1px solid #A7F3D0' }}
-              >
-                <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mb: 0.5 }}>
+            {/* Signature OTP Boxes: Customer Shows Pickup PIN at Pickup, Delivery PIN at Drop */}
+            {showPickupPin && (
+              <Box sx={{ p: 2, borderRadius: 3, bgcolor: '#ECFDF5', border: '1px solid #A7F3D0' }}>
+                <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mb: 1 }}>
                   <ShieldIcon sx={{ fontSize: 17, color: '#059669' }} />
-                  <Typography variant="subtitle2" fontWeight={900} color="#065F46">
-                    Verify Partner’s Pickup OTP
+                  <Typography variant="caption" fontWeight={900} sx={{ letterSpacing: '0.06em', color: '#065F46' }}>
+                    PICKUP HANDOVER PIN · SHARE WITH VAYGO PARTNER
                   </Typography>
                 </Stack>
-                <Typography variant="caption" color="#047857" display="block" sx={{ mb: 1.25 }}>
-                  Ask your assigned partner for their 4-digit Pickup PIN when they arrive to unlock dispatch.
-                </Typography>
-                <Stack direction="row" spacing={1}>
-                  <TextField
-                    size="small"
-                    placeholder="4-digit PIN"
-                    value={pickupOtp}
-                    onChange={(e) => setPickupOtp(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                    inputProps={{
-                      maxLength: 4,
-                      style: { textAlign: 'center', fontWeight: 900, letterSpacing: '0.35em', fontSize: '1.1rem' },
-                    }}
-                    sx={{ width: 150, bgcolor: '#FFFFFF' }}
-                  />
-                  <Button type="submit" variant="contained" color="success" disabled={actionBusy} sx={{ fontWeight: 900, flex: 1 }}>
-                    Verify Pickup
-                  </Button>
+                <Stack direction="row" spacing={1.25} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
+                  <Stack direction="row" spacing={1}>
+                    {String(pickupPin)
+                      .slice(0, 4)
+                      .split('')
+                      .map((digit, i) => (
+                        <Box
+                          key={i}
+                          className="tnum"
+                          sx={{
+                            width: 44,
+                            height: 48,
+                            borderRadius: 2,
+                            bgcolor: '#FFFFFF',
+                            border: '1.5px solid #059669',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '1.35rem',
+                            fontWeight: 900,
+                            color: '#065F46',
+                          }}
+                        >
+                          {digit}
+                        </Box>
+                      ))}
+                  </Stack>
+                  <Typography variant="caption" sx={{ color: '#047857', maxWidth: 185, fontWeight: 600 }}>
+                    Partner enters this PIN at pickup to confirm loading &amp; unlock drop.
+                  </Typography>
                 </Stack>
               </Box>
             )}
@@ -387,9 +378,9 @@ export const OrderTrackPage: React.FC = () => {
             {deliveryOtp && (
               <Box sx={{ p: 2, borderRadius: 3, bgcolor: '#0F172A', color: '#FFFFFF' }}>
                 <Typography variant="caption" fontWeight={800} sx={{ letterSpacing: '0.06em', color: '#CBD5E1', display: 'block', mb: 1 }}>
-                  DELIVERY HANDSHAKE PIN · SHARE ONLY AT DROP
+                  DROP DELIVERY PIN · SENT TO RECEIVER ({order.dropLocation?.phone || 'SMS'})
                 </Typography>
-                <Stack direction="row" spacing={1.25} alignItems="center" justifyContent="space-between">
+                <Stack direction="row" spacing={1.25} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
                   <Stack direction="row" spacing={1}>
                     {String(deliveryOtp)
                       .slice(0, 4)
@@ -416,8 +407,8 @@ export const OrderTrackPage: React.FC = () => {
                         </Box>
                       ))}
                   </Stack>
-                  <Typography variant="caption" sx={{ color: '#94A3B8', maxWidth: 160, textAlign: 'right' }}>
-                    Give this PIN to your driver after cargo inspection.
+                  <Typography variant="caption" sx={{ color: '#94A3B8', maxWidth: 175 }}>
+                    Partner enters this PIN after cargo reaches the receiver.
                   </Typography>
                 </Stack>
               </Box>

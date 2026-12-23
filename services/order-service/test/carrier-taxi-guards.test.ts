@@ -83,7 +83,12 @@ vi.mock('../src/controllers/delivery.controller.js', () => ({
   triggerThrottledDispatchSweep: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('../src/utils/notification.client.js', () => ({
+  triggerDeliveryOtpNotification: vi.fn().mockResolvedValue({ delivered: true, emailSent: false, whatsappSent: true }),
+}));
+
 import {
+  getCarrierBookingById,
   updateVayGoPartnerAssignmentStatus,
 } from '../src/controllers/carrier.controller.js';
 import {
@@ -287,6 +292,40 @@ describe('VayGo & ODOO Partner State, Geofence & OTP Guards', () => {
     await listPartnerTaxiRides(listReq, listRes, nextFn);
     expect(listRes.statusCode).toBe(200);
     expect(listRes.body.data.items[0].startOtp).toBeUndefined();
+    expect(listRes.body.data.items[0].isDropLocked).toBe(true);
+
+    // Exposes pickupOtp to VayGo customer until picked_up
+    mockCarrierOrderFindOne.mockReturnValue({
+      lean: async () => ({
+        _id: '507f1f77bcf86cd799439033',
+        userId: 'cust-1',
+        bookingCode: 'CRR-1001',
+        status: 'arrived_pickup',
+        pickupOtp: '4321',
+        pickupOtpVerified: false,
+      }),
+    });
+    mockAssignmentFindOne.mockReturnValue({
+      select: () => ({
+        lean: async () => ({
+          _id: '507f1f77bcf86cd799439022',
+          assignmentCode: 'CRR-ASG-1',
+          pickupOtp: '4321',
+          pickupOtpVerified: false,
+          deliveryOtp: '8765',
+          otpVerified: false,
+        }),
+      }),
+    });
+    const trackReq = {
+      params: { id: 'CRR-1001' },
+      user: { userId: 'cust-1', role: 'customer' },
+    } as unknown as Request;
+    const trackRes = mockRes();
+    await getCarrierBookingById(trackReq, trackRes, nextFn);
+    expect(trackRes.statusCode).toBe(200);
+    expect(trackRes.body.data.pickupOtp).toBe('4321');
+    expect(trackRes.body.data.deliveryOtp).toBeUndefined();
 
     // Skipping arrived_pickup blocked
     mockTaxiRideFindOne.mockResolvedValue({

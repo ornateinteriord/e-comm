@@ -19,7 +19,9 @@ import { getDeliverySettings, updateDeliverySettings } from '../models/delivery-
 import {
   DEFAULT_PICKUP_GEOFENCE_METERS,
   calculateHaversineKm,
+  formatDropAreaLabel,
   generateDeliveryOtp,
+  maskDropLocationUntilPickup,
   validateStopGeofence,
 } from '../domain/delivery-lifecycle.js';
 import { createThrottledDispatchSweeper, isOnlinePartnerStale } from '../services/dispatch-engine.service.js';
@@ -50,6 +52,21 @@ const TAXI_TRANSITIONS: Record<TaxiRideStatus, readonly TaxiRideStatus[]> = {
 function sanitizeRideForPartner(ride: Record<string, any>) {
   const obj: Record<string, any> = { ...ride, id: ride.id || String(ride._id) };
   delete obj.startOtp;
+
+  const unlocked = Boolean(
+    ride.startOtpVerified || ride.status === 'in_progress' || ride.status === 'completed',
+  );
+  obj.isDropLocked = !unlocked;
+  if (ride.dropLocation) {
+    obj.dropAreaLabel = formatDropAreaLabel(ride.dropLocation);
+    if (!unlocked) {
+      obj.dropLocation = {
+        ...maskDropLocationUntilPickup(ride.dropLocation),
+        name: 'Drop Destination Locked',
+        line1: 'Drop address unlocks after verifying passenger Start PIN',
+      };
+    }
+  }
   return obj;
 }
 
