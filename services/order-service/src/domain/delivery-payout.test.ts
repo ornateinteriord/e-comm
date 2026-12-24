@@ -5,11 +5,35 @@ import {
   mergeDeliveryPayoutRules,
 } from './delivery-lifecycle.js';
 
+const TEST_BASE_RULES = mergeDeliveryPayoutRules({
+  defaultBasePayPaise: 4000,
+  defaultBaseDistanceKm: 2,
+  defaultPerKmPaise: 800,
+  highValueThresholdPaise: 200000,
+  highValueBonusPaise: 1000,
+  vehicleRates: {
+    two_wheeler_gear: {
+      vehicleType: 'two_wheeler_gear',
+      enabled: true,
+      basePayPaise: 4000,
+      baseDistanceKm: 2,
+      perKmPaise: 800,
+    },
+    two_wheeler_non_gear: {
+      vehicleType: 'two_wheeler_non_gear',
+      enabled: true,
+      basePayPaise: 4000,
+      baseDistanceKm: 2,
+      perKmPaise: 800,
+    },
+  },
+});
+
 describe('calculatePartnerPayout', () => {
-  it('preserves default bike payout behavior (40 INR base + 8 INR/km after 2 km + 10 INR high value)', () => {
-    expect(calculatePartnerPayoutPaise({ grandTotal: 50000 }, 2)).toBe(4000);
-    expect(calculatePartnerPayoutPaise({ grandTotal: 50000 }, 5)).toBe(6400);
-    expect(calculatePartnerPayoutPaise({ grandTotal: 250000 }, 5)).toBe(7400);
+  it('computes bike payout with rules fixture (40 INR base + 8 INR/km after 2 km + 10 INR high value)', () => {
+    expect(calculatePartnerPayoutPaise({ grandTotal: 50000 }, 2, TEST_BASE_RULES)).toBe(4000);
+    expect(calculatePartnerPayoutPaise({ grandTotal: 50000 }, 5, TEST_BASE_RULES)).toBe(6400);
+    expect(calculatePartnerPayoutPaise({ grandTotal: 250000 }, 5, TEST_BASE_RULES)).toBe(7400);
   });
 
   it('applies vehicle-specific rate cards for two-wheeler gear and non-gear', () => {
@@ -78,6 +102,7 @@ describe('calculatePartnerPayout', () => {
 
   it('supports total_route distance basis (pickup + drop)', () => {
     const rules = mergeDeliveryPayoutRules({
+      ...TEST_BASE_RULES,
       distanceBasis: 'total_route',
     });
     const res = calculatePartnerPayout({
@@ -93,6 +118,7 @@ describe('calculatePartnerPayout', () => {
 
   it('applies festival offer flat extra and respects minOrderAmountPaise and expiry window', () => {
     const rules = mergeDeliveryPayoutRules({
+      ...TEST_BASE_RULES,
       festivalOffer: {
         enabled: true,
         title: 'Diwali Dhamaka',
@@ -137,6 +163,7 @@ describe('calculatePartnerPayout', () => {
 
   it('applies manual surge multiplier and scheduled IST peak window', () => {
     const rules = mergeDeliveryPayoutRules({
+      ...TEST_BASE_RULES,
       surge: {
         manualActive: false,
         manualBonusType: 'flat',

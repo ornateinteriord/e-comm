@@ -5,6 +5,7 @@ import {
   MobilityBrand,
   VaygoPackersQuote,
 } from '../models/mobility-booking.model.js';
+import { getDeliverySettings } from '../models/delivery-settings.model.js';
 
 const log = createLogger('mobility-booking-controller');
 
@@ -20,30 +21,6 @@ interface MapPoint {
   mapX: number;
   mapY: number;
 }
-
-interface MobilityVehicleRate {
-  id: string;
-  baseFare: number;
-  perKmRate: number;
-  perMinRate?: number;
-  etaMins: number;
-  helperFee?: number;
-}
-
-const DEFAULT_ODOTAXI_VEHICLES: MobilityVehicleRate[] = [
-  { id: 'bike', baseFare: 25, perKmRate: 7, perMinRate: 1, etaMins: 2 },
-  { id: 'auto', baseFare: 35, perKmRate: 11, perMinRate: 1.2, etaMins: 3 },
-  { id: 'mini', baseFare: 55, perKmRate: 14, perMinRate: 1.5, etaMins: 4 },
-  { id: 'sedan', baseFare: 75, perKmRate: 17, perMinRate: 2, etaMins: 5 },
-  { id: 'suv', baseFare: 115, perKmRate: 23, perMinRate: 2.5, etaMins: 7 },
-];
-
-const DEFAULT_VAYGO_VEHICLES: MobilityVehicleRate[] = [
-  { id: 'three_wheeler', baseFare: 140, perKmRate: 18, etaMins: 6, helperFee: 120 },
-  { id: 'mini_truck', baseFare: 220, perKmRate: 24, etaMins: 8, helperFee: 180 },
-  { id: 'pickup_8ft', baseFare: 340, perKmRate: 30, etaMins: 11, helperFee: 250 },
-  { id: 'container_14ft', baseFare: 780, perKmRate: 46, etaMins: 16, helperFee: 450 },
-];
 
 const ODOTAXI_DRIVERS = [
   { id: 'drv-101', name: 'Raghavendra K.', rating: 4.92, tripsCount: 1840, vehicleModel: 'White Suzuki Swift Dzire', plateNumber: 'KA-03-MZ-4821', phoneMasked: '+91 98*** **410' },
@@ -91,58 +68,67 @@ function computeVaygoDistanceKm(a: MapPoint, b: MapPoint, stop?: MapPoint | null
   return Math.max(2.5, Math.round(total * 10) / 10);
 }
 
-export function estimateOdoTaxiFares(req: Request, res: Response): void {
+export async function estimateOdoTaxiFares(req: Request, res: Response): Promise<void> {
   const { tripType, pickup, drop, rentalPackage, outstationRoundTrip, promoCode } = req.body ?? {};
   if (!pickup || !drop) {
     res.status(400).json({ error: 'pickup and drop are required' });
     return;
   }
 
+  const settings = await getDeliverySettings();
+  const keyMap = [
+    { id: 'bike', cfg: settings.taxiRates.bike_taxi, etaMins: 2 },
+    { id: 'auto', cfg: settings.taxiRates.auto, etaMins: 3 },
+    { id: 'mini', cfg: settings.taxiRates.hatchback, etaMins: 4 },
+    { id: 'sedan', cfg: settings.taxiRates.sedan, etaMins: 5 },
+    { id: 'suv', cfg: settings.taxiRates.suv, etaMins: 7 },
+  ];
+
   const baseDist = computeOdoDistanceKm(pickup, drop);
   const promoValid = String(promoCode ?? '').trim().toUpperCase() === 'ODOLIME';
 
-  const estimates = DEFAULT_ODOTAXI_VEHICLES.map((v) => {
+  const estimates = keyMap.map(({ id, cfg, etaMins }) => {
+    const baseFareNum = Math.round((cfg?.baseFarePaise || 0) / 100);
+    const perKmRate = Math.round((cfg?.perKmPaise || 0) / 100);
     let distanceKm = baseDist;
     let durationMins = Math.max(9, Math.round(baseDist * 3.1));
-    let distanceFare = Math.round(
-      distanceKm * v.perKmRate + durationMins * (v.perMinRate ?? 1),
-    );
-    let baseFare = v.baseFare;
+    let distanceFare = Math.round(Math.max(0, distanceKm - (cfg?.baseDistanceKm || 0)) * perKmRate);
+    let baseFare = baseFareNum;
 
     if (tripType === 'rental' && rentalPackage) {
       distanceKm = Number(rentalPackage.includedKm ?? 20);
       durationMins = Number(rentalPackage.hours ?? 2) * 60;
-      baseFare = Math.round(v.baseFare * 2.4 * Number(rentalPackage.multiplier ?? 1));
-      distanceFare = Math.round(distanceKm * v.perKmRate * 0.75);
+      baseFare = Math.round(baseFareNum * 2.4 * Number(rentalPackage.multiplier ?? 1));
+      distanceFare = Math.round(distanceKm * perKmRate * 0.75);
     } else if (tripType === 'outstation') {
       const multiplier = outstationRoundTrip ? 1.85 : 1.05;
       distanceKm = Math.round(Math.max(baseDist * 4.5, 65) * (outstationRoundTrip ? 2 : 1));
       durationMins = Math.round(distanceKm * 1.35);
-      baseFare = Math.round(v.baseFare * 3.2);
-      distanceFare = Math.round(distanceKm * v.perKmRate * multiplier * 0.85);
+      baseFare = Math.round(baseFareNum * 3.2);
+      distanceFare = Math.round(distanceKm * perKmRate * multiplier * 0.85);
     }
 
-    const platformFee = Math.round((baseFare + distanceFare) * 0.06);
+    const platformFee = Math.round((baseFare + distanceFare) * ((cfg?.gstPercent ?? 5) / 100));
     const rawTotal = baseFare + distanceFare + platformFee;
     const discount = promoValid ? Math.min(75, Math.round(rawTotal * 0.15)) : 0;
 
     return {
-      vehicleId: v.id,
+      vehicleId: id,
       distanceKm,
       durationMins,
-      etaMins: v.etaMins,
+      etaMins,
       baseFare,
       distanceFare,
       platformFee,
       discount,
-      totalFare: Math.max(v.baseFare, rawTotal - discount),
+      totalFare: Math.max(baseFareNum, rawTotal - discount),
     };
   });
 
   res.json({ estimates });
 }
 
-export function estimateVaygoFares(req: Request, res: Response): void {
+export async function estimateVaygoFares(req: Request, res: Response): Promise<void> {
   const {
     serviceType,
     pickup,
@@ -157,33 +143,44 @@ export function estimateVaygoFares(req: Request, res: Response): void {
     return;
   }
 
+  const settings = await getDeliverySettings();
+  const helperBaseFee = Math.round((settings.tataAceHelperFares?.loadingOrUnloadingFarePaise || 0) / 100);
+  const keyMap = [
+    { id: 'three_wheeler', cfg: settings.carrierRates.auto, etaMins: 6 },
+    { id: 'mini_truck', cfg: settings.carrierRates.tata_ace, etaMins: 8 },
+    { id: 'pickup_8ft', cfg: settings.carrierRates.pickup_8ft, etaMins: 11 },
+    { id: 'container_14ft', cfg: settings.carrierRates.truck_14ft, etaMins: 16 },
+  ];
+
   const baseDist = computeVaygoDistanceKm(pickup, drop, intermediateStop);
   const promoValid = String(promoCode ?? '').trim().toUpperCase() === 'VAYGO15';
 
-  const estimates = DEFAULT_VAYGO_VEHICLES.map((v) => {
-    const multiplier = serviceType === 'intercity' ? 2.6 : serviceType === 'packers' ? 1.8 : 1;
-    const distanceKm = Math.round(baseDist * multiplier * 10) / 10;
+  const estimates = keyMap.map(({ id, cfg, etaMins }) => {
+    const multiplier =
+      serviceType === 'intercity' ? settings.vaygoOutstation.perKmMultiplier || 1 : 1;
+    const distanceKm = Math.round(baseDist * 10) / 10;
     const durationMins = Math.max(12, Math.round(distanceKm * 2.8));
-    const baseFare = v.baseFare;
-    const distanceFare = Math.round(distanceKm * v.perKmRate);
-    const helperCharge = helperRequired ? (v.helperFee ?? 0) : 0;
+    const baseFare = Math.round((cfg?.baseFarePaise || 0) / 100);
+    const perKmRate = Math.round(((cfg?.perKmPaise || 0) * multiplier) / 100);
+    const distanceFare = Math.round(Math.max(0, distanceKm - (cfg?.baseDistanceKm || 0)) * perKmRate);
+    const helperCharge = helperRequired && id === 'mini_truck' ? helperBaseFee : 0;
     const protectionFee = protectionCover ? 35 : 0;
-    const platformFee = Math.round((baseFare + distanceFare) * 0.05);
+    const platformFee = Math.round((baseFare + distanceFare) * ((cfg?.gstPercent ?? 5) / 100));
     const rawTotal = baseFare + distanceFare + helperCharge + protectionFee + platformFee;
     const discount = promoValid ? Math.min(180, Math.round(rawTotal * 0.15)) : 0;
 
     return {
-      vehicleId: v.id,
+      vehicleId: id,
       distanceKm,
       durationMins,
-      etaMins: v.etaMins,
+      etaMins,
       baseFare,
       distanceFare,
       helperCharge,
       protectionFee,
       platformFee,
       discount,
-      totalFare: Math.max(v.baseFare, rawTotal - discount),
+      totalFare: Math.max(baseFare, rawTotal - discount),
     };
   });
 

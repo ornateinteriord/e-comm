@@ -58,39 +58,6 @@ export const VEHICLE_META_LIST: VehicleMeta[] = [
   { type: 'two_wheeler_non_gear', label: 'Two-Wheeler (Non-Gear)', shortLabel: 'Non-Gear 2W', category: 'Two-Wheeler', icon: <ScooterIcon fontSize="small" /> },
 ];
 
-const FALLBACK_RULES: DeliveryPayoutRulesConfig = {
-  distanceBasis: 'drop_only',
-  fallbackDistanceKm: 2,
-  defaultBasePayPaise: 4000,
-  defaultBaseDistanceKm: 2,
-  defaultPerKmPaise: 800,
-  highValueThresholdPaise: 200000,
-  highValueBonusPaise: 1000,
-  codHandlingBonusPaise: 0,
-  minPayoutPaise: 2000,
-  maxPayoutPaise: null,
-  vehicleRates: {
-    two_wheeler_gear: { vehicleType: 'two_wheeler_gear', label: 'Two-Wheeler (Gear)', enabled: true, basePayPaise: 4000, baseDistanceKm: 2, perKmPaise: 800 },
-    two_wheeler_non_gear: { vehicleType: 'two_wheeler_non_gear', label: 'Two-Wheeler (Non-Gear)', enabled: true, basePayPaise: 4000, baseDistanceKm: 2, perKmPaise: 800 },
-  },
-  surge: {
-    manualActive: false,
-    manualLabel: 'Peak / Rain Surge',
-    manualBonusType: 'flat',
-    manualFlatBonusPaise: 1500,
-    manualMultiplier: 1.25,
-    scheduledWindows: [],
-  },
-  festivalOffer: {
-    enabled: false,
-    title: 'Festival Special Bonus',
-    bonusType: 'flat',
-    flatBonusPaise: 2500,
-    percentageBonus: 15,
-    minOrderAmountPaise: 0,
-  },
-};
-
 const paiseToRupees = (paise?: number | null) =>
   typeof paise === 'number' && Number.isFinite(paise) ? Number((paise / 100).toFixed(2)) : 0;
 
@@ -244,7 +211,7 @@ function computeLocalPreview(params: {
 
 export default function RiderPricingPanel() {
   const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<DeliveryPayoutRulesConfig>(FALLBACK_RULES);
+  const [draft, setDraft] = useState<DeliveryPayoutRulesConfig | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<DeliveryVehicleType>('two_wheeler_gear');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -254,7 +221,7 @@ export default function RiderPricingPanel() {
   const [simOrderRupees, setSimOrderRupees] = useState<number>(1200);
   const [simIsCod, setSimIsCod] = useState<boolean>(false);
 
-  const { data: settings, isLoading } = useQuery<DeliverySettingsConfig>({
+  const { data: settings, isLoading, isError, error, refetch } = useQuery<DeliverySettingsConfig>({
     queryKey: ['admin-delivery-settings'],
     queryFn: async () => {
       const resp = await api.get('/admin/delivery/settings');
@@ -264,22 +231,7 @@ export default function RiderPricingPanel() {
 
   useEffect(() => {
     if (settings?.payoutRules) {
-      setDraft({
-        ...FALLBACK_RULES,
-        ...settings.payoutRules,
-        vehicleRates: {
-          ...FALLBACK_RULES.vehicleRates,
-          ...(settings.payoutRules.vehicleRates || {}),
-        },
-        surge: {
-          ...FALLBACK_RULES.surge,
-          ...(settings.payoutRules.surge || {}),
-        },
-        festivalOffer: {
-          ...FALLBACK_RULES.festivalOffer,
-          ...(settings.payoutRules.festivalOffer || {}),
-        },
-      });
+      setDraft(structuredClone(settings.payoutRules));
     }
   }, [settings]);
 
@@ -292,7 +244,7 @@ export default function RiderPricingPanel() {
       queryClient.setQueryData(['admin-delivery-settings'], payload.data);
       setFeedback({
         type: 'success',
-        text: payload.message || 'Rider payout rates, vehicle cards, and festival/surge bonuses saved.',
+        text: payload.message || 'Rider payout rates, vehicle cards, and festival/surge bonuses saved to DB.',
       });
     },
     onError: (err: unknown) => {
@@ -304,28 +256,31 @@ export default function RiderPricingPanel() {
     },
   });
 
-  const activeCard: DeliveryVehicleRateCard = useMemo(() => {
-    return (
-      draft.vehicleRates?.[selectedVehicle] ||
-      FALLBACK_RULES.vehicleRates[selectedVehicle]!
-    );
-  }, [draft.vehicleRates, selectedVehicle]);
+  const activeCard: DeliveryVehicleRateCard | undefined = useMemo(() => {
+    return draft?.vehicleRates?.[selectedVehicle];
+  }, [draft?.vehicleRates, selectedVehicle]);
 
   const updateVehicleCard = (vt: DeliveryVehicleType, patch: Partial<DeliveryVehicleRateCard>) => {
-    setDraft((prev) => ({
-      ...prev,
-      vehicleRates: {
-        ...prev.vehicleRates,
-        [vt]: {
-          ...(prev.vehicleRates?.[vt] || FALLBACK_RULES.vehicleRates[vt]!),
-          ...patch,
-          vehicleType: vt,
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const cur = prev.vehicleRates?.[vt];
+      if (!cur) return prev;
+      return {
+        ...prev,
+        vehicleRates: {
+          ...prev.vehicleRates,
+          [vt]: {
+            ...cur,
+            ...patch,
+            vehicleType: vt,
+          },
         },
-      },
-    }));
+      };
+    });
   };
 
   const addSlabToSelectedVehicle = () => {
+    if (!activeCard) return;
     const existing = activeCard.slabs || [];
     const lastUpper = existing.length > 0 ? existing[existing.length - 1].upToKm : activeCard.baseDistanceKm;
     const nextUpper = lastUpper === null ? null : Number((lastUpper + 5).toFixed(1));
@@ -349,24 +304,30 @@ export default function RiderPricingPanel() {
       multiplier: 1.25,
       enabled: true,
     };
-    setDraft((prev) => ({
-      ...prev,
-      surge: {
-        ...prev.surge,
-        scheduledWindows: [...(prev.surge.scheduledWindows || []), next],
-      },
-    }));
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            surge: {
+              ...prev.surge,
+              scheduledWindows: [...(prev.surge.scheduledWindows || []), next],
+            },
+          }
+        : prev,
+    );
   };
 
   const simResult = useMemo(
     () =>
-      computeLocalPreview({
-        rules: draft,
-        vehicleType: simVehicle,
-        distanceKm: simDistanceKm,
-        orderAmountRupees: simOrderRupees,
-        isCod: simIsCod,
-      }),
+      draft
+        ? computeLocalPreview({
+            rules: draft,
+            vehicleType: simVehicle,
+            distanceKm: simDistanceKm,
+            orderAmountRupees: simOrderRupees,
+            isCod: simIsCod,
+          })
+        : null,
     [draft, simVehicle, simDistanceKm, simOrderRupees, simIsCod],
   );
 
@@ -375,6 +336,18 @@ export default function RiderPricingPanel() {
       <Box sx={{ py: 8, textAlign: 'center' }}>
         <CircularProgress />
       </Box>
+    );
+  }
+
+  if (isError || !draft || !activeCard || !simResult) {
+    return (
+      <Alert
+        severity="error"
+        action={<Button size="small" color="inherit" onClick={() => void refetch()}>Retry</Button>}
+      >
+        {(error as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message ||
+          'Rider pricing rules not found in database. Seed delivery_settings or retry.'}
+      </Alert>
     );
   }
 
@@ -545,7 +518,8 @@ export default function RiderPricingPanel() {
                 }}
               >
                 {VEHICLE_META_LIST.map((vm) => {
-                  const card = draft.vehicleRates?.[vm.type] || FALLBACK_RULES.vehicleRates[vm.type]!;
+                  const card = draft.vehicleRates?.[vm.type];
+                  if (!card) return null;
                   const isSelected = selectedVehicle === vm.type;
                   return (
                     <Paper
@@ -1306,15 +1280,20 @@ export default function RiderPricingPanel() {
                 >
                   {saveMutation.isPending ? 'Saving Rules...' : 'Save Rate & Offer Rules'}
                 </Button>
-                <Tooltip title="Restore default rate cards (does not save until you click Save)">
+                <Tooltip title="Reload saved rules from database (discarding unsaved changes)">
                   <Button
                     fullWidth
                     size="small"
                     variant="outlined"
                     startIcon={<ResetIcon />}
-                    onClick={() => setDraft(FALLBACK_RULES)}
+                    onClick={() => {
+                      if (settings?.payoutRules) {
+                        setDraft(structuredClone(settings.payoutRules));
+                        setFeedback({ type: 'success', text: 'Reloaded saved Rider payout rules from database.' });
+                      }
+                    }}
                   >
-                    Reset Draft to Defaults
+                    Reload from DB
                   </Button>
                 </Tooltip>
               </Stack>

@@ -1,14 +1,36 @@
 import { describe, expect, it } from 'vitest';
+import type { CarrierVehicleOptionKey, CarrierVehicleRateConfig, TataAceHelperFareConfig } from '@ornate/types';
 import {
   CARRIER_VEHICLE_KEYS,
-  DEFAULT_CARRIER_VEHICLE_RATES,
-  DEFAULT_TATA_ACE_HELPER_FARES,
+  CARRIER_VEHICLE_METADATA,
   calculateCarrierFare,
   canTransitionCarrier,
   mapAssignmentStatusToCarrierStatus,
   normalizeIndianPhoneDigits,
   resolveTripScopeFromCities,
 } from './carrier-lifecycle.js';
+
+const TEST_HELPER_FARES: TataAceHelperFareConfig = {
+  enabled: true,
+  maxHelpers: 5,
+  loadingOrUnloadingFarePaise: 25000,
+  bothFarePaise: 40000,
+  chargeMode: 'per_helper',
+  riderSharePercent: 100,
+};
+
+function makeTestRate(key: CarrierVehicleOptionKey, idx: number): CarrierVehicleRateConfig {
+  return {
+    ...CARRIER_VEHICLE_METADATA[key],
+    enabled: true,
+    baseFarePaise: 15000 + idx * 5000,
+    baseDistanceKm: 2,
+    perKmPaise: 2000 + idx * 500,
+    minFarePaise: 15000 + idx * 5000,
+    gstPercent: 5,
+    riderSharePercent: 80,
+  };
+}
 
 describe('carrier-lifecycle', () => {
   it('enforces valid forward state transitions', () => {
@@ -36,37 +58,40 @@ describe('carrier-lifecycle', () => {
 
   it('calculates fares across all 10 VayGo vehicle types (Mini 3W to 22ft truck)', () => {
     expect(CARRIER_VEHICLE_KEYS.length).toBe(10);
-    for (const key of CARRIER_VEHICLE_KEYS) {
-      const rate = DEFAULT_CARRIER_VEHICLE_RATES[key];
+    CARRIER_VEHICLE_KEYS.forEach((key, idx) => {
+      const rate = makeTestRate(key, idx);
       const shortTrip = calculateCarrierFare({ rate, distanceKm: 1.5 });
       const longTrip = calculateCarrierFare({ rate, distanceKm: 12 });
       expect(shortTrip.totalFarePaise).toBeGreaterThanOrEqual(rate.minFarePaise);
       expect(longTrip.totalFarePaise).toBeGreaterThan(shortTrip.totalFarePaise);
       expect(longTrip.riderPayoutPaise).toBeGreaterThan(0);
       expect(longTrip.riderPayoutPaise).toBeLessThan(longTrip.totalFarePaise);
-    }
+    });
   });
 
   it('applies helper fares only for Tata Ace and resolves outstation by city mismatch', () => {
     expect(resolveTripScopeFromCities('Bengaluru', 'bengaluru')).toBe('within_city');
     expect(resolveTripScopeFromCities('Bengaluru', 'Mysuru')).toBe('outstation');
 
+    const tataAceRate = makeTestRate('tata_ace', 2);
+    const autoRate = makeTestRate('auto', 1);
+
     const loading = calculateCarrierFare({
-      rate: DEFAULT_CARRIER_VEHICLE_RATES.tata_ace,
+      rate: tataAceRate,
       distanceKm: 5,
-      helperConfig: DEFAULT_TATA_ACE_HELPER_FARES,
+      helperConfig: TEST_HELPER_FARES,
       helperBooking: { withHelper: true, helperCount: 2, serviceType: 'loading' },
     });
     const unloading = calculateCarrierFare({
-      rate: DEFAULT_CARRIER_VEHICLE_RATES.tata_ace,
+      rate: tataAceRate,
       distanceKm: 5,
-      helperConfig: DEFAULT_TATA_ACE_HELPER_FARES,
+      helperConfig: TEST_HELPER_FARES,
       helperBooking: { withHelper: true, helperCount: 2, serviceType: 'unloading' },
     });
     const both = calculateCarrierFare({
-      rate: DEFAULT_CARRIER_VEHICLE_RATES.tata_ace,
+      rate: tataAceRate,
       distanceKm: 5,
-      helperConfig: DEFAULT_TATA_ACE_HELPER_FARES,
+      helperConfig: TEST_HELPER_FARES,
       helperBooking: { withHelper: true, helperCount: 2, serviceType: 'both' },
     });
     expect(loading.helperFarePaise).toBe(unloading.helperFarePaise);
@@ -74,9 +99,9 @@ describe('carrier-lifecycle', () => {
 
     // Non-Tata Ace must NOT add helper charges
     const autoAttempt = calculateCarrierFare({
-      rate: DEFAULT_CARRIER_VEHICLE_RATES.auto,
+      rate: autoRate,
       distanceKm: 5,
-      helperConfig: DEFAULT_TATA_ACE_HELPER_FARES,
+      helperConfig: TEST_HELPER_FARES,
       helperBooking: { withHelper: true, helperCount: 2, serviceType: 'both' },
     });
     expect(autoAttempt.helperFarePaise).toBe(0);

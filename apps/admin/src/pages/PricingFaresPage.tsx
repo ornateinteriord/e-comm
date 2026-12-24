@@ -25,6 +25,7 @@ import {
   HomeWork as PackersIcon,
   LocalShipping as VayGoIcon,
   LocalTaxi as TaxiIcon,
+  RestartAlt as ResetIcon,
   Save as SaveIcon,
   ShoppingCart as ShippingIcon,
   TwoWheeler as RiderIcon,
@@ -85,39 +86,8 @@ interface CarrierSettingsPayload {
   updatedAt?: string;
 }
 
-const DEFAULT_HELPER: TataAceHelperFareConfig = {
-  enabled: true,
-  maxHelpers: 5,
-  loadingOrUnloadingFarePaise: 25000,
-  bothFarePaise: 40000,
-  chargeMode: 'per_helper',
-  riderSharePercent: 100,
-};
-
-const DEFAULT_OUTSTATION: VayGoOutstationFareConfig = {
-  perKmMultiplier: 1.25,
-  minOutstationKm: 0,
-  driverBataPaise: 0,
-  returnChargePercent: 0,
-};
-
-const DEFAULT_PM: PackersMoversFareConfig = {
-  enabled: true,
-  withinCityBaseFarePaise: 149900,
-  withinCityPerKmPaise: 4500,
-  betweenCityBaseFarePaise: 399900,
-  betweenCityPerKmPaise: 6500,
-  packingMaterialFeePaise: 99900,
-  floorChargePerFloorPaise: 25000,
-  gstPercent: 18,
-  riderSharePercent: 80,
-};
-
-const DEFAULT_SHIPPING: EcommerceShippingConfig = {
-  freeShippingThresholdPaise: 50000,
-  flatShippingFeePaise: 5000,
-  codConvenienceFeePaise: 0,
-};
+const buildEmptyTaxiRates = (rates?: Record<TaxiVehicleType, TaxiVehicleRateConfig> | null) =>
+  rates ? structuredClone(rates) : null;
 
 export default function PricingFaresPage() {
   const queryClient = useQueryClient();
@@ -135,13 +105,19 @@ export default function PricingFaresPage() {
   const [banner, setBanner] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
   const [carrierRates, setCarrierRates] = useState<Record<CarrierVehicleOptionKey, CarrierVehicleRateConfig> | null>(null);
   const [taxiRates, setTaxiRates] = useState<Record<TaxiVehicleType, TaxiVehicleRateConfig> | null>(null);
-  const [helperFares, setHelperFares] = useState<TataAceHelperFareConfig>(DEFAULT_HELPER);
-  const [outstation, setOutstation] = useState<VayGoOutstationFareConfig>(DEFAULT_OUTSTATION);
-  const [packersMovers, setPackersMovers] = useState<PackersMoversFareConfig>(DEFAULT_PM);
-  const [shipping, setShipping] = useState<EcommerceShippingConfig>(DEFAULT_SHIPPING);
-  const [maxRadiusKm, setMaxRadiusKm] = useState<number>(25);
+  const [helperFares, setHelperFares] = useState<TataAceHelperFareConfig | null>(null);
+  const [outstation, setOutstation] = useState<VayGoOutstationFareConfig | null>(null);
+  const [packersMovers, setPackersMovers] = useState<PackersMoversFareConfig | null>(null);
+  const [shipping, setShipping] = useState<EcommerceShippingConfig | null>(null);
+  const [maxRadiusKm, setMaxRadiusKm] = useState<number | null>(null);
 
-  const { data: taxiSettingsData, isLoading: taxiLoading } = useQuery<{
+  const {
+    data: taxiSettingsData,
+    isLoading: taxiLoading,
+    isError: taxiError,
+    error: taxiFetchErr,
+    refetch: refetchTaxi,
+  } = useQuery<{
     taxiRates: Record<TaxiVehicleType, TaxiVehicleRateConfig>;
     maxAutoAssignRadiusKm?: number;
   }>({
@@ -155,7 +131,7 @@ export default function PricingFaresPage() {
 
   useEffect(() => {
     if (taxiSettingsData?.taxiRates) {
-      setTaxiRates(taxiSettingsData.taxiRates);
+      setTaxiRates(buildEmptyTaxiRates(taxiSettingsData.taxiRates));
     }
   }, [taxiSettingsData]);
 
@@ -167,7 +143,7 @@ export default function PricingFaresPage() {
     onSuccess: (res) => {
       if (res?.data?.taxiRates) setTaxiRates(res.data.taxiRates);
       queryClient.invalidateQueries({ queryKey: ['admin-taxi-settings'] });
-      setBanner({ severity: 'success', text: res?.message || 'ODOO Taxi fare settings saved.' });
+      setBanner({ severity: 'success', text: res?.message || 'ODOO Taxi fare settings saved to DB.' });
     },
     onError: (err: any) => {
       setBanner({
@@ -181,7 +157,13 @@ export default function PricingFaresPage() {
     setTaxiRates((prev) => (prev && prev[key] ? { ...prev, [key]: { ...prev[key], ...patch } } : prev));
   };
 
-  const { data: settingsData, isLoading } = useQuery<CarrierSettingsPayload>({
+  const {
+    data: settingsData,
+    isLoading,
+    isError: settingsError,
+    error: settingsFetchErr,
+    refetch: refetchCarrierSettings,
+  } = useQuery<CarrierSettingsPayload>({
     queryKey: ['admin-pricing-fares-settings'],
     queryFn: async () => {
       const resp = await api.get('/admin/carrier/settings');
@@ -191,11 +173,11 @@ export default function PricingFaresPage() {
 
   useEffect(() => {
     if (!settingsData) return;
-    if (settingsData.carrierRates) setCarrierRates(settingsData.carrierRates);
-    if (settingsData.tataAceHelperFares) setHelperFares({ ...DEFAULT_HELPER, ...settingsData.tataAceHelperFares });
-    if (settingsData.vaygoOutstation) setOutstation({ ...DEFAULT_OUTSTATION, ...settingsData.vaygoOutstation });
-    if (settingsData.packersMovers) setPackersMovers({ ...DEFAULT_PM, ...settingsData.packersMovers });
-    if (settingsData.ecommerceShipping) setShipping({ ...DEFAULT_SHIPPING, ...settingsData.ecommerceShipping });
+    if (settingsData.carrierRates) setCarrierRates(structuredClone(settingsData.carrierRates));
+    if (settingsData.tataAceHelperFares) setHelperFares({ ...settingsData.tataAceHelperFares });
+    if (settingsData.vaygoOutstation) setOutstation({ ...settingsData.vaygoOutstation });
+    if (settingsData.packersMovers) setPackersMovers({ ...settingsData.packersMovers });
+    if (settingsData.ecommerceShipping) setShipping({ ...settingsData.ecommerceShipping });
     if (typeof settingsData.maxAutoAssignRadiusKm === 'number') {
       setMaxRadiusKm(settingsData.maxAutoAssignRadiusKm);
     }
@@ -292,8 +274,16 @@ export default function PricingFaresPage() {
       {activeTab === 'rider' && <RiderPricingPanel />}
 
       {activeTab === 'vaygo' && (
-        isLoading || !carrierRates ? (
+        isLoading ? (
           <Box sx={{ py: 8, textAlign: 'center' }}><CircularProgress /></Box>
+        ) : settingsError || !carrierRates || !helperFares || !outstation ? (
+          <Alert
+            severity="error"
+            action={<Button size="small" color="inherit" onClick={() => void refetchCarrierSettings()}>Retry</Button>}
+          >
+            {(settingsFetchErr as any)?.response?.data?.error?.message ||
+              'Failed to load VayGo pricing rules from database.'}
+          </Alert>
         ) : (
           <Stack spacing={2.5}>
             {/* Tata Ace Helper Fares */}
@@ -311,7 +301,7 @@ export default function PricingFaresPage() {
                   control={
                     <Switch
                       checked={helperFares.enabled}
-                      onChange={(e) => setHelperFares((p) => ({ ...p, enabled: e.target.checked }))}
+                      onChange={(e) => setHelperFares((p) => (p ? { ...p, enabled: e.target.checked } : p))}
                     />
                   }
                   label={<Typography variant="caption" fontWeight={800}>{helperFares.enabled ? 'ENABLED' : 'OFF'}</Typography>}
@@ -326,7 +316,7 @@ export default function PricingFaresPage() {
                     type="number"
                     label="Loading OR Unloading Fare"
                     value={paiseToRupees(helperFares.loadingOrUnloadingFarePaise)}
-                    onChange={(e) => setHelperFares((p) => ({ ...p, loadingOrUnloadingFarePaise: rupeesToPaise(e.target.value) }))}
+                    onChange={(e) => setHelperFares((p) => (p ? { ...p, loadingOrUnloadingFarePaise: rupeesToPaise(e.target.value) } : p))}
                     InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                     sx={{ bgcolor: '#fff' }}
                   />
@@ -338,7 +328,7 @@ export default function PricingFaresPage() {
                     type="number"
                     label="Both (Loading + Unloading)"
                     value={paiseToRupees(helperFares.bothFarePaise)}
-                    onChange={(e) => setHelperFares((p) => ({ ...p, bothFarePaise: rupeesToPaise(e.target.value) }))}
+                    onChange={(e) => setHelperFares((p) => (p ? { ...p, bothFarePaise: rupeesToPaise(e.target.value) } : p))}
                     InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                     sx={{ bgcolor: '#fff' }}
                   />
@@ -350,7 +340,7 @@ export default function PricingFaresPage() {
                     size="small"
                     label="Charge Mode"
                     value={helperFares.chargeMode}
-                    onChange={(e) => setHelperFares((p) => ({ ...p, chargeMode: e.target.value as 'per_helper' | 'flat' }))}
+                    onChange={(e) => setHelperFares((p) => (p ? { ...p, chargeMode: e.target.value as 'per_helper' | 'flat' } : p))}
                     sx={{ bgcolor: '#fff' }}
                   >
                     <MenuItem value="per_helper">Per Helper</MenuItem>
@@ -364,7 +354,7 @@ export default function PricingFaresPage() {
                     type="number"
                     label="Max Helpers"
                     value={helperFares.maxHelpers}
-                    onChange={(e) => setHelperFares((p) => ({ ...p, maxHelpers: Math.max(1, Math.min(5, Number(e.target.value) || 1)) }))}
+                    onChange={(e) => setHelperFares((p) => (p ? { ...p, maxHelpers: Math.max(1, Math.min(5, Number(e.target.value) || 1)) } : p))}
                     inputProps={{ min: 1, max: 5 }}
                     sx={{ bgcolor: '#fff' }}
                   />
@@ -376,7 +366,7 @@ export default function PricingFaresPage() {
                     type="number"
                     label="Partner Share"
                     value={helperFares.riderSharePercent}
-                    onChange={(e) => setHelperFares((p) => ({ ...p, riderSharePercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) }))}
+                    onChange={(e) => setHelperFares((p) => (p ? { ...p, riderSharePercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) } : p))}
                     InputProps={{ endAdornment: <InputAdornment position="end">%</InputAdornment> }}
                     sx={{ bgcolor: '#fff' }}
                   />
@@ -400,7 +390,7 @@ export default function PricingFaresPage() {
                     type="number"
                     label="Per-KM Multiplier"
                     value={outstation.perKmMultiplier}
-                    onChange={(e) => setOutstation((p) => ({ ...p, perKmMultiplier: Math.max(1, Number(e.target.value) || 1) }))}
+                    onChange={(e) => setOutstation((p) => (p ? { ...p, perKmMultiplier: Math.max(1, Number(e.target.value) || 1) } : p))}
                     inputProps={{ min: 1, step: 0.05 }}
                     InputProps={{ endAdornment: <InputAdornment position="end">×</InputAdornment> }}
                   />
@@ -412,7 +402,7 @@ export default function PricingFaresPage() {
                     type="number"
                     label="Min Outstation KM"
                     value={outstation.minOutstationKm}
-                    onChange={(e) => setOutstation((p) => ({ ...p, minOutstationKm: Math.max(0, Number(e.target.value) || 0) }))}
+                    onChange={(e) => setOutstation((p) => (p ? { ...p, minOutstationKm: Math.max(0, Number(e.target.value) || 0) } : p))}
                     InputProps={{ endAdornment: <InputAdornment position="end">km</InputAdornment> }}
                   />
                 </Grid>
@@ -423,7 +413,7 @@ export default function PricingFaresPage() {
                     type="number"
                     label="Return Leg Charge"
                     value={outstation.returnChargePercent}
-                    onChange={(e) => setOutstation((p) => ({ ...p, returnChargePercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) }))}
+                    onChange={(e) => setOutstation((p) => (p ? { ...p, returnChargePercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) } : p))}
                     InputProps={{ endAdornment: <InputAdornment position="end">%</InputAdornment> }}
                   />
                 </Grid>
@@ -434,7 +424,7 @@ export default function PricingFaresPage() {
                     type="number"
                     label="Driver Bata / Day"
                     value={paiseToRupees(outstation.driverBataPaise)}
-                    onChange={(e) => setOutstation((p) => ({ ...p, driverBataPaise: rupeesToPaise(e.target.value) }))}
+                    onChange={(e) => setOutstation((p) => (p ? { ...p, driverBataPaise: rupeesToPaise(e.target.value) } : p))}
                     InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                   />
                 </Grid>
@@ -456,7 +446,7 @@ export default function PricingFaresPage() {
                   size="small"
                   type="number"
                   label="Auto-Assign Radius"
-                  value={maxRadiusKm}
+                  value={maxRadiusKm ?? 25}
                   onChange={(e) => setMaxRadiusKm(Math.max(1, Math.min(500, Number(e.target.value) || 25)))}
                   InputProps={{ endAdornment: <InputAdornment position="end">km</InputAdornment> }}
                   sx={{ width: 170 }}
@@ -569,7 +559,22 @@ export default function PricingFaresPage() {
               </Stack>
 
               <Divider sx={{ my: 2.5 }} />
-              <Stack direction="row" justifyContent="flex-end">
+              <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5}>
+                <Button
+                  variant="outlined"
+                  startIcon={<ResetIcon />}
+                  onClick={() => {
+                    if (settingsData?.carrierRates) setCarrierRates(structuredClone(settingsData.carrierRates));
+                    if (settingsData?.tataAceHelperFares) setHelperFares({ ...settingsData.tataAceHelperFares });
+                    if (settingsData?.vaygoOutstation) setOutstation({ ...settingsData.vaygoOutstation });
+                    if (typeof settingsData?.maxAutoAssignRadiusKm === 'number') {
+                      setMaxRadiusKm(settingsData.maxAutoAssignRadiusKm);
+                    }
+                    setBanner({ severity: 'success', text: 'Reloaded saved VayGo rates from database.' });
+                  }}
+                >
+                  Reload from DB
+                </Button>
                 <Button
                   variant="contained"
                   startIcon={saveMutation.isPending ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
@@ -579,7 +584,7 @@ export default function PricingFaresPage() {
                       carrierRates,
                       tataAceHelperFares: helperFares,
                       vaygoOutstation: outstation,
-                      maxAutoAssignRadiusKm: maxRadiusKm,
+                      maxAutoAssignRadiusKm: maxRadiusKm ?? 25,
                     })
                   }
                   sx={{ bgcolor: '#FF7900', '&:hover': { bgcolor: '#E85D04' }, fontWeight: 800, px: 3 }}
@@ -595,6 +600,13 @@ export default function PricingFaresPage() {
       {activeTab === 'packers-movers' && (
         isLoading ? (
           <Box sx={{ py: 8, textAlign: 'center' }}><CircularProgress /></Box>
+        ) : settingsError || !packersMovers ? (
+          <Alert
+            severity="error"
+            action={<Button size="small" color="inherit" onClick={() => void refetchCarrierSettings()}>Retry</Button>}
+          >
+            Failed to load Packers &amp; Movers pricing rules from database.
+          </Alert>
         ) : (
           <Paper elevation={0} sx={{ p: 2.5, border: '1px solid #e2e8f0', borderRadius: 2.5 }}>
             <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
@@ -610,7 +622,7 @@ export default function PricingFaresPage() {
                 control={
                   <Switch
                     checked={packersMovers.enabled}
-                    onChange={(e) => setPackersMovers((p) => ({ ...p, enabled: e.target.checked }))}
+                    onChange={(e) => setPackersMovers((p) => (p ? { ...p, enabled: e.target.checked } : p))}
                   />
                 }
                 label={<Typography variant="caption" fontWeight={800}>{packersMovers.enabled ? 'ENABLED' : 'OFF'}</Typography>}
@@ -625,7 +637,7 @@ export default function PricingFaresPage() {
                   type="number"
                   label="Within City Base Fare"
                   value={paiseToRupees(packersMovers.withinCityBaseFarePaise)}
-                  onChange={(e) => setPackersMovers((p) => ({ ...p, withinCityBaseFarePaise: rupeesToPaise(e.target.value) }))}
+                  onChange={(e) => setPackersMovers((p) => (p ? { ...p, withinCityBaseFarePaise: rupeesToPaise(e.target.value) } : p))}
                   InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                 />
               </Grid>
@@ -636,7 +648,7 @@ export default function PricingFaresPage() {
                   type="number"
                   label="Within City Per KM"
                   value={paiseToRupees(packersMovers.withinCityPerKmPaise)}
-                  onChange={(e) => setPackersMovers((p) => ({ ...p, withinCityPerKmPaise: rupeesToPaise(e.target.value) }))}
+                  onChange={(e) => setPackersMovers((p) => (p ? { ...p, withinCityPerKmPaise: rupeesToPaise(e.target.value) } : p))}
                   InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                 />
               </Grid>
@@ -647,7 +659,7 @@ export default function PricingFaresPage() {
                   type="number"
                   label="Between City Base Fare"
                   value={paiseToRupees(packersMovers.betweenCityBaseFarePaise)}
-                  onChange={(e) => setPackersMovers((p) => ({ ...p, betweenCityBaseFarePaise: rupeesToPaise(e.target.value) }))}
+                  onChange={(e) => setPackersMovers((p) => (p ? { ...p, betweenCityBaseFarePaise: rupeesToPaise(e.target.value) } : p))}
                   InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                 />
               </Grid>
@@ -658,7 +670,7 @@ export default function PricingFaresPage() {
                   type="number"
                   label="Between City Per KM"
                   value={paiseToRupees(packersMovers.betweenCityPerKmPaise)}
-                  onChange={(e) => setPackersMovers((p) => ({ ...p, betweenCityPerKmPaise: rupeesToPaise(e.target.value) }))}
+                  onChange={(e) => setPackersMovers((p) => (p ? { ...p, betweenCityPerKmPaise: rupeesToPaise(e.target.value) } : p))}
                   InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                 />
               </Grid>
@@ -669,7 +681,7 @@ export default function PricingFaresPage() {
                   type="number"
                   label="Packing Material Fee"
                   value={paiseToRupees(packersMovers.packingMaterialFeePaise)}
-                  onChange={(e) => setPackersMovers((p) => ({ ...p, packingMaterialFeePaise: rupeesToPaise(e.target.value) }))}
+                  onChange={(e) => setPackersMovers((p) => (p ? { ...p, packingMaterialFeePaise: rupeesToPaise(e.target.value) } : p))}
                   InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                 />
               </Grid>
@@ -680,7 +692,7 @@ export default function PricingFaresPage() {
                   type="number"
                   label="Charge Per Floor (No Lift)"
                   value={paiseToRupees(packersMovers.floorChargePerFloorPaise)}
-                  onChange={(e) => setPackersMovers((p) => ({ ...p, floorChargePerFloorPaise: rupeesToPaise(e.target.value) }))}
+                  onChange={(e) => setPackersMovers((p) => (p ? { ...p, floorChargePerFloorPaise: rupeesToPaise(e.target.value) } : p))}
                   InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                 />
               </Grid>
@@ -691,7 +703,7 @@ export default function PricingFaresPage() {
                   type="number"
                   label="GST"
                   value={packersMovers.gstPercent}
-                  onChange={(e) => setPackersMovers((p) => ({ ...p, gstPercent: Math.max(0, Number(e.target.value) || 0) }))}
+                  onChange={(e) => setPackersMovers((p) => (p ? { ...p, gstPercent: Math.max(0, Number(e.target.value) || 0) } : p))}
                   InputProps={{ endAdornment: <InputAdornment position="end">%</InputAdornment> }}
                 />
               </Grid>
@@ -702,7 +714,7 @@ export default function PricingFaresPage() {
                   type="number"
                   label="Partner Share"
                   value={packersMovers.riderSharePercent}
-                  onChange={(e) => setPackersMovers((p) => ({ ...p, riderSharePercent: Math.max(1, Math.min(100, Number(e.target.value) || 80)) }))}
+                  onChange={(e) => setPackersMovers((p) => (p ? { ...p, riderSharePercent: Math.max(1, Math.min(100, Number(e.target.value) || 80)) } : p))}
                   InputProps={{ endAdornment: <InputAdornment position="end">%</InputAdornment> }}
                 />
               </Grid>
@@ -725,8 +737,16 @@ export default function PricingFaresPage() {
       )}
 
       {activeTab === 'taxi' && (
-        taxiLoading || !taxiRates ? (
+        taxiLoading ? (
           <Box sx={{ py: 8, textAlign: 'center' }}><CircularProgress /></Box>
+        ) : taxiError || !taxiRates ? (
+          <Alert
+            severity="error"
+            action={<Button size="small" color="inherit" onClick={() => void refetchTaxi()}>Retry</Button>}
+          >
+            {(taxiFetchErr as any)?.response?.data?.error?.message ||
+              'Failed to load ODOO Taxi fares from database.'}
+          </Alert>
         ) : (
           <Paper elevation={0} sx={{ p: 2.5, border: '1px solid #e2e8f0', borderRadius: 2.5 }}>
             <Typography variant="subtitle1" fontWeight={800}>
@@ -830,7 +850,19 @@ export default function PricingFaresPage() {
             </Stack>
 
             <Divider sx={{ my: 2.5 }} />
-            <Stack direction="row" justifyContent="flex-end">
+            <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5}>
+              <Button
+                variant="outlined"
+                startIcon={<ResetIcon />}
+                onClick={() => {
+                  if (taxiSettingsData?.taxiRates) {
+                    setTaxiRates(buildEmptyTaxiRates(taxiSettingsData.taxiRates));
+                    setBanner({ severity: 'success', text: 'Reloaded saved ODOO Taxi fares from database.' });
+                  }
+                }}
+              >
+                Reload from DB
+              </Button>
               <Button
                 variant="contained"
                 startIcon={saveTaxiMutation.isPending ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
@@ -848,13 +880,20 @@ export default function PricingFaresPage() {
       {activeTab === 'shipping' && (
         isLoading ? (
           <Box sx={{ py: 8, textAlign: 'center' }}><CircularProgress /></Box>
+        ) : settingsError || !shipping ? (
+          <Alert
+            severity="error"
+            action={<Button size="small" color="inherit" onClick={() => void refetchCarrierSettings()}>Retry</Button>}
+          >
+            Failed to load E-Commerce shipping rules from database.
+          </Alert>
         ) : (
           <Paper elevation={0} sx={{ p: 2.5, border: '1px solid #e2e8f0', borderRadius: 2.5 }}>
             <Typography variant="subtitle1" fontWeight={800}>
               E-Commerce Storefront Shipping Charges
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2.5 }}>
-              Dynamically controls customer cart shipping charges (replaces the previous hardcoded ₹50 / ₹500 threshold in checkout).
+              Dynamically controls customer cart shipping charges from database settings.
             </Typography>
 
             <Grid container spacing={2}>
@@ -865,7 +904,7 @@ export default function PricingFaresPage() {
                   type="number"
                   label="Free Shipping Threshold"
                   value={paiseToRupees(shipping.freeShippingThresholdPaise)}
-                  onChange={(e) => setShipping((p) => ({ ...p, freeShippingThresholdPaise: rupeesToPaise(e.target.value) }))}
+                  onChange={(e) => setShipping((p) => (p ? { ...p, freeShippingThresholdPaise: rupeesToPaise(e.target.value) } : p))}
                   InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                   helperText="Set 0 to always charge the flat shipping fee"
                 />
@@ -877,7 +916,7 @@ export default function PricingFaresPage() {
                   type="number"
                   label="Flat Shipping Fee"
                   value={paiseToRupees(shipping.flatShippingFeePaise)}
-                  onChange={(e) => setShipping((p) => ({ ...p, flatShippingFeePaise: rupeesToPaise(e.target.value) }))}
+                  onChange={(e) => setShipping((p) => (p ? { ...p, flatShippingFeePaise: rupeesToPaise(e.target.value) } : p))}
                   InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                   helperText="Applied when cart subtotal is below threshold"
                 />
@@ -889,7 +928,7 @@ export default function PricingFaresPage() {
                   type="number"
                   label="COD Convenience Fee"
                   value={paiseToRupees(shipping.codConvenienceFeePaise)}
-                  onChange={(e) => setShipping((p) => ({ ...p, codConvenienceFeePaise: rupeesToPaise(e.target.value) }))}
+                  onChange={(e) => setShipping((p) => (p ? { ...p, codConvenienceFeePaise: rupeesToPaise(e.target.value) } : p))}
                   InputProps={{ startAdornment: <InputAdornment position="start">₹</InputAdornment> }}
                   helperText="Optional extra fee for Cash on Delivery orders"
                 />

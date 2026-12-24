@@ -334,51 +334,9 @@ export const DELIVERY_VEHICLE_TYPES: readonly DeliveryVehicleType[] = [
   'two_wheeler_non_gear',
 ] as const;
 
-export const DEFAULT_DELIVERY_PAYOUT_RULES: DeliveryPayoutRulesConfig = {
-  distanceBasis: 'drop_only',
-  fallbackDistanceKm: 2,
-  defaultBasePayPaise: 4000,
-  defaultBaseDistanceKm: 2,
-  defaultPerKmPaise: 800,
-  highValueThresholdPaise: 200000,
-  highValueBonusPaise: 1000,
-  codHandlingBonusPaise: 0,
-  minPayoutPaise: 2000,
-  maxPayoutPaise: null,
-  vehicleRates: {
-    two_wheeler_gear: {
-      vehicleType: 'two_wheeler_gear',
-      label: 'Two-Wheeler (Gear)',
-      enabled: true,
-      basePayPaise: 4000,
-      baseDistanceKm: 2,
-      perKmPaise: 800,
-    },
-    two_wheeler_non_gear: {
-      vehicleType: 'two_wheeler_non_gear',
-      label: 'Two-Wheeler (Non-Gear)',
-      enabled: true,
-      basePayPaise: 4000,
-      baseDistanceKm: 2,
-      perKmPaise: 800,
-    },
-  },
-  surge: {
-    manualActive: false,
-    manualLabel: 'Peak / Rain Surge',
-    manualBonusType: 'flat',
-    manualFlatBonusPaise: 1500,
-    manualMultiplier: 1.25,
-    scheduledWindows: [],
-  },
-  festivalOffer: {
-    enabled: false,
-    title: 'Festival Special Bonus',
-    bonusType: 'flat',
-    flatBonusPaise: 2500,
-    percentageBonus: 15,
-    minOrderAmountPaise: 0,
-  },
+const RIDER_VEHICLE_LABELS: Record<'two_wheeler_gear' | 'two_wheeler_non_gear', string> = {
+  two_wheeler_gear: 'Two-Wheeler (Gear)',
+  two_wheeler_non_gear: 'Two-Wheeler (Non-Gear)',
 };
 
 function nonNegInt(val: unknown, fallback: number, max = 10_000_000): number {
@@ -400,8 +358,8 @@ function sanitizeSlabs(slabs?: DeliveryDistanceSlab[] | null): DeliveryDistanceS
       upToKm:
         s?.upToKm === null || s?.upToKm === undefined || s?.upToKm === ('' as unknown)
           ? null
-          : nonNegFloat(s.upToKm, 5, 1000),
-      ratePerKmPaise: nonNegInt(s?.ratePerKmPaise, 800, 100_000),
+          : nonNegFloat(s.upToKm, 0, 1000),
+      ratePerKmPaise: nonNegInt(s?.ratePerKmPaise, 0, 100_000),
     }))
     .sort((a, b) => {
       if (a.upToKm === null && b.upToKm === null) return 0;
@@ -415,13 +373,54 @@ function sanitizeSlabs(slabs?: DeliveryDistanceSlab[] | null): DeliveryDistanceS
 export function mergeDeliveryPayoutRules(
   partial?: Partial<DeliveryPayoutRulesConfig> | null,
 ): DeliveryPayoutRulesConfig {
-  const base = DEFAULT_DELIVERY_PAYOUT_RULES;
+  const emptyRates = (): Partial<Record<DeliveryVehicleType, DeliveryVehicleRateCard>> => ({
+    two_wheeler_gear: {
+      vehicleType: 'two_wheeler_gear',
+      label: RIDER_VEHICLE_LABELS.two_wheeler_gear,
+      enabled: false,
+      basePayPaise: 0,
+      baseDistanceKm: 0,
+      perKmPaise: 0,
+    },
+    two_wheeler_non_gear: {
+      vehicleType: 'two_wheeler_non_gear',
+      label: RIDER_VEHICLE_LABELS.two_wheeler_non_gear,
+      enabled: false,
+      basePayPaise: 0,
+      baseDistanceKm: 0,
+      perKmPaise: 0,
+    },
+  });
+
   if (!partial) {
     return {
-      ...base,
-      vehicleRates: { ...base.vehicleRates },
-      surge: { ...base.surge, scheduledWindows: [...base.surge.scheduledWindows] },
-      festivalOffer: { ...base.festivalOffer },
+      distanceBasis: 'drop_only',
+      fallbackDistanceKm: 0,
+      defaultBasePayPaise: 0,
+      defaultBaseDistanceKm: 0,
+      defaultPerKmPaise: 0,
+      highValueThresholdPaise: 0,
+      highValueBonusPaise: 0,
+      codHandlingBonusPaise: 0,
+      minPayoutPaise: 0,
+      maxPayoutPaise: null,
+      vehicleRates: emptyRates(),
+      surge: {
+        manualActive: false,
+        manualLabel: 'Peak / Rain Surge',
+        manualBonusType: 'flat',
+        manualFlatBonusPaise: 0,
+        manualMultiplier: 1,
+        scheduledWindows: [],
+      },
+      festivalOffer: {
+        enabled: false,
+        title: 'Festival Special Bonus',
+        bonusType: 'flat',
+        flatBonusPaise: 0,
+        percentageBonus: 0,
+        minOrderAmountPaise: 0,
+      },
     };
   }
 
@@ -430,19 +429,20 @@ export function mergeDeliveryPayoutRules(
     partial.distanceBasis === 'pickup_only' ||
     partial.distanceBasis === 'drop_only'
       ? partial.distanceBasis
-      : base.distanceBasis;
+      : 'drop_only';
 
   const vehicleRates: Partial<Record<DeliveryVehicleType, DeliveryVehicleRateCard>> = {};
   for (const vt of DELIVERY_VEHICLE_TYPES) {
-    const defCard = base.vehicleRates[vt]!;
     const rawCard = partial.vehicleRates?.[vt];
+    const fallbackLabel =
+      RIDER_VEHICLE_LABELS[vt as keyof typeof RIDER_VEHICLE_LABELS] || String(vt);
     vehicleRates[vt] = {
       vehicleType: vt,
-      label: typeof rawCard?.label === 'string' && rawCard.label.trim() ? rawCard.label.trim() : defCard.label,
-      enabled: typeof rawCard?.enabled === 'boolean' ? rawCard.enabled : defCard.enabled,
-      basePayPaise: nonNegInt(rawCard?.basePayPaise, defCard.basePayPaise),
-      baseDistanceKm: nonNegFloat(rawCard?.baseDistanceKm, defCard.baseDistanceKm, 100),
-      perKmPaise: nonNegInt(rawCard?.perKmPaise, defCard.perKmPaise, 100_000),
+      label: typeof rawCard?.label === 'string' && rawCard.label.trim() ? rawCard.label.trim() : fallbackLabel,
+      enabled: typeof rawCard?.enabled === 'boolean' ? rawCard.enabled : false,
+      basePayPaise: nonNegInt(rawCard?.basePayPaise, nonNegInt(partial.defaultBasePayPaise, 0)),
+      baseDistanceKm: nonNegFloat(rawCard?.baseDistanceKm, nonNegFloat(partial.defaultBaseDistanceKm, 0, 100), 100),
+      perKmPaise: nonNegInt(rawCard?.perKmPaise, nonNegInt(partial.defaultPerKmPaise, 0, 100_000), 100_000),
       slabs: sanitizeSlabs(rawCard?.slabs),
       minPayoutPaise:
         rawCard?.minPayoutPaise !== undefined ? nonNegInt(rawCard.minPayoutPaise, 0) : undefined,
@@ -468,8 +468,8 @@ export function mergeDeliveryPayoutRules(
         ? w.daysOfWeek.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
         : [0, 1, 2, 3, 4, 5, 6],
       bonusType: w.bonusType === 'multiplier' ? 'multiplier' : 'flat',
-      flatBonusPaise: nonNegInt(w.flatBonusPaise, 1500, 100_000),
-      multiplier: Math.max(1, Math.min(5, Number(w.multiplier) || 1.25)),
+      flatBonusPaise: nonNegInt(w.flatBonusPaise, 0, 100_000),
+      multiplier: Math.max(1, Math.min(5, Number(w.multiplier) || 1)),
       enabled: Boolean(w.enabled),
     }));
 
@@ -481,14 +481,14 @@ export function mergeDeliveryPayoutRules(
 
   return {
     distanceBasis,
-    fallbackDistanceKm: nonNegFloat(partial.fallbackDistanceKm, base.fallbackDistanceKm, 100),
-    defaultBasePayPaise: nonNegInt(partial.defaultBasePayPaise, base.defaultBasePayPaise),
-    defaultBaseDistanceKm: nonNegFloat(partial.defaultBaseDistanceKm, base.defaultBaseDistanceKm, 100),
-    defaultPerKmPaise: nonNegInt(partial.defaultPerKmPaise, base.defaultPerKmPaise, 100_000),
-    highValueThresholdPaise: nonNegInt(partial.highValueThresholdPaise, base.highValueThresholdPaise),
-    highValueBonusPaise: nonNegInt(partial.highValueBonusPaise, base.highValueBonusPaise),
-    codHandlingBonusPaise: nonNegInt(partial.codHandlingBonusPaise, base.codHandlingBonusPaise),
-    minPayoutPaise: nonNegInt(partial.minPayoutPaise, base.minPayoutPaise),
+    fallbackDistanceKm: nonNegFloat(partial.fallbackDistanceKm, 0, 100),
+    defaultBasePayPaise: nonNegInt(partial.defaultBasePayPaise, 0),
+    defaultBaseDistanceKm: nonNegFloat(partial.defaultBaseDistanceKm, 0, 100),
+    defaultPerKmPaise: nonNegInt(partial.defaultPerKmPaise, 0, 100_000),
+    highValueThresholdPaise: nonNegInt(partial.highValueThresholdPaise, 0),
+    highValueBonusPaise: nonNegInt(partial.highValueBonusPaise, 0),
+    codHandlingBonusPaise: nonNegInt(partial.codHandlingBonusPaise, 0),
+    minPayoutPaise: nonNegInt(partial.minPayoutPaise, 0),
     maxPayoutPaise,
     vehicleRates,
     surge: {
@@ -496,13 +496,10 @@ export function mergeDeliveryPayoutRules(
       manualLabel:
         typeof partial.surge?.manualLabel === 'string' && partial.surge.manualLabel.trim()
           ? partial.surge.manualLabel.trim()
-          : base.surge.manualLabel,
+          : 'Peak / Rain Surge',
       manualBonusType: partial.surge?.manualBonusType === 'multiplier' ? 'multiplier' : 'flat',
-      manualFlatBonusPaise: nonNegInt(partial.surge?.manualFlatBonusPaise, base.surge.manualFlatBonusPaise, 100_000),
-      manualMultiplier: Math.max(
-        1,
-        Math.min(5, Number(partial.surge?.manualMultiplier) || base.surge.manualMultiplier),
-      ),
+      manualFlatBonusPaise: nonNegInt(partial.surge?.manualFlatBonusPaise, 0, 100_000),
+      manualMultiplier: Math.max(1, Math.min(5, Number(partial.surge?.manualMultiplier) || 1)),
       scheduledWindows,
     },
     festivalOffer: {
@@ -510,10 +507,10 @@ export function mergeDeliveryPayoutRules(
       title:
         typeof partial.festivalOffer?.title === 'string' && partial.festivalOffer.title.trim()
           ? partial.festivalOffer.title.trim()
-          : base.festivalOffer.title,
+          : 'Festival Special Bonus',
       bonusType: partial.festivalOffer?.bonusType === 'percentage' ? 'percentage' : 'flat',
-      flatBonusPaise: nonNegInt(partial.festivalOffer?.flatBonusPaise, base.festivalOffer.flatBonusPaise, 500_000),
-      percentageBonus: nonNegFloat(partial.festivalOffer?.percentageBonus, base.festivalOffer.percentageBonus, 200),
+      flatBonusPaise: nonNegInt(partial.festivalOffer?.flatBonusPaise, 0, 500_000),
+      percentageBonus: nonNegFloat(partial.festivalOffer?.percentageBonus, 0, 200),
       minOrderAmountPaise: nonNegInt(partial.festivalOffer?.minOrderAmountPaise, 0),
       startAt: partial.festivalOffer?.startAt || undefined,
       endAt: partial.festivalOffer?.endAt || undefined,
@@ -744,8 +741,9 @@ export function calculatePartnerPayout(params: {
 export function calculatePartnerPayoutPaise(
   pricing?: Partial<OrderPricing> | null,
   distanceKm?: number,
+  rules?: Partial<DeliveryPayoutRulesConfig> | null,
 ): number {
-  return calculatePartnerPayout({ pricing, distanceKm }).payoutPaise;
+  return calculatePartnerPayout({ pricing, distanceKm, rules }).payoutPaise;
 }
 
 export function generateDeliveryOtp(): string {

@@ -76,18 +76,19 @@ export async function getDeliverySettings(): Promise<{
   updatedAt?: string;
 }> {
   const doc = await DeliverySettings.findOne({ key: 'global' }).lean();
-  if (!doc) {
-    return {
-      autoAssignEnabled: false,
-      maxAutoAssignRadiusKm: 25,
-      payoutRules: mergeDeliveryPayoutRules(null),
-      carrierRates: mergeCarrierRates(null),
-      tataAceHelperFares: mergeTataAceHelperFares(null),
-      vaygoOutstation: mergeVayGoOutstationFares(null),
-      packersMovers: mergePackersMoversFares(null),
-      ecommerceShipping: mergeEcommerceShipping(null),
-      taxiRates: mergeTaxiRates(null),
-    };
+  if (
+    !doc ||
+    !doc.payoutRules ||
+    !doc.carrierRates ||
+    !doc.tataAceHelperFares ||
+    !doc.vaygoOutstation ||
+    !doc.packersMovers ||
+    !doc.ecommerceShipping ||
+    !doc.taxiRates
+  ) {
+    throw new Error(
+      'Pricing & fare rules are missing from MongoDB (ornate_orders.delivery_settings). Run scripts/seed-pricing-settings.mjs.',
+    );
   }
   return {
     autoAssignEnabled: Boolean(doc.autoAssignEnabled),
