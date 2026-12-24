@@ -14,7 +14,7 @@ import {
   signRefreshToken,
   verifyRefreshToken,
 } from '../utils/jwt.js';
-import { uploadImageWithFallback } from './delivery-partner.controller.js';
+import { uploadToImageKit } from '../utils/imagekit.js';
 import { buildDateRangeCondition } from '../utils/date-filter.js';
 import { lookupBrandReferral } from '../utils/brand-referral.js';
 import { createLogger } from '@ornate/logger';
@@ -172,6 +172,7 @@ export async function registerTaxiPartner(req: Request, res: Response): Promise<
 
     const partner = new TaxiPartner({
       partnerId,
+      partnerProgram: 'taxi',
       ...sponsorFields,
       name: data.name,
       email: cleanEmail,
@@ -247,7 +248,7 @@ export async function loginTaxiPartner(req: Request, res: Response): Promise<voi
       conditions.push({ mobileNumber: ten }, { mobileNumber: `+91${ten}` }, { mobileNumber: `91${ten}` });
     }
 
-    const partner = await TaxiPartner.findOne({ $or: conditions });
+    const partner = await TaxiPartner.findOne({ $and: [{ $or: conditions }, { partnerProgram: 'taxi' }] });
     if (!partner) {
       res.status(401).json({
         success: false,
@@ -303,7 +304,7 @@ export async function refreshTaxiPartner(req: Request, res: Response): Promise<v
       return;
     }
     const payload = verifyRefreshToken(String(token));
-    const partner = await TaxiPartner.findById(payload.userId);
+    const partner = await TaxiPartner.findOne({ _id: payload.userId, partnerProgram: 'taxi' });
     if (!partner || partner.status === 'suspended') {
       res.status(401).json({ success: false, error: { code: 'INVALID_SESSION', message: 'Session expired.' } });
       return;
@@ -322,9 +323,10 @@ export async function refreshTaxiPartner(req: Request, res: Response): Promise<v
 export async function logoutTaxiPartner(req: Request, res: Response): Promise<void> {
   try {
     if (req.user?.userId && req.user.role === 'taxi_partner') {
-      await TaxiPartner.findByIdAndUpdate(req.user.userId, {
-        $set: { availabilityStatus: 'offline', lastActiveAt: new Date() },
-      }).catch(() => undefined);
+      await TaxiPartner.findOneAndUpdate(
+        { _id: req.user.userId, partnerProgram: 'taxi' },
+        { $set: { availabilityStatus: 'offline', lastActiveAt: new Date() } },
+      ).catch(() => undefined);
     }
     clearRefreshCookie(res, 'taxiRefreshToken', req);
     res.json({ success: true, message: 'Signed out.' });
@@ -343,7 +345,7 @@ export async function getTaxiPartnerMe(req: Request, res: Response): Promise<voi
       res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'ODOO Taxi partner access required.' } });
       return;
     }
-    const partner = await TaxiPartner.findById(req.user.userId);
+    const partner = await TaxiPartner.findOne({ _id: req.user.userId, partnerProgram: 'taxi' });
     if (!partner) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Partner account not found.' } });
       return;
@@ -364,7 +366,7 @@ export async function updateTaxiPartnerAvailability(req: Request, res: Response)
       res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'ODOO Taxi partner access required.' } });
       return;
     }
-    const partner = await TaxiPartner.findById(req.user.userId);
+    const partner = await TaxiPartner.findOne({ _id: req.user.userId, partnerProgram: 'taxi' });
     if (!partner) {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Partner not found.' } });
       return;
@@ -409,8 +411,8 @@ export async function updateTaxiPartnerLocation(req: Request, res: Response): Pr
     }
     const formattedAddress = req.body?.formattedAddress ? String(req.body.formattedAddress).trim() : undefined;
     const now = new Date();
-    const partner = await TaxiPartner.findByIdAndUpdate(
-      req.user.userId,
+    const partner = await TaxiPartner.findOneAndUpdate(
+      { _id: req.user.userId, partnerProgram: 'taxi' },
       {
         $set: {
           currentLocation: { lat, lng, formattedAddress, updatedAt: now.toISOString() },
@@ -439,7 +441,10 @@ export async function heartbeatTaxiPartner(req: Request, res: Response): Promise
       res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'ODOO Taxi partner access required.' } });
       return;
     }
-    await TaxiPartner.findByIdAndUpdate(req.user.userId, { $set: { lastActiveAt: new Date() } });
+    await TaxiPartner.findOneAndUpdate(
+      { _id: req.user.userId, partnerProgram: 'taxi' },
+      { $set: { lastActiveAt: new Date() } },
+    );
     res.json({ success: true, data: { ok: true, at: new Date().toISOString() } });
   } catch {
     res.status(500).json({ success: false, error: { code: 'HEARTBEAT_FAILED', message: 'Heartbeat failed.' } });
@@ -459,7 +464,7 @@ export async function uploadTaxiPartnerDocument(req: Request, res: Response): Pr
       return;
     }
 
-    const partner = await TaxiPartner.findById(req.user.userId);
+    const partner = await TaxiPartner.findOne({ _id: req.user.userId, partnerProgram: 'taxi' });
     if (!partner) {
       res.status(404).json({
         success: false,
@@ -487,7 +492,12 @@ export async function uploadTaxiPartnerDocument(req: Request, res: Response): Pr
       return;
     }
 
-    const uploaded = await uploadImageWithFallback(uploadedFile, `taxi-partners/${partner.partnerId}`);
+    const uploaded = await uploadToImageKit(
+      uploadedFile.buffer,
+      uploadedFile.originalname,
+      '/ornate/taxi-kyc',
+      ['kyc-document', 'taxi'],
+    );
     const nextDocs = { ...(partner.kycDocuments || {}), [docType]: uploaded.url };
     partner.kycDocuments = nextDocs;
 
@@ -522,7 +532,7 @@ export async function adminListTaxiPartners(req: Request, res: Response): Promis
     const vehicleType = String(req.query.vehicleType || '').trim();
     const dateRange = buildDateRangeCondition(req.query.dateFrom, req.query.dateTo);
 
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = { partnerProgram: 'taxi' };
     if (search) {
       const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       filter.$or = [
@@ -585,7 +595,7 @@ export async function adminUpdateTaxiPartnerStatus(req: Request, res: Response):
   try {
     const { id } = req.params;
     const { status, isActive } = req.body || {};
-    const partner = await TaxiPartner.findById(id);
+    const partner = await TaxiPartner.findOne({ _id: id, partnerProgram: 'taxi' });
     if (!partner) {
       res.status(404).json({
         success: false,
@@ -635,7 +645,7 @@ export async function adminUpdateTaxiPartnerKyc(req: Request, res: Response): Pr
       return;
     }
 
-    const partner = await TaxiPartner.findById(id);
+    const partner = await TaxiPartner.findOne({ _id: id, partnerProgram: 'taxi' });
     if (!partner) {
       res.status(404).json({
         success: false,
@@ -687,7 +697,7 @@ export async function adminUpdateTaxiPartnerKyc(req: Request, res: Response): Pr
 export async function adminUpdateTaxiPartnerDetails(req: Request, res: Response): Promise<void> {
   try {
     const { id } = req.params;
-    const partner = await TaxiPartner.findById(id);
+    const partner = await TaxiPartner.findOne({ _id: id, partnerProgram: 'taxi' });
     if (!partner) {
       res.status(404).json({
         success: false,
@@ -770,7 +780,7 @@ export async function adminResetTaxiPartnerPassword(req: Request, res: Response)
       return;
     }
 
-    const partner = await TaxiPartner.findById(id);
+    const partner = await TaxiPartner.findOne({ _id: id, partnerProgram: 'taxi' });
     if (!partner) {
       res.status(404).json({
         success: false,
@@ -793,7 +803,7 @@ export async function adminResetTaxiPartnerPassword(req: Request, res: Response)
  */
 export async function adminDeleteTaxiPartner(req: Request, res: Response): Promise<void> {
   try {
-    const partner = await TaxiPartner.findByIdAndDelete(req.params.id);
+    const partner = await TaxiPartner.findOneAndDelete({ _id: req.params.id, partnerProgram: 'taxi' });
     if (!partner) {
       res.status(404).json({
         success: false,

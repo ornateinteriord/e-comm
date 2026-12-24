@@ -389,7 +389,7 @@ describe('VayGo & ODOO Partner State, Geofence & OTP Guards', () => {
     expect(resFarComplete.statusCode).toBe(422);
     expect(resFarComplete.body.error.code).toBe('CUSTOMER_TOO_FAR');
 
-    // Hydrates customer live tracking pin from taxi_partners.currentLocation when ride lastKnownLocation is unset
+    // Hydrates customer live tracking pin from delivery_partners.currentLocation when ride lastKnownLocation is unset
     mockTaxiRideFindOne.mockReturnValue({
       lean: async () => ({
         _id: '507f1f77bcf86cd799439055',

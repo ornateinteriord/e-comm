@@ -39,13 +39,13 @@ export const ALL_DB_VEHICLE_TYPES = [
 
 export interface IDeliveryPartner extends Document {
   partnerId: string;
-  partnerProgram?: 'rider' | 'vaygo';
+  partnerProgram?: 'rider' | 'vaygo' | 'taxi';
   name: string;
   email: string;
   mobileNumber: string;
   passwordHash: string;
-  role: 'delivery_partner';
-  vehicleType: DeliveryVehicleType;
+  role: 'delivery_partner' | 'taxi_partner';
+  vehicleType: string;
   vehicleModel?: string;
   vehicleNumber: string;
   commercialPermitNumber?: string;
@@ -54,17 +54,19 @@ export interface IDeliveryPartner extends Document {
   state: string;
   pincode: string;
   servicePincodes: string[];
+  serviceAreas?: string[];
   status: DeliveryPartnerStatus;
   isActive: boolean;
   kycStatus: DeliveryKycStatus;
   kycRejectionReason?: string;
   kycVerifiedAt?: Date;
-  availabilityStatus: DeliveryAvailabilityStatus;
+  availabilityStatus: DeliveryAvailabilityStatus | 'on_ride';
   currentLocation?: DeliveryGeoPoint;
-  kycDocuments?: DeliveryKycDocuments;
+  kycDocuments?: DeliveryKycDocuments & { permitUrl?: string };
   bankDetails?: DeliveryBankDetails;
   rating: number;
   totalDeliveries: number;
+  totalTrips?: number;
   totalEarningsPaise: number;
   cashInHandPaise: number;
   referralCode?: string;
@@ -90,13 +92,14 @@ const geoPointSchema = new Schema<DeliveryGeoPoint>(
   { _id: false },
 );
 
-const kycSchema = new Schema<DeliveryKycDocuments>(
+const kycSchema = new Schema<DeliveryKycDocuments & { permitUrl?: string }>(
   {
     drivingLicenseNumber: { type: String, trim: true },
     drivingLicenseUrl: { type: String, trim: true },
     vehicleRcUrl: { type: String, trim: true },
     idProofUrl: { type: String, trim: true },
     profilePhotoUrl: { type: String, trim: true },
+    permitUrl: { type: String, trim: true },
   },
   { _id: false },
 );
@@ -116,7 +119,7 @@ const deliveryPartnerSchema = new Schema<IDeliveryPartner>(
     partnerId: { type: String, required: true, unique: true, index: true },
     partnerProgram: {
       type: String,
-      enum: ['rider', 'vaygo'],
+      enum: ['rider', 'vaygo', 'taxi'],
       default: 'rider',
       index: true,
     },
@@ -124,10 +127,15 @@ const deliveryPartnerSchema = new Schema<IDeliveryPartner>(
     email: { type: String, required: true, lowercase: true, trim: true, index: true },
     mobileNumber: { type: String, required: true, trim: true, unique: true, index: true },
     passwordHash: { type: String, required: true },
-    role: { type: String, default: 'delivery_partner', index: true },
+    role: {
+      type: String,
+      enum: ['delivery_partner', 'taxi_partner'],
+      default: 'delivery_partner',
+      index: true,
+    },
     vehicleType: {
       type: String,
-      enum: [...ALL_DB_VEHICLE_TYPES],
+      enum: [...ALL_DB_VEHICLE_TYPES, 'bike_taxi', 'hatchback', 'sedan', 'suv', 'luxury'],
       default: 'two_wheeler_gear',
     },
     vehicleModel: { type: String, trim: true },
@@ -172,6 +180,7 @@ const deliveryPartnerSchema = new Schema<IDeliveryPartner>(
     state: { type: String, required: true, trim: true },
     pincode: { type: String, required: true, trim: true, index: true },
     servicePincodes: { type: [String], default: [], index: true },
+    serviceAreas: { type: [String], default: [] },
     status: {
       type: String,
       enum: ['pending_approval', 'active', 'suspended'],
@@ -189,7 +198,7 @@ const deliveryPartnerSchema = new Schema<IDeliveryPartner>(
     kycVerifiedAt: { type: Date },
     availabilityStatus: {
       type: String,
-      enum: ['offline', 'online', 'on_delivery'],
+      enum: ['offline', 'online', 'on_delivery', 'on_ride'],
       default: 'offline',
       index: true,
     },
@@ -198,6 +207,7 @@ const deliveryPartnerSchema = new Schema<IDeliveryPartner>(
     bankDetails: { type: bankSchema, default: {} },
     rating: { type: Number, default: 5.0, min: 0, max: 5 },
     totalDeliveries: { type: Number, default: 0, min: 0 },
+    totalTrips: { type: Number, default: 0, min: 0 },
     totalEarningsPaise: { type: Number, default: 0, min: 0 },
     cashInHandPaise: { type: Number, default: 0, min: 0 },
     referralCode: { type: String, trim: true, index: true },

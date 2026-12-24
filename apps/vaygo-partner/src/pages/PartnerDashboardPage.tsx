@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate } from 'react-router';
+import { compressImageForUpload } from '../utils/compressImage';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -245,12 +246,15 @@ export const PartnerDashboardPage: React.FC = () => {
     setUploadingDoc(field);
     setBanner(null);
     try {
+      const compressed = await compressImageForUpload(file);
       const fd = new FormData();
-      fd.append(field, file);
+      fd.append('docType', field);
+      fd.append('file', compressed);
       const resp = await api.post('/delivery/me/documents', fd, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+        headers: { 'Content-Type': undefined },
       });
-      if (resp.data?.data) updatePartner(resp.data.data);
+      const updatedPartner = resp.data?.data?.partner || resp.data?.data;
+      if (updatedPartner) updatePartner(updatedPartner);
       setBanner({ severity: 'success', text: 'KYC document uploaded cleanly.' });
       invalidateAll();
     } catch (err) {
@@ -495,7 +499,11 @@ export const PartnerDashboardPage: React.FC = () => {
                               type="file"
                               accept="image/*"
                               disabled={busy}
-                              onChange={(e) => void handleDocUpload(doc.key, e.target.files?.[0])}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.currentTarget.value = '';
+                                void handleDocUpload(doc.key, file);
+                              }}
                             />
                           </Box>
                         </Grid>

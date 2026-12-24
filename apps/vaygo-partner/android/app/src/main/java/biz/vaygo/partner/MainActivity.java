@@ -131,7 +131,7 @@ public class MainActivity extends BridgeActivity {
                 }
             });
             settings.setGeolocationEnabled(true);
-            webView.setWebChromeClient(new WebChromeClient() {
+            webView.setWebChromeClient(new com.getcapacitor.BridgeWebChromeClient(getBridge()) {
                 @Override
                 public void onGeolocationPermissionsShowPrompt(
                     String origin,

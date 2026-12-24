@@ -347,8 +347,8 @@ export function createMobilityVerifyOtpHandler(brand: MobilityBrand) {
           return;
         }
 
-        // ODOO Taxi partner
-        const existingTaxi = await TaxiPartner.findOne({ mobileNumber: digits });
+        // ODOO Taxi partner (stored in unified delivery_partners with partnerProgram: 'taxi')
+        const existingTaxi = await DeliveryPartner.findOne({ mobileNumber: digits, partnerProgram: 'taxi' });
         if (mode === 'register') {
           if (existingTaxi) {
             res.status(409).json({
@@ -378,8 +378,9 @@ export function createMobilityVerifyOtpHandler(brand: MobilityBrand) {
           const pincode = String(body.pincode ?? '').trim();
           const latNum = Number(body.lat);
           const lngNum = Number(body.lng);
-          const partner = await TaxiPartner.create({
+          const partner = await DeliveryPartner.create({
             partnerId,
+            partnerProgram: 'taxi',
             name: String(body.name ?? '').trim(),
             email: cleanEmail,
             mobileNumber: digits,

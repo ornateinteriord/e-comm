@@ -441,7 +441,9 @@ export async function loginDeliveryPartner(req: Request, res: Response): Promise
       );
     }
 
-    const partner = await DeliveryPartner.findOne({ $or: conditions });
+    const partner = await DeliveryPartner.findOne({
+      $and: [{ $or: conditions }, { partnerProgram: { $ne: 'taxi' } }],
+    });
     if (!partner) {
       res.status(401).json({
         success: false,
@@ -1022,7 +1024,12 @@ export async function uploadDeliveryPartnerDocument(req: Request, res: Response)
       return;
     }
 
-    const uploaded = await uploadImageWithFallback(file, '/ornate/delivery-kyc');
+    const folder =
+      partner.partnerProgram === 'vaygo' ? '/ornate/vaygo-kyc' : '/ornate/delivery-kyc';
+    const uploaded = await uploadToImageKit(file.buffer, file.originalname, folder, [
+      'kyc-document',
+      partner.partnerProgram || 'rider',
+    ]);
     partner.kycDocuments = {
       ...partner.kycDocuments,
       [docType]: uploaded.url,
@@ -1455,6 +1462,8 @@ export async function adminListDeliveryPartners(req: Request, res: Response): Pr
     }
     if (partnerProgram === 'vaygo') {
       andClauses.push({ partnerProgram: 'vaygo' });
+    } else if (partnerProgram === 'taxi') {
+      andClauses.push({ partnerProgram: 'taxi' });
     } else if (partnerProgram === 'rider') {
       andClauses.push({
         $or: [
@@ -1463,6 +1472,8 @@ export async function adminListDeliveryPartners(req: Request, res: Response): Pr
           { partnerProgram: null },
         ],
       });
+    } else if (partnerProgram !== 'all') {
+      andClauses.push({ partnerProgram: { $ne: 'taxi' } });
     }
     if (andClauses.length > 0) {
       filter.$and = andClauses;
