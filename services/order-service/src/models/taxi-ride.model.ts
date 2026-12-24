@@ -17,84 +17,45 @@ export const TAXI_VEHICLE_KEYS: readonly TaxiVehicleType[] = [
   'luxury',
 ] as const;
 
-export const DEFAULT_TAXI_RATES: Record<TaxiVehicleType, TaxiVehicleRateConfig> = {
+export const TAXI_VEHICLE_METADATA: Record<
+  TaxiVehicleType,
+  Pick<TaxiVehicleRateConfig, 'vehicleType' | 'label' | 'subtitle' | 'seats'>
+> = {
   bike_taxi: {
     vehicleType: 'bike_taxi',
     label: 'Bike Taxi',
     subtitle: 'Solo quick city ride',
     seats: 1,
-    enabled: true,
-    baseFarePaise: 2500,
-    baseDistanceKm: 1.5,
-    perKmPaise: 800,
-    minFarePaise: 2500,
-    gstPercent: 5,
-    driverSharePercent: 80,
   },
   auto: {
     vehicleType: 'auto',
     label: 'Auto',
     subtitle: '3-seater everyday auto',
     seats: 3,
-    enabled: true,
-    baseFarePaise: 3500,
-    baseDistanceKm: 1.5,
-    perKmPaise: 1400,
-    minFarePaise: 3500,
-    gstPercent: 5,
-    driverSharePercent: 82,
   },
   hatchback: {
     vehicleType: 'hatchback',
     label: 'Mini (Hatchback)',
     subtitle: 'Compact AC cab',
     seats: 4,
-    enabled: true,
-    baseFarePaise: 5900,
-    baseDistanceKm: 2,
-    perKmPaise: 1600,
-    minFarePaise: 5900,
-    gstPercent: 5,
-    driverSharePercent: 80,
   },
   sedan: {
     vehicleType: 'sedan',
     label: 'Prime Sedan',
     subtitle: 'Spacious comfort sedan',
     seats: 4,
-    enabled: true,
-    baseFarePaise: 7900,
-    baseDistanceKm: 2,
-    perKmPaise: 1900,
-    minFarePaise: 7900,
-    gstPercent: 5,
-    driverSharePercent: 80,
   },
   suv: {
     vehicleType: 'suv',
     label: 'Prime SUV',
     subtitle: '6–7 seater family & luggage',
     seats: 6,
-    enabled: true,
-    baseFarePaise: 11900,
-    baseDistanceKm: 2,
-    perKmPaise: 2500,
-    minFarePaise: 11900,
-    gstPercent: 5,
-    driverSharePercent: 80,
   },
   luxury: {
     vehicleType: 'luxury',
     label: 'Executive Luxury',
     subtitle: 'Premium chauffeur saloon',
     seats: 4,
-    enabled: true,
-    baseFarePaise: 19900,
-    baseDistanceKm: 3,
-    perKmPaise: 3800,
-    minFarePaise: 19900,
-    gstPercent: 5,
-    driverSharePercent: 78,
   },
 };
 
@@ -103,36 +64,37 @@ export function mergeTaxiRates(
 ): Record<TaxiVehicleType, TaxiVehicleRateConfig> {
   const out = {} as Record<TaxiVehicleType, TaxiVehicleRateConfig>;
   for (const key of TAXI_VEHICLE_KEYS) {
-    const base = DEFAULT_TAXI_RATES[key];
+    const meta = TAXI_VEHICLE_METADATA[key];
     const over = raw?.[key];
     out[key] = {
-      ...base,
+      ...meta,
       ...(over || {}),
       vehicleType: key,
+      enabled: typeof over?.enabled === 'boolean' ? over.enabled : false,
       baseFarePaise:
         typeof over?.baseFarePaise === 'number' && over.baseFarePaise >= 0
           ? Math.round(over.baseFarePaise)
-          : base.baseFarePaise,
+          : 0,
       baseDistanceKm:
         typeof over?.baseDistanceKm === 'number' && over.baseDistanceKm >= 0
           ? Number(over.baseDistanceKm)
-          : base.baseDistanceKm,
+          : 0,
       perKmPaise:
         typeof over?.perKmPaise === 'number' && over.perKmPaise >= 0
           ? Math.round(over.perKmPaise)
-          : base.perKmPaise,
+          : 0,
       minFarePaise:
         typeof over?.minFarePaise === 'number' && over.minFarePaise >= 0
           ? Math.round(over.minFarePaise)
-          : base.minFarePaise,
+          : 0,
       gstPercent:
         typeof over?.gstPercent === 'number' && over.gstPercent >= 0
           ? Number(over.gstPercent)
-          : base.gstPercent,
+          : 0,
       driverSharePercent:
         typeof over?.driverSharePercent === 'number' && over.driverSharePercent > 0 && over.driverSharePercent <= 100
           ? Number(over.driverSharePercent)
-          : base.driverSharePercent,
+          : 0,
     };
   }
   return out;
@@ -147,7 +109,7 @@ export function calculateTaxiFare(rate: TaxiVehicleRateConfig, distanceKm: numbe
   const distanceFarePaise = Math.max(0, preTax - baseFarePaise);
   const gstPaise = Math.round((preTax * rate.gstPercent) / 100);
   const totalFarePaise = preTax + gstPaise;
-  const driverPayoutPaise = Math.max(1500, Math.round((preTax * rate.driverSharePercent) / 100));
+  const driverPayoutPaise = Math.max(0, Math.round((preTax * rate.driverSharePercent) / 100));
   return { baseFarePaise, distanceFarePaise, gstPaise, totalFarePaise, driverPayoutPaise };
 }
 

@@ -43,10 +43,31 @@ describe('Order Service: Delivery Partner Lifecycle & Economics', () => {
       expect(calculateHaversineKm(undefined, 77.5, 12.9, 77.6)).toBeUndefined();
     });
 
-    it('calculates base, distance, and high-value bonus payouts in paise', () => {
-      expect(calculatePartnerPayoutPaise({ grandTotal: 50000 }, 1.5)).toBe(4000);
-      expect(calculatePartnerPayoutPaise({ grandTotal: 50000 }, 5)).toBe(4000 + 3 * 800);
-      expect(calculatePartnerPayoutPaise({ grandTotal: 250000 }, 5)).toBe(4000 + 3 * 800 + 1000);
+    it('calculates base, distance, and high-value bonus payouts in paise from rules', () => {
+      const testRules = {
+        distanceBasis: 'drop_only' as const,
+        fallbackDistanceKm: 2,
+        defaultBasePayPaise: 4000,
+        defaultBaseDistanceKm: 2,
+        defaultPerKmPaise: 800,
+        highValueThresholdPaise: 200000,
+        highValueBonusPaise: 1000,
+        codHandlingBonusPaise: 0,
+        minPayoutPaise: 2000,
+        maxPayoutPaise: null,
+        vehicleRates: {
+          two_wheeler_gear: {
+            vehicleType: 'two_wheeler_gear' as const,
+            enabled: true,
+            basePayPaise: 4000,
+            baseDistanceKm: 2,
+            perKmPaise: 800,
+          },
+        },
+      };
+      expect(calculatePartnerPayoutPaise({ grandTotal: 50000 }, 1.5, testRules)).toBe(4000);
+      expect(calculatePartnerPayoutPaise({ grandTotal: 50000 }, 5, testRules)).toBe(4000 + 3 * 800);
+      expect(calculatePartnerPayoutPaise({ grandTotal: 250000 }, 5, testRules)).toBe(4000 + 3 * 800 + 1000);
     });
   });
 
