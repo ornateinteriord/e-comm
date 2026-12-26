@@ -168,7 +168,7 @@ export default function HomePage() {
 
   return (
     <Box sx={{ pb: { xs: 6, md: 10 } }}>
-      {/* Front Animated Theme-Based Launch Banner (Starting January 2027) */}
+      {/* Front Animated Theme-Based Coming Soon Banner */}
       <LaunchCountdownBanner />
 
       {/* Quick Services Navigation Icons (Replaced Category Circles) */}

@@ -174,7 +174,9 @@ export async function lookupBrandReferral(params: {
       return makeSuccess(String(vp.partnerId), String(vp.name || 'VayGo Partner'), 'vaygo_partner', brand, targetRole);
     }
   } else {
-    const tp = await authDb.collection('taxi_partners').findOne(buildPartnerLookupQuery(code));
+    const tp = await authDb
+      .collection('delivery_partners')
+      .findOne({ ...buildPartnerLookupQuery(code), partnerProgram: 'taxi' });
     if (tp) {
       if (tp.status === 'suspended') {
         return { valid: false, errorCode: 'REFERRER_INACTIVE', message: 'This ODOO Taxi Partner account is inactive.' };
@@ -237,12 +239,11 @@ export async function lookupBrandReferral(params: {
 
   // 5. Check opposite-brand accounts solely to give a clear "not eligible" error message
   const otherBrand: BrandName = brand === 'vaygo' ? 'odotaxi' : 'vaygo';
-  const otherPartnerCol = otherBrand === 'vaygo' ? 'delivery_partners' : 'taxi_partners';
   const otherPartnerFilter =
     otherBrand === 'vaygo'
       ? { ...buildPartnerLookupQuery(code), partnerProgram: 'vaygo' }
-      : buildPartnerLookupQuery(code);
-  const otherPartner = await authDb.collection(otherPartnerCol).findOne(otherPartnerFilter);
+      : { ...buildPartnerLookupQuery(code), partnerProgram: 'taxi' };
+  const otherPartner = await authDb.collection('delivery_partners').findOne(otherPartnerFilter);
   if (otherPartner) {
     return makeSuccess(
       String(otherPartner.partnerId),

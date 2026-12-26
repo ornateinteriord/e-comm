@@ -225,8 +225,8 @@ async function fetchEligibleTaxiDrivers(params: {
   const authDb = getAuthDb();
   const [partners, activeRides] = await Promise.all([
     authDb
-      .collection('taxi_partners')
-      .find({ status: 'active', isActive: true, kycStatus: 'verified' })
+      .collection('delivery_partners')
+      .find({ status: 'active', isActive: true, kycStatus: 'verified', partnerProgram: 'taxi' })
       .toArray() as unknown as Promise<TaxiPartnerDoc[]>,
     TaxiRide.find({ status: { $in: [...ACTIVE_TAXI_STATUSES] } })
       .select('driverDetails.partnerId rideCode')
@@ -337,7 +337,7 @@ async function tryAutoAssignTaxiDriver(
 
   const authDb = getAuthDb();
   await authDb
-    .collection('taxi_partners')
+    .collection('delivery_partners')
     .updateOne(
       { _id: p._id },
       { $set: { availabilityStatus: 'on_ride', lastActiveAt: new Date() } },
@@ -369,11 +369,11 @@ async function releaseTaxiDriver(partnerId?: string, partnerMongoId?: string) {
   if (!partnerId && !partnerMongoId) return;
   const authDb = getAuthDb();
   await authDb
-    .collection('taxi_partners')
+    .collection('delivery_partners')
     .updateOne(
       partnerMongoId && mongoose.Types.ObjectId.isValid(partnerMongoId)
         ? { _id: new mongoose.Types.ObjectId(partnerMongoId) }
-        : { partnerId },
+        : { partnerId, partnerProgram: 'taxi' },
       { $set: { availabilityStatus: 'online', lastActiveAt: new Date() } },
     )
     .catch(() => undefined);
@@ -674,8 +674,8 @@ export async function getTaxiRideById(req: Request, res: Response, next: NextFun
     if (partnerId && !['completed', 'cancelled'].includes(String(hydratedRide.status || ''))) {
       const authDb = getAuthDb();
       const partnerLocDoc = await authDb
-        .collection('taxi_partners')
-        .findOne({ partnerId }, { projection: { currentLocation: 1 } })
+        .collection('delivery_partners')
+        .findOne({ partnerId, partnerProgram: 'taxi' }, { projection: { currentLocation: 1 } })
         .catch(() => null);
       const rideLoc = hydratedRide.driverDetails?.lastKnownLocation;
       const partnerLoc = partnerLocDoc?.currentLocation;
@@ -779,8 +779,8 @@ export async function listPartnerTaxiRides(req: Request, res: Response, next: Ne
 
     const authDb = getAuthDb();
     const partnerDoc = await authDb
-      .collection('taxi_partners')
-      .findOne({ partnerId }, { projection: { availabilityStatus: 1 } });
+      .collection('delivery_partners')
+      .findOne({ partnerId, partnerProgram: 'taxi' }, { projection: { availabilityStatus: 1 } });
     if (partnerDoc?.availabilityStatus === 'online') {
       await triggerThrottledTaxiSweep({ force: req.query.sweep === '1' }).catch(() => undefined);
     }
@@ -806,8 +806,8 @@ export async function acceptPartnerTaxiRide(req: Request, res: Response, next: N
 
     const authDb = getAuthDb();
     const partnerDoc = await authDb
-      .collection('taxi_partners')
-      .findOne({ partnerId });
+      .collection('delivery_partners')
+      .findOne({ partnerId, partnerProgram: 'taxi' });
 
     if (!partnerDoc || partnerDoc.status !== 'active' || !partnerDoc.isActive) {
       res.status(403).json({
@@ -890,7 +890,7 @@ export async function acceptPartnerTaxiRide(req: Request, res: Response, next: N
     await ride.save();
 
     await authDb
-      .collection('taxi_partners')
+      .collection('delivery_partners')
       .updateOne(
         { _id: partnerDoc._id },
         {
@@ -1145,11 +1145,11 @@ export async function updatePartnerTaxiRideStatus(
     const authDb = getAuthDb();
     if (status === 'completed' || status === 'cancelled') {
       await authDb
-        .collection('taxi_partners')
+        .collection('delivery_partners')
         .updateOne(
           mongoose.Types.ObjectId.isValid(ride.driverDetails.partnerMongoId)
             ? { _id: new mongoose.Types.ObjectId(ride.driverDetails.partnerMongoId) }
-            : { partnerId },
+            : { partnerId, partnerProgram: 'taxi' },
           {
             ...(status === 'completed'
               ? {
@@ -1172,9 +1172,9 @@ export async function updatePartnerTaxiRideStatus(
       void triggerThrottledTaxiSweep({ force: true });
     } else if (typeof parsedLat === 'number' && typeof parsedLng === 'number') {
       await authDb
-        .collection('taxi_partners')
+        .collection('delivery_partners')
         .updateOne(
-          { partnerId },
+          { partnerId, partnerProgram: 'taxi' },
           { $set: { currentLocation: { lat: parsedLat, lng: parsedLng, updatedAt: nowIso }, lastActiveAt: now } },
         )
         .catch(() => undefined);
@@ -1223,9 +1223,9 @@ export async function updatePartnerTaxiLocation(
 
     const authDb = getAuthDb();
     await authDb
-      .collection('taxi_partners')
+      .collection('delivery_partners')
       .updateOne(
-        { partnerId },
+        { partnerId, partnerProgram: 'taxi' },
         { $set: { currentLocation: loc, lastActiveAt: new Date() } },
       )
       .catch(() => undefined);
@@ -1380,7 +1380,8 @@ export async function adminAssignTaxiDriver(
     }
 
     const authDb = getAuthDb();
-    const partner = (await authDb.collection('taxi_partners').findOne({
+    const partner = (await authDb.collection('delivery_partners').findOne({
+      partnerProgram: 'taxi',
       $or: [
         { partnerId },
         ...(mongoose.Types.ObjectId.isValid(partnerId) ? [{ _id: new mongoose.Types.ObjectId(partnerId) }] : []),
@@ -1420,7 +1421,7 @@ export async function adminAssignTaxiDriver(
     await ride.save();
 
     await authDb
-      .collection('taxi_partners')
+      .collection('delivery_partners')
       .updateOne(
         { _id: partner._id },
         { $set: { availabilityStatus: 'on_ride', lastActiveAt: new Date() } },
@@ -1441,8 +1442,8 @@ export async function adminListTaxiDrivers(_req: Request, res: Response, next: N
   try {
     const authDb = getAuthDb();
     const drivers = await authDb
-      .collection('taxi_partners')
-      .find({ status: 'active', isActive: true })
+      .collection('delivery_partners')
+      .find({ status: 'active', isActive: true, partnerProgram: 'taxi' })
       .project({ passwordHash: 0 })
       .sort({ availabilityStatus: -1, createdAt: -1 })
       .limit(200)

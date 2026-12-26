@@ -911,7 +911,7 @@ export interface DeliveryBankDetails {
   upiId?: string;
 }
 
-export type PartnerProgramType = 'rider' | 'vaygo';
+export type PartnerProgramType = 'rider' | 'vaygo' | 'taxi';
 
 export interface DeliveryPartnerProfile {
   id: string;

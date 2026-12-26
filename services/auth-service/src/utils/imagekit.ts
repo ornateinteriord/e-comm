@@ -26,6 +26,7 @@ export async function uploadToImageKit(
   buffer: Buffer,
   originalName: string,
   folder: string = '/ornate/avatars',
+  tags: string[] = ['customer-avatar', 'profile-picture'],
 ): Promise<{ url: string; fileId: string; thumbnailUrl?: string }> {
   const safeName = (originalName || `avatar_${Date.now()}`).replace(/[^a-zA-Z0-9._-]/g, '_');
   const fileName = `${crypto.randomUUID()}_${safeName}`;
@@ -34,7 +35,7 @@ export async function uploadToImageKit(
     file: buffer,
     fileName,
     folder,
-    tags: ['customer-avatar', 'profile-picture'],
+    tags,
   });
 
   return {
