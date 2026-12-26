@@ -1290,15 +1290,9 @@ export default function MobileSplitStorefront({
           </Box>
         )}
 
-        {/* Front Animated Theme-Based Launch Banner (Starting January 2027) */}
+        {/* Front Animated Theme-Based Coming Soon Banner */}
         {isOnlyHomePage && activeService === "shopping" && (
-          <LaunchCountdownBanner
-            compact
-            onAction={() => {
-              setActiveService("shopping");
-              setLeftMode("categories");
-            }}
-          />
+          <LaunchCountdownBanner compact />
         )}
 
         {/* Hot Deals & Offers: ONLY displayed on Home page, NOT in search and NOT in category views */}
