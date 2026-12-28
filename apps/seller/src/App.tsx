@@ -15,7 +15,7 @@ import OrderDetailPage from './pages/OrderDetailPage';
 import ProfilePage from './pages/ProfilePage';
 import RegisterSellerPage from './pages/RegisterSellerPage';
 import LoginSellerPage from './pages/LoginSellerPage';
-
+// 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -58,27 +58,27 @@ export default function App() {
           <CssBaseline />
           <BrowserRouter>
             <Routes>
-            {/* Guest-only Auth Routes: Logged-in sellers are redirected away */}
-            <Route element={<GuestRoute />}>
-              <Route path="/register" element={<RegisterSellerPage />} />
-              <Route path="/login" element={<LoginSellerPage />} />
-            </Route>
+              {/* Guest-only Auth Routes: Logged-in sellers are redirected away */}
+              <Route element={<GuestRoute />}>
+                <Route path="/register" element={<RegisterSellerPage />} />
+                <Route path="/login" element={<LoginSellerPage />} />
+              </Route>
 
-            {/* Protected Seller Portal Routes */}
-            <Route
-              path="/"
-              element={
-                <ProtectedRoute>
-                  <SellerLayout />
-                </ProtectedRoute>
-              }
-            >
-              <Route index element={<DashboardPage />} />
-              <Route path="products" element={<ProductsPage />} />
-              <Route path="orders" element={<OrdersPage />} />
-              <Route path="orders/:orderNumber" element={<OrderDetailPage />} />
-              <Route path="profile" element={<ProfilePage />} />
-            </Route>
+              {/* Protected Seller Portal Routes */}
+              <Route
+                path="/"
+                element={
+                  <ProtectedRoute>
+                    <SellerLayout />
+                  </ProtectedRoute>
+                }
+              >
+                <Route index element={<DashboardPage />} />
+                <Route path="products" element={<ProductsPage />} />
+                <Route path="orders" element={<OrdersPage />} />
+                <Route path="orders/:orderNumber" element={<OrderDetailPage />} />
+                <Route path="profile" element={<ProfilePage />} />
+              </Route>
 
               {/* Catch-all */}
               <Route path="*" element={<Navigate to="/" replace />} />

@@ -12,7 +12,7 @@ import { notifyNativeStorefrontOtaReady } from './hooks/useWebAppUpdater.ts';
 import AppPermissionsPrompt from './components/AppPermissionsPrompt.tsx';
 import { lazyWithRetry } from './utils/lazyWithRetry.ts';
 import { isNativeApp } from './utils/platform.ts';
-
+// 
 // Lazy-loaded pages for code splitting
 const HomePage = lazyWithRetry(() => import('./pages/HomePage.tsx'));
 const SearchPage = lazyWithRetry(() => import('./pages/SearchPage.tsx'));

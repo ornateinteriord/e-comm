@@ -21,7 +21,7 @@ import { queryClient } from '@/services/queryClient';
 import { useAuthStore } from '@/store/useAuthStore';
 import { consumeNativeBack } from '@/utils/nativeBack';
 import { isNativeApp } from '@/utils/platform';
-
+// 
 function CustomerLifecycleGuards() {
   const navigate = useNavigate();
   const location = useLocation();
