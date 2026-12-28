@@ -121,6 +121,9 @@ export const isOriginAllowed = (origin?: string): boolean => {
   return false;
 };
 
+const PUBLIC_SELLER_CATALOG_REGEX =
+  /^\/api\/v1\/(?:public\/)?(?:seller|sellers|store|stores)\/[^/]+\/catalog\/?$/;
+
 // Immediate pre-flight OPTIONS handler & CORS header injector
 app.use((req: Request, res: Response, next) => {
   const origin = req.headers.origin;
@@ -135,6 +138,11 @@ app.use((req: Request, res: Response, next) => {
         'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cookie, X-CSRF-Token, x-session-id, X-Client-Type, x-client-type, Cache-Control, Pragma, Expires, x-seller-id, X-Seller-Id, x-store-id, X-Store-Id',
     );
     res.setHeader('Access-Control-Expose-Headers', 'Set-Cookie');
+    res.setHeader('Access-Control-Max-Age', '86400');
+  } else if (PUBLIC_SELLER_CATALOG_REGEX.test(req.path)) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
     res.setHeader('Access-Control-Max-Age', '86400');
   }
 
@@ -463,10 +471,11 @@ function mountProxy(target: string, pathFilter: (pathname: string) => boolean) {
   );
 }
 
-// Route seller/store auto-assign-stock and public seller products lookup to product service before the general /seller & /admin/sellers auth prefixes
+// Route seller/store auto-assign-stock and public seller products/catalog lookup to product service before the general /seller & /admin/sellers auth prefixes
 mountProxy(productTarget, (pathname) =>
   /^\/api\/v1\/admin\/(sellers|stores)\/[^/]+\/auto-assign-stock\/?$/.test(pathname) ||
-  /^\/api\/v1\/(seller|sellers|store|stores)\/[^/]+\/products\/?$/.test(pathname),
+  /^\/api\/v1\/(seller|sellers|store|stores)\/[^/]+\/products\/?$/.test(pathname) ||
+  PUBLIC_SELLER_CATALOG_REGEX.test(pathname),
 );
 
 // Mount each proxy with pathFilter so Express doesn't strip the route prefix
