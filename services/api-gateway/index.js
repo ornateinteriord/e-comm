@@ -16,3 +16,4 @@ export default function handler(req, res) {
   }
   res.status(500).json({ error: 'API Gateway failed to initialize' });
 }
+// 
