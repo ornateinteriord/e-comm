@@ -16,3 +16,4 @@ export default function handler(req, res) {
   }
   res.status(500).json({ error: 'Product service failed to initialize' });
 }
+// 
