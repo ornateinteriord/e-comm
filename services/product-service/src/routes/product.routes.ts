@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import {
   listProducts, getProductBySlug, getFeaturedProduct,
   adminListProducts, createProduct, updateProduct, deleteProduct, bulkProductAction, getAdminProduct, setSponsorProduct,
@@ -6,6 +6,7 @@ import {
   storeListProducts, storeCreateProduct, storeUpdateProduct, adminAutoAssignStock,
   getPublicSellerProducts, generateUniqueSku,
 } from '../controllers/product.controller.js';
+import { getPublicSellerCatalog } from '../controllers/seller-catalog.controller.js';
 import { listCategories, getCategoryBySlug, createCategory, updateCategory, deleteCategory } from '../controllers/category.controller.js';
 import { attachUser, requireRole } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
@@ -13,6 +14,19 @@ import { createProductSchema, updateProductSchema } from '../schemas/product.sch
 import { uploadImages, deleteImage, uploadSingleImage, uploadMultipleStandaloneImages } from '../controllers/image.controller.js';
 
 const router: Router = Router();
+
+function allowPublicCatalogCors(req: Request, res: Response, next: NextFunction): void {
+  if (!res.getHeader('Access-Control-Allow-Origin')) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(200).end();
+    return;
+  }
+  next();
+}
 
 // ---- Public product routes ----
 router.get('/api/v1/products/featured', getFeaturedProduct);
@@ -27,6 +41,23 @@ router.get('/api/v1/categories', listCategories);
 router.get('/categories', listCategories);
 router.get('/api/v1/categories/:slug', getCategoryBySlug);
 router.get('/categories/:slug', getCategoryBySlug);
+
+// ---- Public seller/store catalog (categories -> subcategories -> products) ----
+router.options('/api/v1/public/sellers/:storeId/catalog', allowPublicCatalogCors);
+router.get('/api/v1/public/sellers/:storeId/catalog', allowPublicCatalogCors, getPublicSellerCatalog);
+router.get('/public/sellers/:storeId/catalog', allowPublicCatalogCors, getPublicSellerCatalog);
+router.options('/api/v1/sellers/:storeId/catalog', allowPublicCatalogCors);
+router.get('/api/v1/sellers/:storeId/catalog', allowPublicCatalogCors, getPublicSellerCatalog);
+router.get('/sellers/:storeId/catalog', allowPublicCatalogCors, getPublicSellerCatalog);
+router.options('/api/v1/seller/:storeId/catalog', allowPublicCatalogCors);
+router.get('/api/v1/seller/:storeId/catalog', allowPublicCatalogCors, getPublicSellerCatalog);
+router.get('/seller/:storeId/catalog', allowPublicCatalogCors, getPublicSellerCatalog);
+router.options('/api/v1/stores/:storeId/catalog', allowPublicCatalogCors);
+router.get('/api/v1/stores/:storeId/catalog', allowPublicCatalogCors, getPublicSellerCatalog);
+router.get('/stores/:storeId/catalog', allowPublicCatalogCors, getPublicSellerCatalog);
+router.options('/api/v1/store/:storeId/catalog', allowPublicCatalogCors);
+router.get('/api/v1/store/:storeId/catalog', allowPublicCatalogCors, getPublicSellerCatalog);
+router.get('/store/:storeId/catalog', allowPublicCatalogCors, getPublicSellerCatalog);
 
 // ---- Public seller/store products route ----
 router.get('/api/v1/seller/:storeId/products', getPublicSellerProducts);
