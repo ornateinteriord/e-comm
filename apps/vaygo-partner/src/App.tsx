@@ -19,7 +19,7 @@ import { ProfilePage } from '@/pages/ProfilePage';
 import { queryClient } from '@/services/queryClient';
 import { useAuthStore } from '@/store/useAuthStore';
 import { consumeNativeBack } from '@/utils/nativeBack';
-
+// 
 function PartnerLifecycleGuards() {
   const navigate = useNavigate();
   const location = useLocation();

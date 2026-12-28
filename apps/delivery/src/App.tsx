@@ -116,52 +116,52 @@ export default function App() {
       </ErrorBoundary>
     );
   }
-
+  // 
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={deliveryTheme}>
-        <CssBaseline />
-        <BrowserRouter>
-          <DeliveryBackButtonHandler />
-          <Routes>
-            <Route element={<GuestRoute />}>
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
-            </Route>
+        <ThemeProvider theme={deliveryTheme}>
+          <CssBaseline />
+          <BrowserRouter>
+            <DeliveryBackButtonHandler />
+            <Routes>
+              <Route element={<GuestRoute />}>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterPage />} />
+              </Route>
 
-            <Route
-              path="/"
-              element={
-                <ProtectedRoute>
-                  <DeliveryLayout />
-                </ProtectedRoute>
-              }
-            >
-              <Route index element={<OrdersFeedPage />} />
-              <Route path="incoming-order/:id" element={<IncomingOrderPage />} />
-              <Route path="active" element={<ActiveDeliveryPage />} />
-              <Route path="deliveries/:id" element={<ActiveDeliveryPage />} />
               <Route
-                path="earnings"
-                element={DELIVERY_FEATURE_FLAGS.earnings ? <EarningsPage /> : <Navigate to="/" replace />}
-              />
-              <Route path="profile" element={<ProfilePage />} />
-              <Route
-                path="support"
-                element={DELIVERY_FEATURE_FLAGS.support ? <SupportPage /> : <Navigate to="/" replace />}
-              />
-              <Route
-                path="support/:id"
-                element={DELIVERY_FEATURE_FLAGS.support ? <SupportTicketDetailPage /> : <Navigate to="/" replace />}
-              />
-            </Route>
+                path="/"
+                element={
+                  <ProtectedRoute>
+                    <DeliveryLayout />
+                  </ProtectedRoute>
+                }
+              >
+                <Route index element={<OrdersFeedPage />} />
+                <Route path="incoming-order/:id" element={<IncomingOrderPage />} />
+                <Route path="active" element={<ActiveDeliveryPage />} />
+                <Route path="deliveries/:id" element={<ActiveDeliveryPage />} />
+                <Route
+                  path="earnings"
+                  element={DELIVERY_FEATURE_FLAGS.earnings ? <EarningsPage /> : <Navigate to="/" replace />}
+                />
+                <Route path="profile" element={<ProfilePage />} />
+                <Route
+                  path="support"
+                  element={DELIVERY_FEATURE_FLAGS.support ? <SupportPage /> : <Navigate to="/" replace />}
+                />
+                <Route
+                  path="support/:id"
+                  element={DELIVERY_FEATURE_FLAGS.support ? <SupportTicketDetailPage /> : <Navigate to="/" replace />}
+                />
+              </Route>
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </ThemeProvider>
-    </QueryClientProvider>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </ThemeProvider>
+      </QueryClientProvider>
     </ErrorBoundary>
   );
 }
