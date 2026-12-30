@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -16,88 +16,195 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { CheckCircle2, Smartphone, Tag } from 'lucide-react';
-import { useSearchParams } from 'react-router';
-import { CIRCLES, DTH_OPERATORS, OPERATORS, RECHARGE_PLANS } from '@/data/mockData';
-import { payzoService } from '@/services/payzoService';
-import { usePayzoStore } from '@/store/usePayzoStore';
-import { PaymentMethod, PayzoTransaction, RechargeMode } from '@/types/payzo';
+import { useQueryClient } from '@tanstack/react-query';
+import { Search, Smartphone, Tv } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { getApiErrorMessage } from '@/api/httpClient';
+import { PaymentResultCard } from '@/components/recharge/PaymentResultCard';
+import { PlansBrowser } from '@/components/recharge/PlansBrowser';
+import {
+  payzoKeys,
+  useCirclesQuery,
+  useCreateRazorpayOrderMutation,
+  useDetectDthOperatorMutation,
+  useDetectMobileOperatorMutation,
+  useDthInfoQuery,
+  useExecuteWalletOrderMutation,
+  useOperatorsQuery,
+} from '@/hooks/usePayzoQueries';
+import { useAuthStore } from '@/store/useAuthStore';
+import { PayzoPaymentMethod, PayzoServiceCategory, RechargeMode, RechargeOrder } from '@/types/payzo';
+import { launchPayzoRazorpayCheckout } from '@/utils/razorpay';
 
 export const RechargePage: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const initialMode = searchParams.get('mode') === 'dth' ? 'dth' : 'prepaid';
-  const { addTransaction, deductWallet } = usePayzoStore();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { user } = useAuthStore();
+
+  const initialModeParam = searchParams.get('mode');
+  const initialMode: RechargeMode =
+    initialModeParam === 'dth' ? 'dth' : initialModeParam === 'postpaid' ? 'postpaid' : 'prepaid';
 
   const [mode, setMode] = useState<RechargeMode>(initialMode);
-  const [number, setNumber] = useState('9876543210');
-  const [operator, setOperator] = useState(initialMode === 'dth' ? DTH_OPERATORS[0] : OPERATORS[0]);
-  const [circle, setCircle] = useState(CIRCLES[0]);
-  const [planTab, setPlanTab] = useState<'all' | 'popular' | 'unlimited' | 'data' | 'annual'>('all');
+  const serviceCategory: PayzoServiceCategory =
+    mode === 'dth' ? 'dth' : mode === 'postpaid' ? 'mobile_postpaid' : 'mobile_prepaid';
+
+  const operatorsQuery = useOperatorsQuery(serviceCategory);
+  const circlesQuery = useCirclesQuery();
+  const detectMobileMutation = useDetectMobileOperatorMutation();
+  const detectDthMutation = useDetectDthOperatorMutation();
+  const executeWalletMutation = useExecuteWalletOrderMutation();
+  const createRazorpayMutation = useCreateRazorpayOrderMutation();
+
+  const operators = useMemo(() => operatorsQuery.data ?? [], [operatorsQuery.data]);
+  const circles = useMemo(() => circlesQuery.data ?? [], [circlesQuery.data]);
+
+  const [accountNumber, setAccountNumber] = useState('');
+  const [operatorCode, setOperatorCode] = useState('A');
+  const [circleCode, setCircleCode] = useState('9');
   const [amount, setAmount] = useState(299);
-  const [promoCode, setPromoCode] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
-  const [loading, setLoading] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<PayzoPaymentMethod>('razorpay');
+  const [dthInfoEnabled, setDthInfoEnabled] = useState(false);
+  const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<PayzoTransaction | null>(null);
+  const [receipt, setReceipt] = useState<RechargeOrder | null>(null);
 
-  const operatorList = mode === 'dth' ? DTH_OPERATORS : OPERATORS;
+  useEffect(() => {
+    if (operators.length > 0 && !operators.some((o) => o.a1OperatorCode === operatorCode)) {
+      setOperatorCode(operators[0].a1OperatorCode);
+    }
+  }, [operators, operatorCode]);
 
-  const filteredPlans = useMemo(() => {
-    return RECHARGE_PLANS.filter((p) => {
-      if (mode === 'dth') return p.category === 'dth';
-      if (p.category === 'dth') return false;
-      const opMatch = p.operator === operator || planTab === 'all';
-      const tabMatch = planTab === 'all' || p.category === planTab;
-      return opMatch && tabMatch;
-    });
-  }, [mode, operator, planTab]);
+  useEffect(() => {
+    if (mode !== 'dth' && circles.length > 0 && !circles.some((c) => c.a1CircleCode === circleCode)) {
+      setCircleCode(circles[0].a1CircleCode);
+    }
+  }, [mode, circles, circleCode]);
 
-  const handlePay = async (e: React.FormEvent) => {
+  const selectedOperator = useMemo(
+    () => operators.find((o) => o.a1OperatorCode === operatorCode) ?? operators[0],
+    [operators, operatorCode],
+  );
+  const selectedCircle = useMemo(
+    () => circles.find((c) => c.a1CircleCode === circleCode),
+    [circles, circleCode],
+  );
+
+  const dthInfoQuery = useDthInfoQuery(operatorCode, accountNumber, mode === 'dth' && dthInfoEnabled);
+
+  const handleDetectMobile = async (mobile: string) => {
+    const digits = mobile.replace(/\D/g, '');
+    if (digits.length !== 10) return;
+    try {
+      const detected = await detectMobileMutation.mutateAsync(digits);
+      if (detected.opCode) {
+        const matchOp = operators.find(
+          (o) => o.a1OperatorCode === detected.opCode || o.planApiOperatorCode === detected.opCode,
+        );
+        if (matchOp) setOperatorCode(matchOp.a1OperatorCode);
+      }
+      if (detected.a1CircleCode) {
+        setCircleCode(detected.a1CircleCode);
+      }
+    } catch {
+      // keep manual selection
+    }
+  };
+
+  const handleDetectDth = async () => {
+    if (accountNumber.trim().length < 6) {
+      setError('Enter a valid DTH Subscriber / VC number first.');
+      return;
+    }
+    setError(null);
+    try {
+      const res = await detectDthMutation.mutateAsync(accountNumber.trim());
+      if (res.operatorCode) setOperatorCode(res.operatorCode);
+      setDthInfoEnabled(true);
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (mode !== 'dth' && number.replace(/\D/g, '').length !== 10) {
-      setError('Enter a valid 10-digit mobile number.');
-      return;
-    }
-    if (mode === 'dth' && number.trim().length < 6) {
-      setError('Enter a valid DTH subscriber ID (min 6 characters).');
-      return;
-    }
-    if (amount <= 0) {
-      setError('Amount must be greater than ₹0.');
+    if (!user) {
+      navigate('/login');
       return;
     }
 
-    setLoading(true);
+    if (mode !== 'dth' && accountNumber.replace(/\D/g, '').length !== 10) {
+      setError('Enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (mode === 'dth' && accountNumber.trim().length < 6) {
+      setError('Enter a valid DTH subscriber / VC number.');
+      return;
+    }
+    if (amount < 10) {
+      setError('Minimum recharge amount is ₹10.');
+      return;
+    }
+
+    const payload = {
+      orderType: 'recharge' as const,
+      serviceCategory,
+      categoryLabel:
+        mode === 'dth' ? 'DTH Recharge' : mode === 'postpaid' ? 'Mobile Postpaid' : 'Mobile Prepaid',
+      operatorCode: selectedOperator?.a1OperatorCode ?? operatorCode,
+      circleCode: mode === 'dth' ? '0' : circleCode,
+      circleName: mode === 'dth' ? undefined : selectedCircle?.name,
+      accountNumber: mode === 'dth' ? accountNumber.trim() : accountNumber.replace(/\D/g, '').slice(-10),
+      amountRupees: amount,
+    };
+
+    setProcessing(true);
     try {
-      const res = await payzoService.pay({
-        type: 'recharge',
-        categoryLabel: mode === 'dth' ? 'DTH Recharge' : mode === 'postpaid' ? 'Mobile Postpaid' : 'Mobile Prepaid',
-        billerOrOperator: mode === 'dth' ? operator : `${operator} · ${circle}`,
-        accountNumber: number.trim(),
-        amount,
-        paymentMethod,
-        promoCode,
+      if (paymentMethod === 'wallet') {
+        const order = await executeWalletMutation.mutateAsync(payload);
+        setReceipt(order);
+        return;
+      }
+
+      const payData = await createRazorpayMutation.mutateAsync(payload);
+      await launchPayzoRazorpayCheckout({
+        payData,
+        description: `${payload.categoryLabel} · ${selectedOperator?.name ?? operatorCode} (${payload.accountNumber})`,
+        onSuccess: async (verified) => {
+          void qc.invalidateQueries({ queryKey: ['payzo', 'orders'] });
+          void qc.invalidateQueries({ queryKey: payzoKeys.wallet });
+          void qc.invalidateQueries({ queryKey: payzoKeys.me });
+          if (verified?.order) {
+            setReceipt(verified.order);
+          }
+          setProcessing(false);
+        },
+        onError: (msg) => {
+          setError(msg);
+          setProcessing(false);
+        },
+        onDismiss: () => {
+          setError('Razorpay checkout closed before completing payment.');
+          setProcessing(false);
+        },
       });
-      addTransaction(res.transaction);
-      if (paymentMethod === 'wallet') deductWallet(res.transaction.finalAmount);
-      setReceipt(res.transaction);
-    } catch {
-      setError('Simulated recharge failed. Please retry.');
-    } finally {
-      setLoading(false);
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+      setProcessing(false);
     }
   };
 
   return (
     <Box className="payzo-page-shell">
       <Container maxWidth={false} sx={{ px: { xs: 1.5, sm: 3, md: 4 } }}>
-        <Typography variant="h4" fontWeight={800} mb={1}>
+        <Typography variant="h4" fontWeight={800} mb={0.75}>
           Mobile &amp; DTH Recharge
         </Typography>
         <Typography variant="body2" color="text.secondary" mb={3}>
-          Select operator, browse plans, and pay with simulated UPI, Card, or PayzoWallet.
+          Auto-detect operator &amp; circle, browse live plans or R-Offers, and pay via Razorpay or Payzo Wallet.
         </Typography>
 
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1.15fr' }, gap: 3 }}>
@@ -108,9 +215,9 @@ export const RechargePage: React.FC = () => {
                 onChange={(_, v) => {
                   const next = v as RechargeMode;
                   setMode(next);
-                  setOperator(next === 'dth' ? DTH_OPERATORS[0] : OPERATORS[0]);
                   setReceipt(null);
                   setError(null);
+                  setDthInfoEnabled(false);
                 }}
                 variant="fullWidth"
                 sx={{ mb: 2.5, borderBottom: '1px solid #E2E8F0' }}
@@ -120,82 +227,133 @@ export const RechargePage: React.FC = () => {
                 <Tab value="dth" label="DTH" />
               </Tabs>
 
-              {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+              {error && (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                  {error}
+                </Alert>
+              )}
 
               {receipt ? (
-                <Alert icon={<CheckCircle2 size={20} />} severity="success" sx={{ mb: 2 }}>
-                  <Typography variant="subtitle2" fontWeight={800}>
-                    Simulated Recharge Successful (#{receipt.id})
-                  </Typography>
-                  <Typography variant="body2">
-                    {receipt.billerOrOperator} · {receipt.accountNumber} · Paid ₹{receipt.finalAmount}
-                    {receipt.discount > 0 ? ` (Saved ₹${receipt.discount} with ${receipt.promoApplied})` : ''}
-                  </Typography>
-                  <Button size="small" sx={{ mt: 1 }} onClick={() => setReceipt(null)}>
-                    Do Another Recharge
-                  </Button>
-                </Alert>
+                <PaymentResultCard
+                  order={receipt}
+                  onOrderUpdated={(updated) => setReceipt(updated)}
+                  onReset={() => setReceipt(null)}
+                />
               ) : (
-                <Box component="form" onSubmit={handlePay}>
+                <Box component="form" onSubmit={handleSubmit}>
                   <Stack spacing={2}>
-                    <TextField
-                      fullWidth
-                      label={mode === 'dth' ? 'Subscriber / VC Number' : '10-Digit Mobile Number'}
-                      value={number}
-                      onChange={(e) => setNumber(e.target.value)}
-                      InputProps={{
-                        startAdornment: (
-                          <Box sx={{ mr: 1, display: 'flex', color: '#0D6EFD' }}>
-                            <Smartphone size={17} />
-                          </Box>
-                        ),
-                      }}
-                    />
+                    <Stack direction="row" spacing={1}>
+                      <TextField
+                        fullWidth
+                        required
+                        label={selectedOperator?.accountLabel ?? (mode === 'dth' ? 'Subscriber / VC Number' : '10-Digit Mobile Number')}
+                        placeholder={selectedOperator?.accountPlaceholder ?? ''}
+                        value={accountNumber}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setAccountNumber(val);
+                          if (mode !== 'dth' && val.replace(/\D/g, '').length === 10) {
+                            void handleDetectMobile(val);
+                          }
+                        }}
+                        InputProps={{
+                          startAdornment: (
+                            <Box sx={{ mr: 1, display: 'flex', color: '#0D6EFD' }}>
+                              {mode === 'dth' ? <Tv size={17} /> : <Smartphone size={17} />}
+                            </Box>
+                          ),
+                        }}
+                      />
+                      {mode === 'dth' && (
+                        <Button
+                          variant="outlined"
+                          onClick={handleDetectDth}
+                          disabled={detectDthMutation.isPending}
+                          sx={{ minWidth: 110 }}
+                          startIcon={<Search size={15} />}
+                        >
+                          Verify VC
+                        </Button>
+                      )}
+                    </Stack>
+
+                    {mode === 'dth' && dthInfoQuery.data && (
+                      <Alert severity="info" sx={{ py: 0.5 }}>
+                        <Typography variant="caption" fontWeight={700} display="block">
+                          {dthInfoQuery.data.customerName} · Balance: ₹{dthInfoQuery.data.balance ?? '—'}
+                        </Typography>
+                        {dthInfoQuery.data.monthlyPlan && (
+                          <Typography variant="caption" color="text.secondary">
+                            Plan: {dthInfoQuery.data.monthlyPlan}
+                          </Typography>
+                        )}
+                      </Alert>
+                    )}
 
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                      <TextField select fullWidth label="Operator" value={operator} onChange={(e) => setOperator(e.target.value)}>
-                        {operatorList.map((op) => <MenuItem key={op} value={op}>{op}</MenuItem>)}
+                      <TextField
+                        select
+                        fullWidth
+                        label="Operator"
+                        value={operatorCode}
+                        onChange={(e) => setOperatorCode(e.target.value)}
+                      >
+                        {operators.map((op) => (
+                          <MenuItem key={op.id} value={op.a1OperatorCode}>
+                            {op.name}
+                          </MenuItem>
+                        ))}
                       </TextField>
+
                       {mode !== 'dth' && (
-                        <TextField select fullWidth label="Circle" value={circle} onChange={(e) => setCircle(e.target.value)}>
-                          {CIRCLES.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                        <TextField
+                          select
+                          fullWidth
+                          label="Circle"
+                          value={circleCode}
+                          onChange={(e) => setCircleCode(e.target.value)}
+                        >
+                          {circles.map((c) => (
+                            <MenuItem key={c.code} value={c.a1CircleCode}>
+                              {c.name}
+                            </MenuItem>
+                          ))}
                         </TextField>
                       )}
                     </Stack>
 
-                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                      <TextField
-                        fullWidth
-                        type="number"
-                        label="Amount (₹)"
-                        value={amount}
-                        onChange={(e) => setAmount(Math.max(1, Number(e.target.value) || 0))}
-                      />
-                      <TextField
-                        fullWidth
-                        label="Promo (try PAYZO50)"
-                        value={promoCode}
-                        onChange={(e) => setPromoCode(e.target.value)}
-                        InputProps={{
-                          startAdornment: <Box sx={{ mr: 0.75, display: 'flex' }}><Tag size={15} /></Box>,
-                        }}
-                      />
-                    </Stack>
+                    <TextField
+                      fullWidth
+                      required
+                      type="number"
+                      label="Amount (₹)"
+                      inputProps={{ min: 10 }}
+                      value={amount}
+                      onChange={(e) => setAmount(Math.max(0, Number(e.target.value) || 0))}
+                    />
 
                     <Box>
-                      <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ mb: 0.75, display: 'block' }}>
-                        Payment Method (Simulated)
-                      </Typography>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" mb={0.75}>
+                        <Typography variant="caption" fontWeight={700} color="text.secondary">
+                          Payment Method
+                        </Typography>
+                        {user && (
+                          <Chip
+                            size="small"
+                            label={`Wallet: ₹${user.walletBalance.toLocaleString('en-IN')}`}
+                            sx={{ bgcolor: '#EFF6FF', color: '#0D6EFD', fontWeight: 700 }}
+                          />
+                        )}
+                      </Stack>
                       <ToggleButtonGroup
                         exclusive
                         fullWidth
                         size="small"
                         value={paymentMethod}
-                        onChange={(_, v) => v && setPaymentMethod(v as PaymentMethod)}
+                        onChange={(_, v) => v && setPaymentMethod(v as PayzoPaymentMethod)}
                       >
-                        <ToggleButton value="upi">UPI</ToggleButton>
-                        <ToggleButton value="card">Card</ToggleButton>
-                        <ToggleButton value="wallet">PayzoWallet</ToggleButton>
+                        <ToggleButton value="razorpay">Razorpay (UPI / Card / Netbanking)</ToggleButton>
+                        <ToggleButton value="wallet">Payzo Wallet</ToggleButton>
                       </ToggleButtonGroup>
                     </Box>
 
@@ -203,10 +361,14 @@ export const RechargePage: React.FC = () => {
                       type="submit"
                       variant="contained"
                       size="large"
-                      disabled={loading}
-                      sx={{ bgcolor: '#FF8C00', '&:hover': { bgcolor: '#E67E00' } }}
+                      disabled={processing}
+                      sx={{ bgcolor: '#FF8C00', '&:hover': { bgcolor: '#E67E00' }, fontWeight: 800 }}
                     >
-                      {loading ? 'Processing Simulated Pay...' : `Proceed to Pay ₹${amount}`}
+                      {processing
+                        ? 'Processing...'
+                        : user
+                          ? `Pay ₹${amount}`
+                          : 'Sign In to Pay'}
                     </Button>
                   </Stack>
                 </Box>
@@ -214,71 +376,15 @@ export const RechargePage: React.FC = () => {
             </CardContent>
           </Card>
 
-          {/* Plans Browser */}
-          <Card>
-            <CardContent sx={{ p: 3 }}>
-              <Typography variant="h6" fontWeight={800} mb={1.5}>
-                Browse Plans ({operator})
-              </Typography>
-              {mode !== 'dth' && (
-                <Tabs
-                  value={planTab}
-                  onChange={(_, v) => setPlanTab(v)}
-                  variant="scrollable"
-                  scrollButtons="auto"
-                  sx={{ mb: 2, borderBottom: '1px solid #E2E8F0' }}
-                >
-                  <Tab value="all" label="All" />
-                  <Tab value="popular" label="Popular" />
-                  <Tab value="unlimited" label="Unlimited 5G" />
-                  <Tab value="data" label="Data" />
-                  <Tab value="annual" label="Annual" />
-                </Tabs>
-              )}
-
-              <Stack spacing={1.25}>
-                {filteredPlans.map((plan) => (
-                  <Box
-                    key={plan.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
-                      setOperator(plan.operator);
-                      setAmount(plan.amount);
-                    }}
-                    sx={{
-                      p: 1.5,
-                      borderRadius: 1.5,
-                      border: amount === plan.amount ? '2px solid #0D6EFD' : '1px solid #E2E8F0',
-                      bgcolor: amount === plan.amount ? '#EFF6FF' : '#FFFFFF',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: 1.5,
-                    }}
-                  >
-                    <Box>
-                      <Stack direction="row" spacing={1} alignItems="center">
-                        <Typography variant="subtitle1" fontWeight={800}>₹{plan.amount}</Typography>
-                        <Chip size="small" label={plan.validity} sx={{ bgcolor: '#FFF7ED', color: '#C2410C' }} />
-                        <Typography variant="caption" fontWeight={700} color="secondary.main">
-                          {plan.data}
-                        </Typography>
-                      </Stack>
-                      <Typography variant="caption" color="text.secondary">
-                        {plan.operator} · {plan.benefits}
-                      </Typography>
-                    </Box>
-                    <Button size="small" variant="contained" color="secondary" sx={{ borderRadius: 1.5, px: 2 }}>
-                      ₹{plan.amount}
-                    </Button>
-                  </Box>
-                ))}
-              </Stack>
-            </CardContent>
-          </Card>
+          <PlansBrowser
+            mode={mode}
+            operatorCode={selectedOperator?.planApiOperatorCode ?? operatorCode}
+            operatorName={selectedOperator?.name ?? ''}
+            circleCode={circleCode}
+            mobileNumber={accountNumber}
+            selectedAmount={amount}
+            onSelectPlan={(plan) => setAmount(plan.rs)}
+          />
         </Box>
       </Container>
     </Box>

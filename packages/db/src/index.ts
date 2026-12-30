@@ -250,6 +250,58 @@ export async function ensureDbConnected(
 
 let ecashIndexesEnsured = false;
 
+type EcashIndexSpec = {
+  key: Record<string, 1 | -1>;
+  options?: mongoose.mongo.CreateIndexesOptions;
+};
+
+function indexKeySignature(key: Record<string, unknown>): string {
+  return JSON.stringify(Object.entries(key));
+}
+
+function isIndexConflictError(err: unknown): boolean {
+  const code = (err as { code?: number })?.code;
+  const codeName = (err as { codeName?: string })?.codeName;
+  return (
+    code === 85 ||
+    code === 86 ||
+    codeName === 'IndexOptionsConflict' ||
+    codeName === 'IndexKeySpecsConflict'
+  );
+}
+
+async function ensureCollectionIndexes(
+  col: mongoose.mongo.Collection,
+  specs: EcashIndexSpec[],
+): Promise<void> {
+  let existingKeySignatures = new Set<string>();
+  try {
+    const existing = await col.listIndexes().toArray();
+    existingKeySignatures = new Set(
+      existing
+        .filter((idx) => idx?.key && typeof idx.key === 'object')
+        .map((idx) => indexKeySignature(idx.key as Record<string, unknown>)),
+    );
+  } catch {
+    // Collection may not exist yet; createIndex will create it if needed.
+  }
+
+  for (const { key, options } of specs) {
+    if (existingKeySignatures.has(indexKeySignature(key))) {
+      continue;
+    }
+    try {
+      await col.createIndex(key, options);
+    } catch (err) {
+      // Preserve pre-existing legacy indexes (e.g. unique Member_id_1 without sparse) without failing.
+      if (isIndexConflictError(err)) {
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 /**
  * Idempotently ensures indexes on cross-DB `e-cash` collections (`commission_tbl`, `vendor_tbl`)
  * that do not have local Mongoose schemas in the microservices.
@@ -272,18 +324,22 @@ export async function ensureEcashIndexes(ecashDbName = process.env.ECASH_DB_NAME
     const vendorCol = ecashDb.collection('vendor_tbl');
 
     await Promise.all([
-      commCol.createIndex({ transaction_id: 1, account_type_id: 1 }, { background: true }),
-      commCol.createIndex({ account_type_id: 1 }, { background: true }),
-      commCol.createIndex({ userId: 1, status: 1 }, { background: true }),
-      commCol.createIndex({ beneficiary_id: 1, status: 1 }, { background: true }),
-      vendorCol.createIndex({ Member_id: 1 }, { sparse: true, background: true }),
-      vendorCol.createIndex({ member_id: 1 }, { sparse: true, background: true }),
-      vendorCol.createIndex({ member_code: 1 }, { sparse: true, background: true }),
-      vendorCol.createIndex({ Member_Code: 1 }, { sparse: true, background: true }),
-      vendorCol.createIndex({ mobileno: 1 }, { sparse: true, background: true }),
-      vendorCol.createIndex({ email: 1 }, { sparse: true, background: true }),
-      vendorCol.createIndex({ introducer: 1 }, { sparse: true, background: true }),
-      vendorCol.createIndex({ sponsor_id: 1 }, { sparse: true, background: true }),
+      ensureCollectionIndexes(commCol, [
+        { key: { transaction_id: 1, account_type_id: 1 }, options: { background: true } },
+        { key: { account_type_id: 1 }, options: { background: true } },
+        { key: { userId: 1, status: 1 }, options: { background: true } },
+        { key: { beneficiary_id: 1, status: 1 }, options: { background: true } },
+      ]),
+      ensureCollectionIndexes(vendorCol, [
+        { key: { Member_id: 1 }, options: { sparse: true, background: true } },
+        { key: { member_id: 1 }, options: { sparse: true, background: true } },
+        { key: { member_code: 1 }, options: { sparse: true, background: true } },
+        { key: { Member_Code: 1 }, options: { sparse: true, background: true } },
+        { key: { mobileno: 1 }, options: { sparse: true, background: true } },
+        { key: { email: 1 }, options: { sparse: true, background: true } },
+        { key: { introducer: 1 }, options: { sparse: true, background: true } },
+        { key: { sponsor_id: 1 }, options: { sparse: true, background: true } },
+      ]),
     ]);
     log.info({ ecashDbName }, 'Ensured e-cash cross-DB indexes');
   } catch (err) {

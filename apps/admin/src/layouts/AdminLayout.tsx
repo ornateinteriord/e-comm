@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Outlet, useNavigate, useLocation, Link as RouterLink } from 'react-router';
 import ErrorBoundary from '../components/ErrorBoundary.tsx';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
   Badge,
   Box, Drawer, AppBar, Toolbar, List, Typography, Divider,
   ListItem, ListItemButton, ListItemIcon, ListItemText, Chip,
-  Avatar, Button, Container, IconButton, Stack, useMediaQuery, useTheme,
+  Avatar, Button, IconButton, Stack, useMediaQuery, useTheme,
 } from '@mui/material';
 import {
   Dashboard as DashboardIcon,
@@ -21,6 +24,7 @@ import {
   History as AuditIcon,
   Logout as LogoutIcon,
   Storefront as StorefrontIcon,
+  ShoppingBag as EShopyIcon,
   SupportAgent as SupportIcon,
   TwoWheeler as DeliveryIcon,
   LocalShipping as CarrierIcon,
@@ -31,40 +35,136 @@ import {
   Shield as PrivacyIcon,
   Menu as MenuIcon,
   Close as CloseIcon,
-  Android as AndroidIcon,
-  AccountTree as AccountTreeIcon,
-  WhatsApp as WhatsAppIcon,
+  ExpandMore as ExpandMoreIcon,
+  Public as GlobalIcon,
 } from '@mui/icons-material';
 import { useAdminAuthStore } from '../store/auth.store';
 import api from '../api/client';
 
 const DRAWER_WIDTH = 260;
 
-const NAV_ITEMS = [
-  { text: 'Dashboard', path: '/', icon: <DashboardIcon /> },
-  { text: 'Products & Pricing', path: '/products', icon: <ProductsIcon /> },
-  { text: 'Categories', path: '/categories', icon: <CategoriesIcon /> },
-  { text: 'Partner Accounts', path: '/partner-accounts', icon: <PartnerAccountsIcon /> },
-  { text: 'Partner Sellers', path: '/sellers', icon: <StorefrontIcon /> },
-  { text: 'Delivery Partners', path: '/delivery-partners', icon: <DeliveryIcon /> },
-  { text: 'E-Shopy VayGo', path: '/carrier-orders', icon: <CarrierIcon /> },
-  { text: 'ODOO Taxi Rides', path: '/taxi-rides', icon: <TaxiIcon /> },
-  { text: 'Pricing & Fares', path: '/pricing-fares', icon: <PricingIcon /> },
-  { text: 'Rider Payouts', path: '/rider-withdrawals', icon: <PayoutIcon /> },
-  { text: 'Rider Support', path: '/rider-support', icon: <SupportIcon /> },
-  // { text: 'Rider APK Link', path: '/rider-apk', icon: <AndroidIcon /> },
-  // { text: 'Rider Test', path: '/rider-test', icon: <DeliveryIcon /> },
-  { text: 'Orders & Fulfillment', path: '/orders', icon: <OrdersIcon /> },
-  { text: 'Live Inventory', path: '/inventory', icon: <InventoryIcon /> },
-  { text: 'Tax Invoices', path: '/invoices', icon: <InvoicesIcon /> },
-  { text: 'Customers', path: '/customers', icon: <CustomersIcon /> },
-  // { text: 'Members Overview', path: '/members-overview', icon: <AccountTreeIcon /> },
-  { text: 'DPDP Privacy Requests', path: '/data-deletion-requests', icon: <PrivacyIcon /> },
-  { text: 'Inquiries & Messages', path: '/contact-messages', icon: <ContactMailIcon /> },
-  { text: 'Coupons & Promos', path: '/coupons', icon: <CouponsIcon /> },
-  { text: 'Audit Logs', path: '/audit-logs', icon: <AuditIcon /> },
-  // { text: 'WhatsApp Test', path: '/whatsapp-test', icon: <WhatsAppIcon /> },
+type BadgeKey =
+  | 'riderSupportUnread'
+  | 'pendingRiderPayouts'
+  | 'searchingCarrierCount'
+  | 'pendingPartnersCount';
+
+type NavGroupId = 'eshopy' | 'vaygo' | 'odoo' | 'global';
+
+interface NavItem {
+  text: string;
+  path: string;
+  icon: React.ReactNode;
+  badgeKey?: BadgeKey;
+  badgeColor?: 'error' | 'warning';
+}
+
+interface NavGroup {
+  id: NavGroupId;
+  label: string;
+  icon: React.ReactNode;
+  items: NavItem[];
+}
+
+const DASHBOARD_ITEM: NavItem = {
+  text: 'Dashboard',
+  path: '/',
+  icon: <DashboardIcon />,
+};
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    id: 'eshopy',
+    label: 'E-Shopy',
+    icon: <EShopyIcon />,
+    items: [
+      { text: 'Orders & Fulfillment', path: '/orders', icon: <OrdersIcon /> },
+      { text: 'Products & Pricing', path: '/products', icon: <ProductsIcon /> },
+      { text: 'Categories', path: '/categories', icon: <CategoriesIcon /> },
+      { text: 'Live Inventory', path: '/inventory', icon: <InventoryIcon /> },
+      { text: 'Tax Invoices', path: '/invoices', icon: <InvoicesIcon /> },
+      { text: 'Coupons & Promos', path: '/coupons', icon: <CouponsIcon /> },
+      { text: 'Partner Sellers', path: '/sellers', icon: <StorefrontIcon /> },
+      { text: 'Delivery Partners', path: '/delivery-partners', icon: <DeliveryIcon /> },
+      {
+        text: 'Rider Payouts',
+        path: '/rider-withdrawals',
+        icon: <PayoutIcon />,
+        badgeKey: 'pendingRiderPayouts',
+        badgeColor: 'warning',
+      },
+      {
+        text: 'Rider Support',
+        path: '/rider-support',
+        icon: <SupportIcon />,
+        badgeKey: 'riderSupportUnread',
+        badgeColor: 'error',
+      },
+      // { text: 'Rider APK Link', path: '/rider-apk', icon: <AndroidIcon /> },
+      // { text: 'Rider Test', path: '/rider-test', icon: <DeliveryIcon /> },
+    ],
+  },
+  {
+    id: 'vaygo',
+    label: 'VayGo',
+    icon: <CarrierIcon />,
+    items: [
+      {
+        text: 'Carrier Orders',
+        path: '/carrier-orders',
+        icon: <CarrierIcon />,
+        badgeKey: 'searchingCarrierCount',
+        badgeColor: 'warning',
+      },
+    ],
+  },
+  {
+    id: 'odoo',
+    label: 'ODOO',
+    icon: <TaxiIcon />,
+    items: [
+      { text: 'Taxi Rides', path: '/taxi-rides', icon: <TaxiIcon /> },
+    ],
+  },
+  {
+    id: 'global',
+    label: 'Global',
+    icon: <GlobalIcon />,
+    items: [
+      { text: 'Pricing & Fares', path: '/pricing-fares', icon: <PricingIcon /> },
+      {
+        text: 'Partner Accounts',
+        path: '/partner-accounts',
+        icon: <PartnerAccountsIcon />,
+        badgeKey: 'pendingPartnersCount',
+        badgeColor: 'warning',
+      },
+      { text: 'Customers', path: '/customers', icon: <CustomersIcon /> },
+      // { text: 'Members Overview', path: '/members-overview', icon: <AccountTreeIcon /> },
+      { text: 'Inquiries & Messages', path: '/contact-messages', icon: <ContactMailIcon /> },
+      { text: 'DPDP Privacy Requests', path: '/data-deletion-requests', icon: <PrivacyIcon /> },
+      { text: 'Audit Logs', path: '/audit-logs', icon: <AuditIcon /> },
+      // { text: 'WhatsApp Test', path: '/whatsapp-test', icon: <WhatsAppIcon /> },
+    ],
+  },
 ];
+
+const ALL_NAV_ITEMS: NavItem[] = [
+  DASHBOARD_ITEM,
+  ...NAV_GROUPS.flatMap((group) => group.items),
+];
+
+function isPathActive(pathname: string, itemPath: string): boolean {
+  if (itemPath === '/') return pathname === '/';
+  return pathname === itemPath || pathname.startsWith(`${itemPath}/`);
+}
+
+function getGroupIdForPath(pathname: string): NavGroupId | null {
+  const match = NAV_GROUPS.find((group) =>
+    group.items.some((item) => isPathActive(pathname, item.path)),
+  );
+  return match?.id ?? null;
+}
 
 export default function AdminLayout() {
   const theme = useTheme();
@@ -73,6 +173,16 @@ export default function AdminLayout() {
   const location = useLocation();
   const { user, clearAuth } = useAdminAuthStore();
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [expandedGroup, setExpandedGroup] = useState<NavGroupId | null>(
+    () => getGroupIdForPath(location.pathname) ?? 'eshopy',
+  );
+
+  useEffect(() => {
+    const activeGroupId = getGroupIdForPath(location.pathname);
+    if (activeGroupId) {
+      setExpandedGroup(activeGroupId);
+    }
+  }, [location.pathname]);
 
   const canViewRiderSupport = ['support', 'order_manager', 'admin', 'super_admin'].includes(user?.role || '');
   const canViewRiderPayouts = ['finance_manager', 'order_manager', 'admin', 'super_admin'].includes(user?.role || '');
@@ -127,6 +237,67 @@ export default function AdminLayout() {
     retry: false,
   });
 
+  const badgeCounts: Record<BadgeKey, number> = {
+    riderSupportUnread,
+    pendingRiderPayouts,
+    searchingCarrierCount,
+    pendingPartnersCount,
+  };
+
+  const renderBadgeIcon = (item: NavItem) => {
+    if (!item.badgeKey) return item.icon;
+    const count = badgeCounts[item.badgeKey];
+    return (
+      <Badge color={item.badgeColor || 'warning'} badgeContent={count} invisible={!count}>
+        {item.icon}
+      </Badge>
+    );
+  };
+
+  const renderNavItem = (item: NavItem, nested = false) => {
+    const isSelected = isPathActive(location.pathname, item.path);
+    return (
+      <ListItem key={item.path} disablePadding sx={{ mb: nested ? 0.35 : 0.75 }}>
+        <ListItemButton
+          component={RouterLink}
+          to={item.path}
+          onClick={() => isMobile && setMobileDrawerOpen(false)}
+          sx={{
+            borderRadius: '6px',
+            py: nested ? 0.9 : 1.15,
+            px: nested ? 1.5 : 2,
+            bgcolor: isSelected ? '#FF7900' : 'transparent',
+            color: isSelected ? '#ffffff' : '#94a3b8',
+            boxShadow: isSelected ? '0 4px 12px rgba(255, 121, 0, 0.35)' : 'none',
+            '&:hover': {
+              bgcolor: isSelected ? '#E85D04' : '#1e293b',
+              color: '#ffffff',
+            },
+            transition: 'all 0.15s ease',
+          }}
+        >
+          <ListItemIcon
+            sx={{
+              color: isSelected ? '#ffffff' : '#94a3b8',
+              minWidth: nested ? 32 : 38,
+              '& .MuiSvgIcon-root': { fontSize: nested ? 19 : 21 },
+            }}
+          >
+            {renderBadgeIcon(item)}
+          </ListItemIcon>
+          <ListItemText
+            primary={item.text}
+            primaryTypographyProps={{
+              fontSize: nested ? '0.825rem' : '0.875rem',
+              fontWeight: isSelected ? 800 : 600,
+              noWrap: true,
+            }}
+          />
+        </ListItemButton>
+      </ListItem>
+    );
+  };
+
   const handleLogout = async () => {
     try {
       await api.post('/auth/logout');
@@ -160,61 +331,129 @@ export default function AdminLayout() {
 
       {/* Nav List - Scrollable if window is short, leaving footer pinned */}
       <List sx={{ px: 1.5, py: 1.5, flex: 1, overflowY: 'auto' }}>
-        {NAV_ITEMS.map((item) => {
-          const isSelected = item.path === '/'
-            ? location.pathname === '/'
-            : location.pathname.startsWith(item.path);
+        {renderNavItem(DASHBOARD_ITEM)}
+
+        <Divider sx={{ borderColor: '#1e293b', my: 1 }} />
+
+        {NAV_GROUPS.map((group) => {
+          const isExpanded = expandedGroup === group.id;
+          const hasActiveItem = group.items.some((item) => isPathActive(location.pathname, item.path));
+          const groupBadgeTotal = group.items.reduce(
+            (sum, item) => sum + (item.badgeKey ? badgeCounts[item.badgeKey] : 0),
+            0,
+          );
+          const hasErrorBadge = group.items.some(
+            (item) =>
+              item.badgeColor === 'error' &&
+              item.badgeKey &&
+              badgeCounts[item.badgeKey] > 0,
+          );
 
           return (
-            <ListItem key={item.text} disablePadding sx={{ mb: 0.5 }}>
-              <ListItemButton
-                component={RouterLink}
-                to={item.path}
-                onClick={() => isMobile && setMobileDrawerOpen(false)}
+            <React.Fragment key={group.id}>
+              {group.id === 'global' && (
+                <Divider sx={{ borderColor: '#1e293b', my: 1 }} />
+              )}
+              <Accordion
+                expanded={isExpanded}
+                onChange={() => setExpandedGroup((prev) => (prev === group.id ? null : group.id))}
+                disableGutters
+                elevation={0}
+                square
                 sx={{
-                  borderRadius: '6px',
-                  py: 1.25,
-                  px: 2,
-                  bgcolor: isSelected ? '#FF7900' : 'transparent',
-                  color: isSelected ? '#ffffff' : '#94a3b8',
-                  boxShadow: isSelected ? '0 4px 12px rgba(255, 121, 0, 0.35)' : 'none',
-                  '&:hover': {
-                    bgcolor: isSelected ? '#E85D04' : '#1e293b',
-                    color: '#ffffff',
-                  },
-                  transition: 'all 0.15s ease',
+                  bgcolor: 'transparent',
+                  color: 'inherit',
+                  boxShadow: 'none',
+                  mb: 0.5,
+                  '&::before': { display: 'none' },
                 }}
               >
-                <ListItemIcon sx={{ color: isSelected ? '#ffffff' : '#94a3b8', minWidth: 38 }}>
-                  {item.path === '/rider-support' ? (
-                    <Badge color="error" badgeContent={riderSupportUnread} invisible={!riderSupportUnread}>
-                      {item.icon}
-                    </Badge>
-                  ) : item.path === '/rider-withdrawals' ? (
-                    <Badge color="warning" badgeContent={pendingRiderPayouts} invisible={!pendingRiderPayouts}>
-                      {item.icon}
-                    </Badge>
-                  ) : item.path === '/partner-accounts' ? (
-                    <Badge color="warning" badgeContent={pendingPartnersCount} invisible={!pendingPartnersCount}>
-                      {item.icon}
-                    </Badge>
-                  ) : item.path === '/carrier-orders' ? (
-                    <Badge color="warning" badgeContent={searchingCarrierCount} invisible={!searchingCarrierCount}>
-                      {item.icon}
-                    </Badge>
-                  ) : (
-                    item.icon
-                  )}
-                </ListItemIcon>
-                <ListItemText
-                  primary={item.text}
-                  primaryTypographyProps={{
-                    fontSize: '0.875rem',
-                    fontWeight: isSelected ? 800 : 600,
+                <AccordionSummary
+                  expandIcon={
+                    <ExpandMoreIcon
+                      sx={{
+                        color: hasActiveItem || isExpanded ? '#f8fafc' : '#94a3b8',
+                        fontSize: 18,
+                      }}
+                    />
+                  }
+                  aria-controls={`${group.id}-submenu`}
+                  id={`${group.id}-header`}
+                  sx={{
+                    minHeight: 42,
+                    px: 1.75,
+                    py: 0.25,
+                    borderRadius: '6px',
+                    bgcolor: hasActiveItem && !isExpanded
+                      ? 'rgba(255, 121, 0, 0.14)'
+                      : isExpanded
+                        ? 'rgba(30, 41, 59, 0.7)'
+                        : 'transparent',
+                    color: hasActiveItem || isExpanded ? '#ffffff' : '#cbd5e1',
+                    borderLeft: hasActiveItem ? '3px solid #FF7900' : '3px solid transparent',
+                    '&:hover': {
+                      bgcolor: '#1e293b',
+                      color: '#ffffff',
+                    },
+                    '& .MuiAccordionSummary-content': {
+                      my: 0.75,
+                      alignItems: 'center',
+                      gap: 1.5,
+                      minWidth: 0,
+                    },
                   }}
-                />
-              </ListItemButton>
-            </ListItem>
+                >
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      color: hasActiveItem ? '#FF7900' : isExpanded ? '#f8fafc' : '#94a3b8',
+                      '& .MuiSvgIcon-root': { fontSize: 20 },
+                    }}
+                  >
+                    {group.icon}
+                  </Box>
+                  <Typography
+                    variant="body2"
+                    noWrap
+                    sx={{
+                      flex: 1,
+                      fontSize: '0.875rem',
+                      fontWeight: hasActiveItem || isExpanded ? 700 : 600,
+                      letterSpacing: '0.01em',
+                    }}
+                  >
+                    {group.label}
+                  </Typography>
+                  {!isExpanded && groupBadgeTotal > 0 && (
+                    <Chip
+                      label={groupBadgeTotal}
+                      size="small"
+                      color={hasErrorBadge ? 'error' : 'warning'}
+                      sx={{
+                        height: 18,
+                        minWidth: 20,
+                        fontSize: '0.6875rem',
+                        fontWeight: 800,
+                        '& .MuiChip-label': { px: 0.75 },
+                      }}
+                    />
+                  )}
+                </AccordionSummary>
+                <AccordionDetails sx={{ p: 0, pt: 0.5, pb: 0.25 }}>
+                  <List
+                    disablePadding
+                    sx={{
+                      pl: 1,
+                      ml: 2,
+                      borderLeft: '1px solid #1e293b',
+                    }}
+                  >
+                    {group.items.map((item) => renderNavItem(item, true))}
+                  </List>
+                </AccordionDetails>
+              </Accordion>
+            </React.Fragment>
           );
         })}
       </List>
@@ -333,7 +572,7 @@ export default function AdminLayout() {
                 </IconButton>
               )}
               <Typography variant="subtitle1" fontWeight={800} noWrap sx={{ letterSpacing: '-0.02em', color: '#0f172a', fontSize: { xs: '0.98rem', md: '1.05rem' } }}>
-                {NAV_ITEMS.find((n) => n.path === '/' ? location.pathname === '/' : location.pathname.startsWith(n.path))?.text || 'Console'}
+                {ALL_NAV_ITEMS.find((n) => isPathActive(location.pathname, n.path))?.text || 'Console'}
               </Typography>
             </Box>
 

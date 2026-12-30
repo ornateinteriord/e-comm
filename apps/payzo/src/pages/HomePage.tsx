@@ -3,11 +3,12 @@ import { Avatar, Box, Button, Chip, Stack, Typography } from '@mui/material';
 import {
   ArrowRight,
   CarFront,
-  CreditCard,
   Droplets,
   Flame,
+  Gamepad2,
   History,
   Receipt,
+  Shield,
   Smartphone,
   Tv,
   Wallet,
@@ -15,26 +16,29 @@ import {
   Zap,
 } from 'lucide-react';
 import { Link as RouterLink, useNavigate } from 'react-router';
-import { usePayzoStore } from '@/store/usePayzoStore';
+import { useOrdersQuery } from '@/hooks/usePayzoQueries';
+import { useAuthStore } from '@/store/useAuthStore';
 
 const CATEGORIES = [
   { label: 'Mobile', sub: 'Prepaid / Postpaid', icon: <Smartphone size={22} />, to: '/recharge', badge: '5G Plans', bg: '#EFF6FF', fg: '#0D6EFD' },
   { label: 'DTH', sub: 'TV Recharge', icon: <Tv size={22} />, to: '/recharge?mode=dth', bg: '#FFF7ED', fg: '#FF8C00' },
-  { label: 'Electricity', sub: 'State Boards', icon: <Zap size={22} />, to: '/bills?cat=electricity', badge: 'Zero Fee', bg: '#EFF6FF', fg: '#0D6EFD' },
+  { label: 'Electricity', sub: 'State Boards', icon: <Zap size={22} />, to: '/bills?cat=electricity', badge: 'BBPS', bg: '#EFF6FF', fg: '#0D6EFD' },
   { label: 'Water', sub: 'Municipal', icon: <Droplets size={22} />, to: '/bills?cat=water', bg: '#F0F9FF', fg: '#0284C7' },
-  { label: 'Piped Gas', sub: 'IGL / MGL', icon: <Flame size={22} />, to: '/bills?cat=gas', bg: '#FFF7ED', fg: '#FF8C00' },
+  { label: 'Piped Gas', sub: 'IGL / MGL / Adani', icon: <Flame size={22} />, to: '/bills?cat=gas', bg: '#FFF7ED', fg: '#FF8C00' },
   { label: 'Broadband', sub: 'Fiber & Wi-Fi', icon: <Wifi size={22} />, to: '/bills?cat=broadband', bg: '#EEF2FF', fg: '#0B1B53' },
   { label: 'FASTag', sub: 'Toll Recharge', icon: <CarFront size={22} />, to: '/bills?cat=fastag', bg: '#EFF6FF', fg: '#0D6EFD' },
-  { label: 'Credit Card', sub: 'Instant Pay', icon: <CreditCard size={22} />, to: '/bills?cat=credit_card', bg: '#EEF2FF', fg: '#0B1B53' },
+  { label: 'Insurance', sub: 'Life & Health', icon: <Shield size={22} />, to: '/bills?cat=insurance', bg: '#EEF2FF', fg: '#0B1B53' },
+  { label: 'Google Play', sub: 'Gift Codes', icon: <Gamepad2 size={22} />, to: '/bills?cat=google_play', bg: '#ECFDF5', fg: '#059669' },
 ];
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, transactions } = usePayzoStore();
+  const { user } = useAuthStore();
+  const ordersQuery = useOrdersQuery();
+  const recentOrders = ordersQuery.data?.slice(0, 3) ?? [];
 
   return (
     <Box sx={{ pb: { xs: 10, md: 4 } }}>
-      {/* Full-Width Fintech Wallet & Quick Actions Band */}
       <Box
         sx={{
           width: '100%',
@@ -58,8 +62,8 @@ export const HomePage: React.FC = () => {
             </Typography>
             <Typography variant="body2" sx={{ color: '#DBEAFE', mt: 0.75, fontSize: { xs: '0.9rem', md: '1rem' } }}>
               {user
-                ? `Welcome, ${user.name} · Available Demo Balance: ₹${user.walletBalance.toLocaleString()}`
-                : 'Sign in with simulated OTP to manage your PayzoWallet and saved billers.'}
+                ? `Welcome, ${user.name} · Available Wallet Balance: ₹${user.walletBalance.toLocaleString('en-IN')}`
+                : 'Sign in with your Payzo or E-Shopy account to recharge, fetch bills, and track receipts.'}
             </Typography>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} mt={2}>
               <Button
@@ -69,7 +73,7 @@ export const HomePage: React.FC = () => {
                 sx={{ bgcolor: '#FF8C00', '&:hover': { bgcolor: '#E67E00' } }}
                 endIcon={<ArrowRight size={16} />}
               >
-                Mobile Recharge
+                Mobile &amp; DTH Recharge
               </Button>
               <Button
                 component={RouterLink}
@@ -136,7 +140,6 @@ export const HomePage: React.FC = () => {
         </Box>
       </Box>
 
-      {/* Full-Width Recharge & Pay Bills Section */}
       <Box
         sx={{
           width: '100%',
@@ -152,7 +155,7 @@ export const HomePage: React.FC = () => {
               Recharge &amp; Pay Bills
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              Tap any service to start an instant simulated payment
+              Select a category to fetch bills, browse live plans, and pay with Razorpay or Payzo Wallet
             </Typography>
           </Box>
           <Button component={RouterLink} to="/bills" size="small" endIcon={<ArrowRight size={15} />}>
@@ -163,7 +166,7 @@ export const HomePage: React.FC = () => {
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)', lg: 'repeat(8, 1fr)' },
+            gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(5, 1fr)', lg: 'repeat(9, 1fr)' },
             gap: { xs: 1.25, sm: 1.5 },
           }}
         >
@@ -174,7 +177,7 @@ export const HomePage: React.FC = () => {
               tabIndex={0}
               onClick={() => navigate(cat.to)}
               sx={{
-                p: { xs: 1.5, sm: 2 },
+                p: { xs: 1.5, sm: 1.75 },
                 borderRadius: 2,
                 border: '1px solid #E2E8F0',
                 bgcolor: '#FFFFFF',
@@ -194,8 +197,8 @@ export const HomePage: React.FC = () => {
             >
               <Box
                 sx={{
-                  width: 46,
-                  height: 46,
+                  width: 44,
+                  height: 44,
                   borderRadius: '50%',
                   bgcolor: cat.bg,
                   color: cat.fg,
@@ -230,7 +233,6 @@ export const HomePage: React.FC = () => {
         </Box>
       </Box>
 
-      {/* Full-Width Saved Quick-Pay & Recent Passbook */}
       <Box
         sx={{
           width: '100%',
@@ -246,8 +248,8 @@ export const HomePage: React.FC = () => {
             <Typography variant="h6" fontWeight={800}>
               Saved Quick-Pay
             </Typography>
-            <Button component={RouterLink} to="/profile" size="small">
-              Manage
+            <Button component={RouterLink} to={user ? '/profile' : '/login'} size="small">
+              {user ? 'Manage' : 'Sign In'}
             </Button>
           </Stack>
 
@@ -270,7 +272,7 @@ export const HomePage: React.FC = () => {
                 >
                   <Stack direction="row" spacing={1.25} alignItems="center">
                     <Avatar sx={{ width: 36, height: 36, bgcolor: '#EFF6FF', color: '#0D6EFD', fontSize: 14, fontWeight: 800 }}>
-                      {sb.nickname.charAt(0)}
+                      {sb.nickname.charAt(0).toUpperCase()}
                     </Avatar>
                     <Box>
                       <Typography variant="subtitle2" fontWeight={700}>{sb.nickname}</Typography>
@@ -283,7 +285,7 @@ export const HomePage: React.FC = () => {
                     size="small"
                     variant="contained"
                     color="secondary"
-                    onClick={() => navigate(sb.category === 'mobile' ? '/recharge' : '/bills')}
+                    onClick={() => navigate(sb.category.includes('mobile') || sb.category === 'dth' ? '/recharge' : '/bills')}
                   >
                     Pay
                   </Button>
@@ -292,7 +294,9 @@ export const HomePage: React.FC = () => {
             </Stack>
           ) : (
             <Typography variant="body2" color="text.secondary">
-              Sign in to access your saved billers and one-tap payments.
+              {user
+                ? 'No saved billers yet. Save frequent numbers or electricity accounts in Profile for one-tap payments.'
+                : 'Sign in to access your saved billers and one-tap payments.'}
             </Typography>
           )}
         </Box>
@@ -307,42 +311,52 @@ export const HomePage: React.FC = () => {
             </Button>
           </Stack>
 
-          <Stack spacing={1.25}>
-            {transactions.slice(0, 3).map((tx) => (
-              <Box
-                key={tx.id}
-                sx={{
-                  p: 1.5,
-                  borderRadius: 1.5,
-                  border: '1px solid #E2E8F0',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 1,
-                }}
-              >
-                <Box>
-                  <Typography variant="subtitle2" fontWeight={700}>
-                    {tx.categoryLabel} · {tx.billerOrOperator}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {tx.accountNumber} · #{tx.id}
-                  </Typography>
+          {!user ? (
+            <Typography variant="body2" color="text.secondary">
+              Sign in to view your live transaction passbook and operator reference IDs.
+            </Typography>
+          ) : recentOrders.length === 0 ? (
+            <Typography variant="body2" color="text.secondary">
+              No transactions yet. Your completed recharges and utility payments will appear here.
+            </Typography>
+          ) : (
+            <Stack spacing={1.25}>
+              {recentOrders.map((tx) => (
+                <Box
+                  key={tx.orderId}
+                  sx={{
+                    p: 1.5,
+                    borderRadius: 1.5,
+                    border: '1px solid #E2E8F0',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 1,
+                  }}
+                >
+                  <Box>
+                    <Typography variant="subtitle2" fontWeight={700}>
+                      {tx.categoryLabel} · {tx.operatorName}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {tx.accountNumber} · #{tx.orderId}
+                    </Typography>
+                  </Box>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <Chip
+                      size="small"
+                      label={tx.status}
+                      color={tx.status === 'SUCCESS' ? 'success' : tx.status === 'PENDING' ? 'warning' : 'error'}
+                    />
+                    <Typography variant="subtitle1" fontWeight={800}>
+                      ₹{tx.amountRupees}
+                    </Typography>
+                  </Stack>
                 </Box>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <Chip
-                    size="small"
-                    label={tx.status.toUpperCase()}
-                    color={tx.status === 'success' ? 'success' : tx.status === 'pending' ? 'warning' : 'error'}
-                  />
-                  <Typography variant="subtitle1" fontWeight={800}>
-                    ₹{tx.finalAmount}
-                  </Typography>
-                </Stack>
-              </Box>
-            ))}
-          </Stack>
+              ))}
+            </Stack>
+          )}
         </Box>
       </Box>
     </Box>
