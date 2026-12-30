@@ -30,7 +30,8 @@ import {
   X,
 } from 'lucide-react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router';
-import { usePayzoStore } from '@/store/usePayzoStore';
+import { useMeQuery } from '@/hooks/usePayzoQueries';
+import { useAuthStore } from '@/store/useAuthStore';
 
 const NAV_ITEMS = [
   { label: 'Dashboard', path: '/', icon: <Home size={16} /> },
@@ -44,10 +45,11 @@ export const Navbar: React.FC = () => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout } = usePayzoStore();
+  const { user, clearAuth } = useAuthStore();
+  useMeQuery();
 
   const handleLogout = () => {
-    logout();
+    clearAuth();
     setDrawerOpen(false);
     navigate('/login');
   };
@@ -58,37 +60,31 @@ export const Navbar: React.FC = () => {
         position="sticky"
         elevation={0}
         sx={{
-          bgcolor: '#0B1B53',
-          color: '#FFFFFF',
+          bgcolor: '#FFFFFF',
+          color: '#0B1B53',
           borderBottom: '2px solid #0D6EFD',
         }}
       >
         <Container maxWidth={false} sx={{ px: { xs: 1.5, sm: 3, md: 4 } }}>
           <Toolbar disableGutters sx={{ justifyContent: 'space-between', minHeight: 66 }}>
-            <Stack direction="row" alignItems="center" spacing={1.2} component={RouterLink} to="/">
+            <Box
+              component={RouterLink}
+              to="/"
+              sx={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0, textDecoration: 'none' }}
+            >
               <Box
+                component="img"
+                src="/payzo-logo.png"
+                alt="Payzo — Recharge • Bill Payments • More"
                 sx={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: '8px',
-                  background: 'linear-gradient(135deg, #0D6EFD 0%, #38BDF8 100%)',
-                  color: '#FFFFFF',
-                  display: 'grid',
-                  placeItems: 'center',
-                  boxShadow: '0 4px 12px rgba(13, 110, 253, 0.4)',
+                  height: { xs: 36, sm: 42, md: 46 },
+                  width: 'auto',
+                  maxWidth: { xs: 155, sm: 195, md: 220 },
+                  objectFit: 'contain',
+                  display: 'block',
                 }}
-              >
-                <Wallet size={20} />
-              </Box>
-              <Box>
-                <Typography variant="h6" sx={{ lineHeight: 1.05, fontWeight: 800, color: '#FFFFFF' }}>
-                  Pay<span style={{ color: '#FF8C00' }}>z</span>o
-                </Typography>
-                <Typography variant="caption" sx={{ color: '#93C5FD', display: 'block', lineHeight: 1 }}>
-                  Recharge • Bills • Wallet
-                </Typography>
-              </Box>
-            </Stack>
+              />
+            </Box>
 
             <Stack direction="row" spacing={0.5} sx={{ display: { xs: 'none', md: 'flex' } }} alignItems="center">
               {NAV_ITEMS.map((item) => {
@@ -101,11 +97,11 @@ export const Navbar: React.FC = () => {
                     startIcon={item.icon}
                     sx={{
                       px: 1.5,
-                      color: active ? '#FFFFFF' : '#CBD5E1',
-                      bgcolor: active ? 'rgba(13, 110, 253, 0.35)' : 'transparent',
+                      color: active ? '#0D6EFD' : '#334155',
+                      bgcolor: active ? '#EFF6FF' : 'transparent',
                       borderRadius: 1.5,
-                      fontWeight: active ? 700 : 500,
-                      '&:hover': { bgcolor: 'rgba(255,255,255,0.1)', color: '#FFFFFF' },
+                      fontWeight: active ? 700 : 600,
+                      '&:hover': { bgcolor: '#F1F5F9', color: '#0B1B53' },
                     }}
                   >
                     {item.label}
@@ -118,7 +114,10 @@ export const Navbar: React.FC = () => {
                   <Chip
                     size="small"
                     icon={<Wallet size={13} />}
-                    label={`₹${user.walletBalance}`}
+                    label={`₹${user.walletBalance.toLocaleString('en-IN')}`}
+                    component={RouterLink}
+                    to="/profile"
+                    clickable
                     sx={{
                       bgcolor: '#FF8C00',
                       color: '#FFFFFF',
@@ -129,7 +128,13 @@ export const Navbar: React.FC = () => {
                   <Button
                     component={RouterLink}
                     to="/profile"
-                    sx={{ bgcolor: 'rgba(255,255,255,0.12)', color: '#FFFFFF', px: 1.5, borderRadius: 1.5 }}
+                    sx={{
+                      bgcolor: '#F1F5F9',
+                      color: '#0B1B53',
+                      px: 1.5,
+                      borderRadius: 1.5,
+                      '&:hover': { bgcolor: '#E2E8F0' },
+                    }}
                     startIcon={
                       <Avatar sx={{ width: 24, height: 24, bgcolor: '#0D6EFD', color: '#FFFFFF', fontSize: 12 }}>
                         {user.name.charAt(0).toUpperCase()}
@@ -138,7 +143,12 @@ export const Navbar: React.FC = () => {
                   >
                     {user.name.split(' ')[0]}
                   </Button>
-                  <IconButton aria-label="Sign out" onClick={handleLogout} size="small" sx={{ color: '#CBD5E1' }}>
+                  <IconButton
+                    aria-label="Sign out"
+                    onClick={handleLogout}
+                    size="small"
+                    sx={{ color: '#475569', '&:hover': { color: '#0B1B53', bgcolor: '#F1F5F9' } }}
+                  >
                     <LogOut size={18} />
                   </IconButton>
                 </Stack>
@@ -150,7 +160,11 @@ export const Navbar: React.FC = () => {
                     variant="outlined"
                     size="small"
                     startIcon={<LogIn size={15} />}
-                    sx={{ color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.4)' }}
+                    sx={{
+                      color: '#0B1B53',
+                      borderColor: '#CBD5E1',
+                      '&:hover': { borderColor: '#0B1B53', bgcolor: '#F8FAFC' },
+                    }}
                   >
                     Login
                   </Button>
@@ -160,7 +174,7 @@ export const Navbar: React.FC = () => {
                     variant="contained"
                     size="small"
                     startIcon={<UserPlus size={15} />}
-                    sx={{ bgcolor: '#FF8C00', '&:hover': { bgcolor: '#E67E00' } }}
+                    sx={{ bgcolor: '#FF8C00', color: '#FFFFFF', '&:hover': { bgcolor: '#E67E00' } }}
                   >
                     Register
                   </Button>
@@ -173,7 +187,10 @@ export const Navbar: React.FC = () => {
                 <Chip
                   size="small"
                   icon={<Wallet size={13} />}
-                  label={`₹${user.walletBalance}`}
+                  label={`₹${user.walletBalance.toLocaleString('en-IN')}`}
+                  component={RouterLink}
+                  to="/profile"
+                  clickable
                   sx={{
                     bgcolor: '#FF8C00',
                     color: '#FFFFFF',
@@ -185,7 +202,7 @@ export const Navbar: React.FC = () => {
               <IconButton
                 aria-label="Open menu"
                 onClick={() => setDrawerOpen(true)}
-                sx={{ color: '#FFFFFF' }}
+                sx={{ color: '#0B1B53' }}
               >
                 <Menu size={22} />
               </IconButton>
@@ -197,9 +214,12 @@ export const Navbar: React.FC = () => {
       <Drawer anchor="right" open={drawerOpen} onClose={() => setDrawerOpen(false)}>
         <Box sx={{ width: 280, p: 2 }}>
           <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
-            <Typography variant="h6" fontWeight={800}>
-              Pay<span style={{ color: '#FF8C00' }}>z</span>o
-            </Typography>
+            <Box
+              component="img"
+              src="/payzo-logo.png"
+              alt="Payzo"
+              sx={{ height: 36, width: 'auto', maxWidth: 165, objectFit: 'contain', display: 'block' }}
+            />
             <IconButton onClick={() => setDrawerOpen(false)} aria-label="Close menu">
               <X size={20} />
             </IconButton>

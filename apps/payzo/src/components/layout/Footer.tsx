@@ -1,6 +1,6 @@
 import React from 'react';
 import { Box, Chip, Container, Divider, Stack, Typography } from '@mui/material';
-import { Lock, ShieldCheck, Wallet } from 'lucide-react';
+import { Lock, ShieldCheck } from 'lucide-react';
 import { Link as RouterLink } from 'react-router';
 
 export const Footer: React.FC = () => {
@@ -23,38 +23,33 @@ export const Footer: React.FC = () => {
           }}
         >
           <Box>
-            <Stack direction="row" spacing={1} alignItems="center" mb={1.25}>
-              <Box
-                sx={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 2,
-                  background: 'linear-gradient(135deg, #0D6EFD 0%, #0B1B53 100%)',
-                  color: '#FFFFFF',
-                  display: 'grid',
-                  placeItems: 'center',
-                }}
-              >
-                <Wallet size={17} />
-              </Box>
-              <Typography variant="h6" fontWeight={800}>
-                Pay<span style={{ color: '#FF8C00' }}>z</span>o
-              </Typography>
-            </Stack>
+            <Box
+              component="img"
+              src="/payzo-logo.png"
+              alt="Payzo — Recharge • Bill Payments • More"
+              sx={{
+                height: { xs: 36, sm: 42 },
+                width: 'auto',
+                maxWidth: 200,
+                objectFit: 'contain',
+                display: 'block',
+                mb: 1.25,
+              }}
+            />
             <Typography variant="body2" color="text.secondary" maxWidth={300} mb={1.5}>
-              Recharge • Bill Payments • More. Fast utility &amp; telecom payments showcase.
+              Recharge • Bill Payments • Utilities. Fast, reliable telecom &amp; utility payments powered by Razorpay.
             </Typography>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               <Chip
                 size="small"
                 icon={<ShieldCheck size={13} />}
-                label="BBPS Flow Demo"
+                label="BBPS Ready"
                 sx={{ bgcolor: '#EFF6FF', color: '#0D6EFD', '& .MuiChip-icon': { color: '#0D6EFD' } }}
               />
               <Chip
                 size="small"
                 icon={<Lock size={13} />}
-                label="Simulated Pay"
+                label="Razorpay Secured"
                 sx={{ bgcolor: '#FFF7ED', color: '#C2410C', '& .MuiChip-icon': { color: '#FF8C00' } }}
               />
             </Stack>
@@ -66,7 +61,7 @@ export const Footer: React.FC = () => {
             </Typography>
             <Stack spacing={1} sx={{ fontSize: '0.875rem', color: '#475569' }}>
               <RouterLink to="/recharge">Mobile Prepaid</RouterLink>
-              <RouterLink to="/recharge">Mobile Postpaid</RouterLink>
+              <RouterLink to="/recharge?mode=postpaid">Mobile Postpaid</RouterLink>
               <RouterLink to="/recharge?mode=dth">DTH Recharge</RouterLink>
             </Stack>
           </Box>
@@ -78,7 +73,7 @@ export const Footer: React.FC = () => {
             <Stack spacing={1} sx={{ fontSize: '0.875rem', color: '#475569' }}>
               <RouterLink to="/bills?cat=electricity">Electricity &amp; Water</RouterLink>
               <RouterLink to="/bills?cat=broadband">Broadband &amp; Gas</RouterLink>
-              <RouterLink to="/bills?cat=fastag">FASTag &amp; Credit Card</RouterLink>
+              <RouterLink to="/bills?cat=fastag">FASTag &amp; Insurance</RouterLink>
             </Stack>
           </Box>
 
@@ -88,7 +83,7 @@ export const Footer: React.FC = () => {
             </Typography>
             <Stack spacing={1} sx={{ fontSize: '0.875rem', color: '#475569' }}>
               <RouterLink to="/transactions">Passbook &amp; Receipts</RouterLink>
-              <RouterLink to="/profile">Saved Billers</RouterLink>
+              <RouterLink to="/profile">Wallet &amp; Saved Billers</RouterLink>
               <RouterLink to="/support">Support &amp; FAQs</RouterLink>
               <RouterLink to="/login">Login / Register</RouterLink>
             </Stack>
@@ -101,10 +96,10 @@ export const Footer: React.FC = () => {
         <Container maxWidth={false} sx={{ px: { xs: 1.5, sm: 3, md: 4 } }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
             <Typography variant="caption" color="#0B1B53" fontWeight={600}>
-              © {new Date().getFullYear()} Payzo · Recharge &amp; Bill Payments Demo.
+              © {new Date().getFullYear()} Payzo · Recharge &amp; Utility Payments.
             </Typography>
             <Typography variant="caption" color="text.secondary">
-              Simulated demo: no real telecom recharges, OTPs, or payments are executed.
+              Instant telecom recharges, BBPS utility bill fetch, and automated dispute resolution.
             </Typography>
           </Stack>
         </Container>

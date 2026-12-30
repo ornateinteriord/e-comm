@@ -2,12 +2,12 @@ import React from 'react';
 import { BottomNavigation, BottomNavigationAction, Paper } from '@mui/material';
 import { History, Home, Receipt, Smartphone, User } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router';
-import { usePayzoStore } from '@/store/usePayzoStore';
+import { useAuthStore } from '@/store/useAuthStore';
 
 export const MobileBottomNav: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user } = usePayzoStore();
+  const { user } = useAuthStore();
   const profilePath = user ? '/profile' : '/login';
   const current =
     location.pathname === '/login' || location.pathname === '/register' ? profilePath : location.pathname;
